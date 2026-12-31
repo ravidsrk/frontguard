@@ -1009,8 +1009,8 @@ export interface PerfReport {
     previous: number;
     /** Value on this run. */
     current: number;
-    /** Relative change as a fraction (0.33 = 33% worse). */
-    deltaPct: number;
+    /** Relative change as a fraction (0.33 = 33% worse), or null when the previous value was 0. */
+    deltaPct: number | null;
     unit: string;
   }>;
 }

@@ -2,7 +2,7 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { fetchFrom, signedIn } from '../../src/utils/local-https.js';
+import { fetchFrom, proxyHint, signedIn } from '../../src/utils/local-https.js';
 import { waitForUrl } from '../../src/utils/preview-url.js';
 
 const login = `Basic ${Buffer.from('me:p@ss').toString('base64')}`;
@@ -41,4 +41,13 @@ it('takes a login with a bare % as it is', () => {
   const { url, headers } = signedIn('http://me:50%off@localhost/x');
   expect(url).toBe('http://localhost/x');
   expect(Buffer.from(headers.authorization!.slice(6), 'base64').toString()).toBe('me:50%off');
+});
+
+// R-1113
+it('names the proxy when a server did not answer that only the browser can reach', () => {
+  const env = { HTTP_PROXY: 'http://proxy:3128' };
+  expect(proxyHint('http://staging.test/', env)).toContain('NODE_USE_ENV_PROXY=1');
+  for (const [address, set] of [['http://localhost:3000', env], ['https://staging.test', env], ['http://staging.test', {}], ['http://staging.test', { ...env, NODE_USE_ENV_PROXY: '1' }]] as const) {
+    expect(proxyHint(address, set)).toBe('');
+  }
 });

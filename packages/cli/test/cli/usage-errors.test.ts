@@ -72,7 +72,8 @@ describe('the command line', () => {
     const { port } = server.address() as AddressInfo;
     writeFileSync(
       join(dir, 'frontguard.config.mjs'),
-      `export default { version: 1, baseUrl: 'http://127.0.0.1:${port}', routes: ['/'], viewports: [400],
+      `console.log('injecting env'); // R-1109
+        export default { version: 1, baseUrl: 'http://127.0.0.1:${port}', routes: ['/'], viewports: [400],
         plugins: [{ name: 'loud', afterRun() { console.log('hello'); console.info('there'); } }] };`,
     );
     execFileSync('git', ['init', '-q'], { cwd: dir });
@@ -81,6 +82,7 @@ describe('the command line', () => {
     expect(await run('run', '--config', join(dir, 'frontguard.config.mjs'), '--output', 'json')).toBe(1);
     expect(log).toHaveBeenCalledTimes(1);
     expect(JSON.parse(log.mock.calls[0]![0] as string).summary.newPages).toBe(1);
+    expect(error).toHaveBeenCalledWith('injecting env');
     expect(error).toHaveBeenCalledWith('hello');
     expect(console.log).toBe(log);
   }, 30_000);

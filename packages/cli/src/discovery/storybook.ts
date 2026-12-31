@@ -26,7 +26,7 @@
  */
 
 import type { FrontguardConfig, Route } from '../core/types.js';
-import { fetchFrom } from '../utils/local-https.js';
+import { fetchFrom, proxyHint } from '../utils/local-https.js';
 import { logger } from '../utils/logger.js';
 import { SKIPPED, warnAboutUselessPatterns, whyLeftOut, type StoryIndex } from './story-match.js';
 import type { StoryFrontguardParameters } from './storybook-parameters.js';
@@ -261,7 +261,8 @@ export async function discoverStorybookStories(
   if (!fetched) {
     logger.warn(
       `Could not fetch Storybook index at ${sbConfig.url}. ` +
-        'Is Storybook running? Frontguard tried /index.json (Storybook 8, 9, 10, and 11) and /stories.json (Storybook 7).',
+        'Is Storybook running? Frontguard tried /index.json (Storybook 8, 9, 10, and 11) and /stories.json (Storybook 7).' +
+        proxyHint(sbConfig.url),
     );
     return null;
   }

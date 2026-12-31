@@ -77,7 +77,7 @@ export const FORWARDED_ENV_VARS: readonly string[] = [
   'FRONTGUARD_S3_SECRET_KEY',
   'FIGMA_ACCESS_TOKEN',
   'DAYTONA_API_KEY',
-  // Without it every shard checks all pages.
+  // A plugin or a config can read which part of the pages this job has.
   'FRONTGUARD_SHARD',
   'CI',
   'GITLAB_CI',

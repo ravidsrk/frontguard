@@ -261,8 +261,8 @@ export function computePerfRegressions(
     const prevV = t.valueOf(prev);
     const currV = t.valueOf(curr);
     if (prevV === undefined || currV === undefined || (prevV <= 0 && currV < (t.worseThanNone ?? Infinity))) continue;
-    const deltaPct = (currV - prevV) / prevV;
-    if (deltaPct > threshold) {
+    const deltaPct = prevV > 0 ? (currV - prevV) / prevV : null;
+    if (deltaPct === null || deltaPct > threshold) {
       regressions.push({ metric: t.key, previous: prevV, current: currV, deltaPct, unit: t.unit });
     }
   }

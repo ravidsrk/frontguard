@@ -571,6 +571,8 @@ describe('init --ci in a project that is already set up', () => {
     ['next', { dev: 'docker run --rm -d -p 6379:6379 redis; next dev' }, {}, 3000],
     ['next', { dev: 'wait-on -p 5432 && PORT=4300 npm run serve', serve: 'next dev' }, {}, 4300],
     ['vite', { dev: 'export PORT=4301 && vite' }, {}, 4301],
+    // R-1110: Windows.
+    ['next', { dev: 'set PORT=4302&& next dev' }, {}, 4302],
   ])('writes the port of the script into the config and the workflow (%s, %j)', async (name, scripts, files, port) => {
     writeFileSync(join(dir, 'package.json'), JSON.stringify({ scripts, devDependencies: { [name]: '1' } }));
     for (const [file, text] of Object.entries(files)) writeFileSync(join(dir, file), text);

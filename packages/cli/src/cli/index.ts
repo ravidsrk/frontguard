@@ -435,14 +435,13 @@ export async function main(argv?: string[]): Promise<number> {
           setVerbose(true);
         }
 
+        const rp = await createReporter(opts.output);
+        // Standard output is only the JSON, also when the config or a plugin prints something.
+        if (opts.output === 'json') console.log = console.info = console.error;
+
         // Load and merge config
         const config = await buildConfig({ ...opts, isRun: !opts.updateBaselines });
         telemetryConfig = config.telemetry;
-
-        // Create reporter
-        const rp = await createReporter(opts.output);
-        // Standard output is only the JSON, also when a plugin prints something.
-        if (opts.output === 'json') console.log = console.info = console.error;
 
         // Update baselines mode
         if (opts.updateBaselines) {

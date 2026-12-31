@@ -508,8 +508,10 @@ describe('computePerfRegressions', () => {
   // R-1088
   it('reports a layout shift that starts from none, but not a tiny one', () => {
     const regressed = (cls: number) => computePerfRegressions({ ...base, cls: 0 }, { ...base, cls }, 0.2);
-    expect(regressed(0.2)).toEqual([{ metric: 'cls', previous: 0, current: 0.2, deltaPct: Infinity, unit: '' }]);
+    expect(regressed(0.2)).toEqual([{ metric: 'cls', previous: 0, current: 0.2, deltaPct: null, unit: '' }]);
     expect(formatDeltaPct(regressed(0.2)[0]!.deltaPct)).toBe('from 0');
+    // R-1107: also in the JSON of the run.
+    expect(regressed(0.2)[0]!.deltaPct).toBeNull();
     expect(regressed(0.005)).toEqual([]);
     expect(regressed(0)).toEqual([]);
   });

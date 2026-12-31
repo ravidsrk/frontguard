@@ -1349,3 +1349,13 @@ Paths without a package are under packages/cli/src.
 | R-1103 | report.client.js, render.ts keys | No, it is a bug has the key x in the report and R in the dashboard | audit 46 design 7 | cosmetic | Fixed: done, with a test |
 | R-1104 | pr-comment.ts renderFailure | The comment says that nothing was checked also when a run breaks after comparing | audit 46 command and design, suspicion | cosmetic | Fixed: done, with a test |
 | R-1105 | cloud-api dashboard/render.ts | A member who may not answer is told to select and save pictures (gap of R-1100) | Audit 47: run page of a monitor, as a member without review rights | low | Fixed: done, with a test |
+| R-1106 | cli render/crop.ts hiddenInside | The note that a page scrolls inside comes for ordinary pages whose body has an overflow, and for closed menus (gap of R-1092) | Audit 47 docs and command line: overflow-x:hidden on body | medium | Fixed: done, with a test unless only words changed |
+| R-1107 | cli plugins/perf-budgets.ts | deltaPct is null by accident in the JSON when a layout shift starts from 0 (gap of R-1088) | Audit 47 docs: run --output json | low | Fixed: done, with a test unless only words changed |
+| R-1108 | docs/retention.md | Leaves out .frontguard-debug/ | Audit 47 docs | cosmetic | Fixed: done, with a test unless only words changed |
+| R-1109 | cli/index.ts run | A config that prints breaks --output json, so the Action fails a passing run | Audit 47 command line: console.log in the config | medium | Fixed: done, with a test unless only words changed |
+| R-1110 | cli/init.ts portOf | Ignores set PORT= of Windows (gap of R-1094) | Audit 47 command line | low | Fixed: done, with a test unless only words changed |
+| R-1111 | cli report/console.ts | Judge mode names a report that it does not write | Audit 47 command line | low | Fixed: done, with a test unless only words changed |
+| R-1112 | cli diff/model-judge.ts | An answer without a verdict counts as a pass | Audit 47 command line: fake model | low | Fixed: done, with a test unless only words changed |
+| R-1113 | cli utils/local-https.ts | Behind a proxy the pages open, but prune-baselines and Storybook say that nothing answers | Audit 47 command line: HTTP_PROXY | low | Fixed: done, with a test unless only words changed |
+| R-1114 | cli plugins/third-party-scripts.ts | Scripts of Partytown are missing from the list (gap of R-1089) | Audit 47 command line, suspicion | low | Fixed: done, with a test unless only words changed |
+| R-1115 | cli render/docker.ts | A comment says that shards split the pages of a run, which nothing does | Audit 47 command line, suspicion | cosmetic | Fixed: done, with a test unless only words changed |

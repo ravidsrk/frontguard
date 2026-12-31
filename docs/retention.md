@@ -13,6 +13,7 @@ The CLI keeps these artifacts locally unless you separately send them elsewhere:
 | Accepted baseline screenshots | `frontguard-baselines` Git orphan branch |
 | Current screenshots, diffs, and HTML report | `frontguard-report/` by default |
 | Monitoring history and temporary CLI state | `.frontguard/` |
+| Requests to and answers of the AI, only with `FRONTGUARD_DEBUG_AI=1` | `.frontguard-debug/` |
 | Route URLs and configuration | Your config and generated reports |
 
 AI analysis sends the configured inputs to OpenAI, Anthropic, Gemini, or a
@@ -23,8 +24,8 @@ screenshots to Frontguard Cloud.
 
 ### Delete local data
 
-There is no `frontguard reset` command. Delete `frontguard-report/` and
-`.frontguard/` to remove local reports and monitoring history. Accepted
+There is no `frontguard reset` command. Delete `frontguard-report/`,
+`.frontguard/` and `.frontguard-debug/` to remove local reports, monitoring history and AI logs. Accepted
 screenshots live on the orphan branch; remove it locally with
 `git branch -D frontguard-baselines` and, if it was pushed, remotely with
 `git push origin --delete frontguard-baselines`.

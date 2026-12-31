@@ -57,6 +57,14 @@ export async function fetchFrom(address: string, options: { signal?: AbortSignal
   }
 }
 
+/** What to add when a server did not answer: the browser goes through a proxy of the environment, and Node only when told to. */
+export function proxyHint(address: string, env: NodeJS.ProcessEnv = process.env): string {
+  const isHttps = new URL(address).protocol === 'https:';
+  const proxy = isHttps ? env.HTTPS_PROXY || env.https_proxy : env.HTTP_PROXY || env.http_proxy;
+  if (!proxy || env.NODE_USE_ENV_PROXY === '1' || isLocalHost(new URL(address).hostname)) return '';
+  return ` If it is only reachable through your proxy, set NODE_USE_ENV_PROXY=1 too (Node 22.21 or later): this request does not go through the browser.`;
+}
+
 /** The address without its name and password, which `fetch` refuses, and the headers that they stand for. */
 export function signedIn(address: string): { url: string; headers: Record<string, string> } {
   const url = new URL(address);

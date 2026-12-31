@@ -200,6 +200,9 @@ describe('the variables of the container', () => {
   /** Read outside of the container only, or set in the image. */
   const NOT_FORWARDED: Record<string, string> = {
     FRONTGUARD_IN_DOCKER: 'set by --docker itself',
+    HTTP_PROXY: 'Docker gives a container the proxy of its own settings',
+    HTTPS_PROXY: 'Docker gives a container the proxy of its own settings',
+    NODE_USE_ENV_PROXY: 'for Node on the host',
     FRONTGUARD_REFUSED: 'set by the action, and stops the run before a container starts',
     FRONTGUARD_DOCKER_IMAGE: 'chooses the container',
     FRONTGUARD_DOCKER_PLATFORM: 'chooses the container',

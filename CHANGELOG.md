@@ -111,6 +111,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `init --ci` finds the port of the server when `dev` runs another script.
 - The skill for agents saves baselines with the options that it compares with, `--wait-for-stability --redact-sensitive`. Without them, private text was saved uncovered and showed as a change. If you used the skill, look at the saved pictures for secrets.
 - MCP server: a local report that is empty or not complete is named, instead of an error about the Cloud API. Reports that PowerShell wrote with `>` can be read.
+- `--output json` prints only JSON also when your config prints something, as dotenv does. The GitHub Action failed on such a run.
+- The judge counts an answer without a verdict as an error, not as a pass, and names no report, because it writes none.
 - Report: a double click on “Yes, keep it”, or holding its key, answers one change. It also answered the next one, which nobody had seen.
 - `prune-baselines` keeps the baselines of stories whose id has letters such as `ö` or `к`. It took them for gone, and `--apply` removed them.
 - A run says when a page scrolls inside an element, such as the main part of a dashboard. Only what shows without scrolling is in the screenshot, and nothing said so. A larger `viewportHeight` shows more.

@@ -70,10 +70,18 @@ export function pngHeight(buffer: Buffer): number {
 /** How many pixels a part of the page that fills most of the window, and scrolls for itself, has below what shows. */
 export async function hiddenInside(page: Page): Promise<number> {
   return page.evaluate(inPage(() => {
-    const hidden = [...document.querySelectorAll('body, body *')].map((el) =>
-      el.scrollHeight - el.clientHeight > 20 && el.clientHeight >= innerHeight / 2 && el.clientWidth >= innerWidth / 2 && /auto|scroll/.test(getComputedStyle(el).overflowY)
-        && el !== document.scrollingElement && el.checkVisibility()
-        ? el.scrollHeight - el.clientHeight : 0);
+    // What body says about overflow is for the window, unless html says something itself.
+    const html = getComputedStyle(document.documentElement);
+    const all = document.querySelectorAll(html.overflowX === 'visible' && html.overflowY === 'visible' ? 'body *' : 'body, body *');
+    const hidden = [...all].map((el) => {
+      if (el.scrollHeight - el.clientHeight <= 20 || !/auto|scroll/.test(getComputedStyle(el).overflowY) || el === document.scrollingElement) return 0;
+      // A closed menu waits beside the page, or is there without being seen.
+      const box = el.getBoundingClientRect();
+      const width = Math.min(box.right, innerWidth) - Math.max(box.left, 0);
+      const height = box.bottom + scrollY - Math.max(box.top + scrollY, 0);
+      return width >= innerWidth / 2 && height >= innerHeight / 2 && el.checkVisibility({ visibilityProperty: true, opacityProperty: true })
+        ? el.scrollHeight - el.clientHeight : 0;
+    });
     return hidden.reduce((most, next) => Math.max(most, next), 0);
   })).then(Number, () => 0);
 }

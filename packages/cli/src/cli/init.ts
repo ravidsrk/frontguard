@@ -346,7 +346,7 @@ function portOf(command: string): number | undefined {
   // What runs before the app, such as Docker or wait-on, has ports of its own.
   const steps = command.split(/&&|;/);
   const app = steps.reverse().find((step) => APP_SERVERS.test(step)) ?? steps[0]!;
-  const port = /(?:^|\s)(?:-p[ =]?|--port[ =])(\d+)\b/.exec(app) ?? /\bPORT=(\d+)\b/.exec(app) ?? /\bexport PORT=(\d+)\b/.exec(command);
+  const port = /(?:^|\s)(?:-p[ =]?|--port[ =])(\d+)\b/.exec(app) ?? /\bPORT=(\d+)\b/.exec(app) ?? /\b(?:export|set) PORT=(\d+)\b/.exec(command);
   return port ? Number(port[1]) : undefined;
 }
 

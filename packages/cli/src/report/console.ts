@@ -686,7 +686,8 @@ export class ConsoleReporter implements Reporter {
     const cut = cutPagesNote(result);
     if (cut) console.log(chalk.yellow(`  ${sanitizeConsoleText(cut)}`));
 
-    console.log(`  Report: ${sanitizeConsoleText(`${config.outputDir}/report.html`)}`);
+    // The judge writes no report, and one of an earlier run says something else.
+    if (!result.judgements) console.log(`  Report: ${sanitizeConsoleText(`${config.outputDir}/report.html`)}`);
 
     // Timing
     const totalSec = (timing.total / 1000).toFixed(1);

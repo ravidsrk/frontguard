@@ -46,8 +46,8 @@ export function formatPerfValue(value: number, unit: string): string {
 }
 
 /** Formats a relative change as a signed percentage (0.33 is "+33%"). */
-export function formatDeltaPct(change: number): string {
-  if (change === Infinity) return 'from 0';
+export function formatDeltaPct(change: number | null): string {
+  if (change === null) return 'from 0';
   const pct = Math.round(change * 100);
   return `${pct >= 0 ? '+' : ''}${pct}%`;
 }

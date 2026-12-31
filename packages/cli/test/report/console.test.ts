@@ -558,6 +558,8 @@ describe('ConsoleReporter', () => {
     expect(line).toContain('SKIPPED');
     expect(line).toContain('ai.maxCalls');
     expect(line).not.toMatch(/FAIL|confidence/);
+    // R-1111: the judge writes no report.
+    expect(collectOutput(logSpy)).not.toContain('Report:');
   });
 
   it('renders judgements summary when result.judgements is non-empty and diffs is empty', () => {

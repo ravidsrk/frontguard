@@ -70,6 +70,20 @@ describe('scripts that run in the page', () => {
     }
   }, 60_000);
 
+  // R-1106
+  it.each([
+    ['body, whose overflow is for the window', '<style>html,body{height:100%;margin:0} body{overflow-x:hidden}</style><div style="height:2000px"></div>', undefined],
+    ['body that scrolls in html', '<style>html,body{height:100%;margin:0;overflow-x:hidden}</style><div style="height:2000px"></div>', 2000 - 720],
+    ...['transform:translateX(-100%)', 'visibility:hidden', 'opacity:0'].map((closed) =>
+      [`a menu closed with ${closed}`, `<nav style="position:fixed;inset:0;overflow-y:auto;${closed}"><div style="height:2000px"></div></nav>`, undefined] as const),
+  ])('looks for what scrolls inside: %s', async (_name, html, hidden) => {
+    const app = createServer((_req, res) => res.setHeader('content-type', 'text/html').end(`<!doctype html><body>${html}</body>`));
+    await new Promise<void>((done) => app.listen(0, '127.0.0.1', done));
+    const shot = await capture({}, { baseUrl: `http://127.0.0.1:${(app.address() as AddressInfo).port}` });
+    app.close();
+    expect(shot.hiddenBelow).toBe(hidden);
+  }, 60_000);
+
   it('covers an ignored rectangle at page coordinates after a scroll', async () => {
     const shot = await capture(
       // Hovering the text at the bottom scrolls the page.

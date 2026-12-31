@@ -20,7 +20,7 @@ import { whyLeftOut } from '../discovery/story-match.js';
 import { readableName } from '../discovery/story-url.js';
 import { discoverStorybookRoutesForConfig } from '../discovery/storybook.js';
 import { assertHttpUrl, baseFolder, isHttpUrl, isInFolder, isOriginBoundPath, pageUrl, slashForms } from '../discovery/story-url.js';
-import { certificateOptions, fetchFrom, signedIn } from '../utils/local-https.js';
+import { certificateOptions, fetchFrom, proxyHint, signedIn } from '../utils/local-https.js';
 import { getLogLevel, setLogLevel } from '../utils/logger.js';
 import { decoded, redact } from '../utils/redact.js';
 import { plural } from '../utils/text.js';
@@ -188,7 +188,7 @@ async function stillThere(
     const complete = asked.length === 0 || (answers > 0 && missing.length < asked.length);
     if (!complete) {
       const reason = answers === 0
-        ? `Nothing answers at ${config.baseUrl}, so this command cannot tell which pages are gone. Start your app, or pass --url.`
+        ? `Nothing answers at ${config.baseUrl}, so this command cannot tell which pages are gone. Start your app, or pass --url.${proxyHint(config.baseUrl)}`
         : `${where} answers 404 for every page that has a baseline, so nothing is removed. Check the address, or pass --url.`;
       return { keys, complete, reason };
     }

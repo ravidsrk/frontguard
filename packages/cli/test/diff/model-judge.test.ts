@@ -116,6 +116,8 @@ describe('parseJudgeResponse', () => {
 
   it('throws JudgeError on unparseable text', () => {
     expect(() => parseJudgeResponse('not json at all')).toThrow(JudgeError);
+    // R-1112
+    expect(() => parseJudgeResponse('{"classification":"regression","severity":"critical"}')).toThrow(/no verdict/);
   });
 
   it('skips null and non-object entries in issues without throwing', () => {

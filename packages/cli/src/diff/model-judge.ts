@@ -214,7 +214,7 @@ export function normalizeJudgement(obj: Record<string, unknown>): {
  * Parses a raw judge response into a validated set of issues + verdict.
  *
  * Tolerates markdown-fenced JSON (custom endpoints get no response schema).
- * Throws {@link JudgeError} only when no JSON can be recovered.
+ * Throws {@link JudgeError} when no JSON can be recovered, or it has neither a verdict nor issues.
  */
 export function parseJudgeResponse(
   rawText: string,
@@ -229,6 +229,10 @@ export function parseJudgeResponse(
     parsed = parseModelJson(rawText, { structured: opts.structured ?? false, provider: 'judge' });
   } catch {
     throw new JudgeError(`Could not parse judge response as JSON: ${rawText.slice(0, 120)}`);
+  }
+  // An answer without a verdict and without a list of issues says nothing, so it is no pass.
+  if (typeof parsed?.pass !== 'boolean' && !Array.isArray(parsed?.issues)) {
+    throw new JudgeError(`The judge gave no verdict: ${rawText.slice(0, 120)}`);
   }
   return normalizeJudgement(parsed);
 }
