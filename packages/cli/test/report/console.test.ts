@@ -7,6 +7,7 @@
  */
 
 import chalk from 'chalk';
+import { JSONReporter } from '../../src/report/json.js';
 import { ConsoleReporter } from '../../src/report/console.js';
 import type { DiffResult, FrontguardConfig, RunResult, RunTiming, AIAnalysis } from '../../src/core/types.js';
 
@@ -500,12 +501,12 @@ describe('ConsoleReporter', () => {
     expect(columns[0]).toBeLessThan(120);
   });
 
-  // R-1141
-  it('says once a minute how far it is when there is no terminal', () => {
+  // R-1141, R-1144
+  it.each([ConsoleReporter, JSONReporter])('says once a minute how far it is when there is no terminal: %o', (Reporter) => {
     vi.useFakeTimers();
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
-      const reporter = new ConsoleReporter();
+      const reporter = new Reporter();
       reporter.onStageStart('compare');
       for (let done = 1; done <= 100; done++) {
         vi.advanceTimersByTime(2000);

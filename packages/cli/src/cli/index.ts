@@ -50,7 +50,7 @@ import { knowLogins } from '../utils/known-logins.js';
 import { redact } from '../utils/redact.js';
 import { approveInCiUrl, fromAnotherSystem, isCi } from '../utils/approve.js';
 import { CLI_COMMAND, closest, plural, withoutLogs } from '../utils/text.js';
-import { beforePush, pushCommand } from '../storage/baseline-state.js';
+import { arePushedByAction, beforePush, pushCommand } from '../storage/baseline-state.js';
 import { FixPatternDB } from '../storage/fix-patterns.js';
 import {
   applyAlertThreshold,
@@ -452,7 +452,7 @@ export async function main(argv?: string[]): Promise<number> {
         if (opts.updateBaselines) {
           await stoppable(STOPPED_SAVE, () => updateBaselines(config, new HTMLReporter(rp)));
           if (opts.output === 'json') {
-            logger.info(`Baselines saved. ${beforePush(undefined, '  ')}Share them with CI: ${pushCommand()}`);
+            logger.info(`Baselines saved. ${arePushedByAction() ? 'The Action pushes them next.' : `${beforePush(undefined, '  ')}Share them with CI: ${pushCommand()}`}`);
           }
           exitCode = 0;
           return;

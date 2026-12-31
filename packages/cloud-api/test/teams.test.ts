@@ -719,6 +719,9 @@ describe('team usage aggregation', () => {
     const teamId = (await teamRes.json()).id;
     const res = await app.request(`/v1/teams/${teamId}/usage`, { headers: auth('bob') });
     expect(res.status).toBe(404);
+    // R-1146: it said Forbidden.
+    const gone = await app.request('/v1/teams/none', { method: 'DELETE', headers: auth('bob') });
+    expect([gone.status, await gone.json()]).toEqual([404, { error: 'Team not found' }]);
   });
 });
 

@@ -233,6 +233,11 @@ describe('HTMLReporter', () => {
       expect(saved()).toMatch(/This repository has no remote yet, so first add one with the name origin\.\s+To use them in CI, run <code>git push origin frontguard-baselines<\/code>/);
       execFileSync('git', ['remote', 'add', 'gitlab', '/nowhere']);
       expect(saved()).toContain('on this machine only. To use them in CI, run <code>git push gitlab frontguard-baselines</code>');
+      // R-1145: the action pushes them after the report is written.
+      vi.stubEnv('FRONTGUARD_PUSHES_BASELINES', '1');
+      expect(saved()).toContain('also pushes them to origin');
+      expect(saved()).not.toContain('on this machine only');
+      vi.unstubAllEnvs();
     } finally {
       process.chdir(home);
       cleanup();

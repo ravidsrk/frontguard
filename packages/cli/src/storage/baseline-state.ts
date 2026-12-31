@@ -139,6 +139,9 @@ export function pushCommand(repoDir = process.cwd(), branch = BASELINE_BRANCH): 
   return `git push ${state === 'pruned' ? `--force-with-lease=${branch}:${remote} ` : ''}${name} ${branch}`;
 }
 
+/** The GitHub Action pushes them after this run. */
+export const arePushedByAction = (): boolean => Boolean(process.env.FRONTGUARD_PUSHES_BASELINES);
+
 /** What to do before the push command can work. Print it on a line above, with the indent of the next line. */
 export function beforePush(repoDir = process.cwd(), indent = ''): string {
   return baselineRemote(gitIn(repoDir)) ? '' : `This repository has no remote yet, so first add one with the name origin.\n${indent}`;

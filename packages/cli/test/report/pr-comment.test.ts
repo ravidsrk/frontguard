@@ -482,6 +482,11 @@ describe('with a remote that is not called origin', () => {
       expect(renderComment(saved)).toMatch(/no remote yet[^`]*`git push origin frontguard-baselines`/);
       git('remote', 'add', 'gitlab', '/nowhere');
       expect(renderComment(saved)).toContain('on this machine only. To use them in CI, run `git push gitlab frontguard-baselines`');
+      // R-1145
+      vi.stubEnv('FRONTGUARD_PUSHES_BASELINES', '1');
+      expect(renderComment(saved)).toContain('The job pushes them to `origin` now');
+      expect(renderComment(saved)).not.toContain('on this machine only');
+      vi.unstubAllEnvs();
       expect(renderComment(run([shot('/', { status: 'new' })]))).toContain('share them with `git push gitlab frontguard-baselines`');
     } finally {
       process.chdir(home);

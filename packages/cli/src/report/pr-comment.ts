@@ -12,7 +12,7 @@
 
 import type { AccessibilityViolation, DiffResult, DiffStatus, RunResult } from '../core/types.js';
 import { isHttpUrl } from '../discovery/story-url.js';
-import { beforePush, pushCommand } from '../storage/baseline-state.js';
+import { arePushedByAction, beforePush, pushCommand } from '../storage/baseline-state.js';
 import { cleanCommentKey } from '../utils/comment-key.js';
 import { redact } from '../utils/redact.js';
 import { approveInCiUrl, setupNote } from '../utils/approve.js';
@@ -483,7 +483,7 @@ function introduction(result: RunResult, reason: string | undefined): string {
   if (reason) return explain(shorten(reason, 1000));
   if (result.baselineRefusal) return quote(shorten(result.baselineRefusal, 1000));
   const otherPages = words(shorten((result.otherPages ?? []).join(' '), 1000));
-  if (result.baselineUpdate) return `${otherPages && `${otherPages}\n\n`}They are on this machine only. ${beforePush()}To use them in CI, run \`${pushCommand()}\`.`;
+  if (result.baselineUpdate) return `${otherPages && `${otherPages}\n\n`}${arePushedByAction() ? 'The job pushes them to `origin` now, so later runs compare with them.' : `They are on this machine only. ${beforePush()}To use them in CI, run \`${pushCommand()}\`.`}`;
   if (result.fingerprintCheck?.strictFailure) {
     const lines = result.fingerprintCheck.lines.slice(0, 10).map((line) => `- ${code(line)}`);
     return `Your config has \`fingerprint: 'strict'\`, so this run does not count. ${makeInCi}\n\n${lines.join('\n')}`;

@@ -18,6 +18,8 @@ interface RunResult {
   stderr: string;
   args: string;
   pushed: boolean;
+  /** What each call of `frontguard` was told by the environment. */
+  calls: string;
   diffBase: string;
   summary: string;
   outputs: string;
@@ -42,6 +44,7 @@ function runAction(
     join(binDir, 'frontguard'),
     `#!/usr/bin/env bash
 printf '%s\\n' "$@" > "$CAPTURE_ARGS"
+printf 'pushes=%s refused=%s\\n' "\${FRONTGUARD_PUSHES_BASELINES:-}" "\${FRONTGUARD_REFUSED:-}" >> "$CAPTURE_ARGS.env"
 printf '%s\\n' "\${FRONTGUARD_DIFF_BASE:-}" > "$CAPTURE_BASE"
 mkdir -p custom-report
 printf '<html></html>' > custom-report/report.html
@@ -54,7 +57,7 @@ exit ${exitCode}
     `#!/usr/bin/env bash
 if [ "$1" = "push" ]; then
   printf 'pushed\\n' > "$PUSH_LOG"
-  exit 0
+  exit "\${PUSH_EXIT:-0}"
 fi
 exec "$REAL_GIT" "$@"
 `,
@@ -102,13 +105,14 @@ exec "$REAL_GIT" "$@"
 
   const args = exists(argsPath) ? readFileSync(argsPath, 'utf8') : '';
   const pushed = exists(pushPath);
+  const calls = exists(`${argsPath}.env`) ? readFileSync(`${argsPath}.env`, 'utf8') : '';
   const diffBase = exists(basePath) ? readFileSync(basePath, 'utf8').trim() : '';
   const summary = exists(summaryPath) ? readFileSync(summaryPath, 'utf8') : '';
   const outputs = exists(outputPath) ? readFileSync(outputPath, 'utf8') : '';
   const fullPath = join(dir, 'custom-report/report.json');
   const fullResult = exists(fullPath) ? readFileSync(fullPath, 'utf8') : '';
   rmSync(dir, { recursive: true, force: true });
-  return { outputs, fullResult, status, stdout, stderr, args, pushed, diffBase, summary };
+  return { outputs, fullResult, status, stdout, stderr, args, calls, pushed, diffBase, summary };
 }
 
 function exists(path: string): boolean {
@@ -306,5 +310,16 @@ describe('action baseline write guard', () => {
     const result = runAction({ IN_EVENT_NAME: 'pull_request' }, { exitCode: 1 });
     expect(result.status).toBe(2);
     expect(result.stderr).toContain('exited unexpectedly');
+  });
+
+  // R-1145: the comment is written before the push.
+  it('tells the run that the baselines are pushed, and the pull request when that fails', () => {
+    const env = { IN_UPDATE_BASELINES: 'true', IN_EVENT_NAME: 'push', GITHUB_ACTIONS: 'true' };
+    expect(runAction({}).calls).toBe('pushes= refused=\n');
+    expect(runAction(env).calls).toBe('pushes=1 refused=\n');
+    const failed = runAction({ ...env, PUSH_EXIT: '1' });
+    expect(failed.status).toBe(2);
+    expect(failed.outputs).toMatch(/status<<.*\nerror/);
+    expect(failed.calls).toMatch(/refused=Frontguard updated baselines locally but could not publish/);
   });
 });

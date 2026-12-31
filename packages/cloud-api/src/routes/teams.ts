@@ -105,6 +105,9 @@ async function requireCap(
   return { ok: true, role };
 }
 
+/** Somebody who is not in a team hears the same as when there is none. */
+const refused = (status: 403 | 404): string => (status === 404 ? "Team not found" : "Forbidden");
+
 export const createTeamSchema = z.strictObject({ name: z.string().min(1).max(100) });
 export const inviteSchema = z
   .strictObject({
@@ -188,7 +191,7 @@ teamRoutes.patch("/:id", async (c) => {
   const store = c.get("store");
   const id = c.req.param("id");
   const guard = await requireCap(store, id, c.get("userId"), "manage_team");
-  if (!guard.ok) return c.json({ error: "Forbidden" }, guard.status);
+  if (!guard.ok) return c.json({ error: refused(guard.status) }, guard.status);
   const parsed = createTeamSchema
     .partial()
     .safeParse(await readJson(c.req));
@@ -201,7 +204,7 @@ teamRoutes.delete("/:id", async (c) => {
   const store = c.get("store");
   const id = c.req.param("id");
   const guard = await requireCap(store, id, c.get("userId"), "manage_team");
-  if (!guard.ok) return c.json({ error: "Forbidden" }, guard.status);
+  if (!guard.ok) return c.json({ error: refused(guard.status) }, guard.status);
   const team = await store.getTeam(id);
   const problem = team && cannotCancel(c.env, team);
   if (problem) return c.json({ deleted: false, error: problem }, 409);
@@ -219,7 +222,7 @@ teamRoutes.get("/:id/invitations", async (c) => {
   const store = c.get("store");
   const id = c.req.param("id");
   const guard = await requireCap(store, id, c.get("userId"), "manage_members");
-  if (!guard.ok) return c.json({ error: "Forbidden" }, guard.status);
+  if (!guard.ok) return c.json({ error: refused(guard.status) }, guard.status);
   const invitations = await store.listInvitations(id);
   return c.json({
     invitations: invitations.map(({ token: _token, ...rest }) => rest),
@@ -232,7 +235,7 @@ teamRoutes.delete("/:id/invitations/:invitationId", async (c) => {
   const id = c.req.param("id");
   const invitationId = c.req.param("invitationId");
   const guard = await requireCap(store, id, c.get("userId"), "manage_members");
-  if (!guard.ok) return c.json({ error: "Forbidden" }, guard.status);
+  if (!guard.ok) return c.json({ error: refused(guard.status) }, guard.status);
   const revoked = await store.revokeInvitation(invitationId, id);
   if (revoked) {
     await logActivity(store, id, c.get("userId"), "invitation.revoked", invitationId);
@@ -244,7 +247,7 @@ teamRoutes.post("/:id/invitations", async (c) => {
   const store = c.get("store");
   const id = c.req.param("id");
   const guard = await requireCap(store, id, c.get("userId"), "manage_members");
-  if (!guard.ok) return c.json({ error: "Forbidden" }, guard.status);
+  if (!guard.ok) return c.json({ error: refused(guard.status) }, guard.status);
   const parsed = inviteSchema.safeParse(await readJson(c.req));
   if (!parsed.success)
     return c.json(
@@ -345,7 +348,7 @@ teamRoutes.patch("/:id/members/:userId", async (c) => {
   const id = c.req.param("id");
   const actorId = c.get("userId");
   const guard = await requireCap(store, id, actorId, "manage_members");
-  if (!guard.ok) return c.json({ error: "Forbidden" }, guard.status);
+  if (!guard.ok) return c.json({ error: refused(guard.status) }, guard.status);
   const parsed = roleSchema.safeParse(await readJson(c.req));
   if (!parsed.success) return c.json({ error: "Invalid role", details: fieldErrorsOf(parsed.error) }, 400);
   const targetUserId = c.req.param("userId");
@@ -386,7 +389,7 @@ teamRoutes.patch("/:id/members/:userId/reviewer", async (c) => {
   const store = c.get("store");
   const id = c.req.param("id");
   const guard = await requireCap(store, id, c.get("userId"), "manage_members");
-  if (!guard.ok) return c.json({ error: "Forbidden" }, guard.status);
+  if (!guard.ok) return c.json({ error: refused(guard.status) }, guard.status);
   const parsed = reviewerSchema.safeParse(await readJson(c.req));
   if (!parsed.success) return c.json({ error: "Invalid reviewer flag", details: fieldErrorsOf(parsed.error) }, 400);
   const targetUserId = c.req.param("userId");
@@ -417,7 +420,7 @@ teamRoutes.delete("/:id/members/:userId", async (c) => {
     actorId,
     targetUserId === actorId ? "view" : "manage_members",
   );
-  if (!guard.ok) return c.json({ error: "Forbidden" }, guard.status);
+  if (!guard.ok) return c.json({ error: refused(guard.status) }, guard.status);
   const target = await store.getMember(id, targetUserId);
   if (!target) return c.json({ removed: false });
 
@@ -468,7 +471,7 @@ teamRoutes.post("/:id/projects", async (c) => {
     return c.json({ error: "Account erasure in progress" }, 409);
   }
   const guard = await requireCap(store, id, userId, "run_tests");
-  if (!guard.ok) return c.json({ error: "Forbidden" }, guard.status);
+  if (!guard.ok) return c.json({ error: refused(guard.status) }, guard.status);
   const parsed = projectSchema.safeParse(await readJson(c.req));
   if (!parsed.success)
     return c.json(
@@ -501,7 +504,7 @@ teamRoutes.delete("/:id/projects/:projectId", async (c) => {
   const id = c.req.param("id");
   const projectId = c.req.param("projectId");
   const guard = await requireCap(store, id, c.get("userId"), "delete_projects");
-  if (!guard.ok) return c.json({ error: guard.status === 403 ? "Only an admin or owner of the team can delete a project" : "Forbidden" }, guard.status);
+  if (!guard.ok) return c.json({ error: guard.status === 403 ? "Only an admin or owner of the team can delete a project" : refused(guard.status) }, guard.status);
   const project = await store.getProjectById(projectId);
   const deleted = await store.deleteProject(projectId, id);
   if (deleted) {
@@ -550,7 +553,7 @@ teamRoutes.post(
     const teamId = c.req.param("teamId");
     const userId = c.get("userId");
     const guard = await requireCap(store, teamId, userId, "run_tests");
-    if (!guard.ok) return c.json({ error: "Forbidden" }, guard.status);
+    if (!guard.ok) return c.json({ error: refused(guard.status) }, guard.status);
 
     const projectId = c.req.param("projectId");
     const runId = c.req.param("runId");

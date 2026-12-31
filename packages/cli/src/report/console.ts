@@ -16,6 +16,7 @@ import { redact } from '../utils/redact.js';
 import { approveInCiUrl, differsFromCi, fromAnotherSystem, isCi, MAKE_THEM_IN_CI, setupNote } from '../utils/approve.js';
 import { CLI_COMMAND, displayWidth, formatDeltaPct, formatPerfValue, oneLineError, plural, shortId, signsOf, withoutLogs } from '../utils/text.js';
 import { beforePush, pushCommand } from '../storage/baseline-state.js';
+import { QuietProgress, STAGE_LABELS } from './progress.js';
 import { captureVariant } from './html-shot.js';
 import { countPages, cutPagesNote, limitOf, notCheckedNote, sharedError, tally, textSnapshotNote } from './verdict.js';
 
@@ -42,22 +43,8 @@ function shotLabel(
 // Constants
 // ---------------------------------------------------------------------------
 
-const STAGE_LABELS: Record<PipelineStage, string> = {
-  init: 'Loading config',
-  discover: 'Discovering routes',
-  filter: 'Filtering',
-  render: 'Rendering',
-  compare: 'Comparing',
-  analyze: 'Analyzing',
-  fix: 'Generating fixes',
-  report: 'Reporting',
-};
-
 /** How many changed areas to name under one shot. The report lists all of them. */
 const MAX_AREAS = 3;
-
-/** How long a stage may take before a log without a moving line says how far it is. */
-const QUIET_MS = 60_000;
 
 /** Made when they are printed, because only then it is known whether to print colors. */
 const STATUS_ICONS: Record<string, () => string> = {
@@ -87,14 +74,14 @@ function progressBar(current: number, total: number, width = 20): string {
 export class ConsoleReporter implements Reporter {
   private spinner: Ora | null = null;
   private currentStage: PipelineStage | null = null;
-  private lastLine = 0;
+  private quiet = new QuietProgress();
 
   onStageStart(stage: PipelineStage, detail?: string): void {
     setStageShown(true);
     // Two spinners at once overwrite each other's lines.
     this.spinner?.stop();
     this.currentStage = stage;
-    this.lastLine = Date.now();
+    this.quiet.start();
     const label = STAGE_LABELS[stage] ?? stage;
     const text = detail ? `${label} ${chalk.dim(`— ${sanitizeConsoleText(detail)}`)}` : label;
 
@@ -109,13 +96,8 @@ export class ConsoleReporter implements Reporter {
     if (!this.spinner) return;
 
     const label = STAGE_LABELS[stage] ?? stage;
-    // The log of a CI job shows no moving line, and some end a job that is silent for ten minutes.
-    if (!process.stderr.isTTY) {
-      if (Date.now() - this.lastLine < QUIET_MS || current === total) return;
-      this.lastLine = Date.now();
-      console.error(`  ${label}: ${current} of ${total}`);
-      return;
-    }
+    // The log of a CI job shows no moving line.
+    if (!process.stderr.isTTY) return this.quiet.show(label, current, total);
     const bar = progressBar(current, total);
     const detailSuffix = detail ? ` ${chalk.dim(sanitizeConsoleText(detail))}` : '';
     this.spinner.text = `${label} ${bar}${detailSuffix}`;

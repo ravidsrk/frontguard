@@ -32,7 +32,7 @@ import {
   statusIcon,
 } from './html-util.js';
 import { cutPagesNote, designNote, notCheckedGroups, runFailed, tally, verdict, verdictNote } from './verdict.js';
-import { beforePush, pushCommand } from '../storage/baseline-state.js';
+import { arePushedByAction, beforePush, pushCommand } from '../storage/baseline-state.js';
 import { baselineRemote, gitIn } from '../storage/saved-from.js';
 
 // ---------------------------------------------------------------------------
@@ -356,7 +356,7 @@ function renderNotices(result: RunResult, errors: readonly Error[]): string {
     const elsewhere = differsFromCi()
       ? ` CI usually runs Linux, where text looks a little different. <a href="${approveInCiUrl(result)}">Here is how to make them there instead</a>.`
       : '';
-    notices.push(`<div class="notice"><strong>These screenshots are now your baselines.</strong> They are committed on this machine only. ${beforePush()}To use them in CI, run <code>${escapeHtml(pushCommand())}</code>.${elsewhere}</div>`);
+    notices.push(`<div class="notice"><strong>These screenshots are now your baselines.</strong> ${arePushedByAction() ? 'The job that made this report also pushes them to origin.' : `They are committed on this machine only. ${beforePush()}To use them in CI, run <code>${escapeHtml(pushCommand())}</code>.${elsewhere}`}</div>`);
   }
   if (result.otherPages) {
     notices.push(`<div class="notice notice-fail"><strong>The app showed another page.</strong> ${escapeHtml(result.otherPages.join(' '))}</div>`);

@@ -1387,3 +1387,6 @@ Paths without a package are under packages/cli/src.
 | R-1141 | cli report/console.ts | A CI log says nothing during a long stage | Audit 48 command line | low | Fixed: done with a test |
 | R-1142 | slack-app runs.ts | An answer of null shows a raw program error to the person | Audit 49 hosted, suspicion | cosmetic | Fixed: done with a test |
 | R-1143 | cloud-api routes/teams.ts usage | A mistyped month answers 200 with zeros | Audit 49 hosted, suspicion | cosmetic | Fixed: done with a test |
+| R-1144 | cli report/json.ts, action-run.sh, templates/github-actions.ts | With the Action and the workflow of init, a long stage is still silent in the log (gap of R-1141) | Audit 49 docs | low | Fixed: done with a test |
+| R-1145 | cli action-run.sh, pr-comment.ts, html.ts | The comment says that baselines are on this machine only, although the Action pushes them right after. A failed push was not named there | Audit 49 docs | low | Fixed: done with a test |
+| R-1146 | cloud-api routes/teams.ts | A write to a team that is not there answers 404 Forbidden | Audit 49 docs | cosmetic | Fixed: done with a test |

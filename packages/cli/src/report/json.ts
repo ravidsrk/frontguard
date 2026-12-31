@@ -11,6 +11,7 @@
 import type { Reporter, PipelineStage, RunResult, DiffResult, DiffCluster } from '../core/types.js';
 import { DEFAULT_AI_MODELS } from '../core/config.js';
 import { redactDeep } from '../utils/redact.js';
+import { QuietProgress, STAGE_LABELS } from './progress.js';
 
 // ---------------------------------------------------------------------------
 // JSON Reporter
@@ -21,13 +22,14 @@ export class JSONReporter implements Reporter {
 
   constructor(private readonly print = (text: string): void => console.log(text)) {}
 
-  /** Silently track stages — no console output during pipeline */
+  private quiet = new QuietProgress();
+
   onStageStart(_stage: PipelineStage, _detail?: string): void {
-    // No-op: JSON reporter is silent during execution
+    this.quiet.start();
   }
 
-  onStageProgress(_stage: PipelineStage, _current: number, _total: number, _detail?: string): void {
-    // No-op
+  onStageProgress(stage: PipelineStage, current: number, total: number, _detail?: string): void {
+    this.quiet.show(STAGE_LABELS[stage] ?? stage, current, total);
   }
 
   onStageComplete(_stage: PipelineStage, _detail?: string): void {

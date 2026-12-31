@@ -192,13 +192,10 @@ ${buildScript ? `      - name: Build
         run: |
           set -uo pipefail
           set +e
-          npm exec --yes --package="@frontguard/cli@${CLI_VERSION}" -- frontguard run${options.url ? ` --url ${options.url}` : ''} --output json > /tmp/frontguard-result.json 2>/tmp/frontguard-stderr.log
+          npm exec --yes --package="@frontguard/cli@${CLI_VERSION}" -- frontguard run${options.url ? ` --url ${options.url}` : ''} --output json > /tmp/frontguard-result.json
           RUN_EXIT=$?
           set -e
 
-          if [ -s /tmp/frontguard-stderr.log ]; then
-            cat /tmp/frontguard-stderr.log >&2
-          fi
           if ! REPORT_PATH=$(jq -er '.config.outputDir | select(type == "string" and length > 0)' /tmp/frontguard-result.json); then
             cat /tmp/frontguard-result.json
             echo "Frontguard did not return a report directory" >&2

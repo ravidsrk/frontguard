@@ -78,7 +78,11 @@ if [ -n "$IN_VIEWPORTS" ]; then CMD+=(--viewports "$IN_VIEWPORTS"); fi
 if [ -n "$IN_BROWSERS" ]; then CMD+=(--browsers "$IN_BROWSERS"); fi
 if [ -n "$IN_THRESHOLD" ]; then CMD+=(--threshold "$IN_THRESHOLD"); fi
 if [ -n "$IN_CONFIG" ]; then CMD+=(--config "$IN_CONFIG"); fi
-if [ "$WRITE_BASELINES" -eq 1 ]; then CMD+=(--update-baselines --confirm-baselines); fi
+if [ "$WRITE_BASELINES" -eq 1 ]; then
+  CMD+=(--update-baselines --confirm-baselines)
+  # The comment and the report are written before the push at the end of this script.
+  export FRONTGUARD_PUSHES_BASELINES=1
+fi
 if [ "$BASELINE_EVENT" = "merge_group" ]; then CMD+=(--all-routes); fi
 # What the queue compares with. It checks every page, also when the config has onlyChanged.
 MERGE_BASE="${IN_MERGE_GROUP_BASE_SHA:-}"
@@ -90,20 +94,16 @@ CMD+=(--output json)
 
 # Unique files so parallel Action tests do not clobber one shared /tmp path.
 RESULT_JSON="/tmp/frontguard-result.json.$$"
-STDERR_LOG="/tmp/frontguard-stderr.log.$$"
 cleanup_run_files() {
-  rm -f "$RESULT_JSON" "$STDERR_LOG"
+  rm -f "$RESULT_JSON"
 }
 trap cleanup_run_files EXIT
 
+# Everything else that it prints goes to the log at once, so a long run shows how far it is.
 set +e
-"${CMD[@]}" > "$RESULT_JSON" 2>"$STDERR_LOG"
+"${CMD[@]}" > "$RESULT_JSON"
 RUN_EXIT=$?
 set -e
-
-if [ -s "$STDERR_LOG" ]; then
-  cat "$STDERR_LOG" >&2
-fi
 
 RUN_FAILED=0
 TOTAL=""
@@ -199,9 +199,7 @@ fi
 
 if [ "$WRITE_BASELINES" -eq 1 ]; then
   if ! git push origin frontguard-baselines; then
-    write_github_output status "error"
-    echo "Frontguard updated baselines locally but could not publish frontguard-baselines" >&2
-    exit 2
+    refuse 2 "Frontguard updated baselines locally but could not publish frontguard-baselines. The log of the job says why. Nothing was saved for later runs."
   fi
 fi
 
