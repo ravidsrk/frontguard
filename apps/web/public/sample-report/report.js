@@ -257,12 +257,18 @@
     if (!area) return;
     if (active.dataset.viewMode === 'swipe') centerSeamOn(area);
     const stage = $('.stage', active);
-    // In a low window the question covers the lower part of the picture. The first shot stays where it is, below the notices.
-    if (hasMoved && stage.getBoundingClientRect().bottom > $('.foot').getBoundingClientRect().top) stage.scrollIntoView({ block: 'nearest' });
     const box = area.getBoundingClientRect();
     const view = stage.getBoundingClientRect();
+    const offset = Math.max(4.5 * parseFloat(getComputedStyle(document.documentElement).fontSize), (view.height - box.height) / 2);
+    const top = Math.max(0, Math.min(stage.scrollTop + box.top - view.top - offset, stage.scrollHeight - stage.clientHeight));
+    // In a low window the change can end up behind the question or below the window. Then the page scrolls too, but only as
+    // far as needed: the name and the tools are above. The first shot stays where it is, below the notices.
+    const end = box.top + stage.scrollTop - top + Math.min(box.height, 120);
+    const hidden = end + 8 - Math.min(innerHeight, $('.foot').getBoundingClientRect().top);
+    const main = $('.main');
+    if (hasMoved && hidden > 0) (getComputedStyle(main).overflowY === 'auto' ? main : document.documentElement).scrollTop += hidden;
     stage.scrollTo({
-      top: stage.scrollTop + box.top - view.top - Math.max(4.5 * parseFloat(getComputedStyle(document.documentElement).fontSize), (view.height - box.height) / 2),
+      top,
       left: stage.scrollLeft + box.left - view.left - Math.max(24, (view.width - box.width) / 2),
       behavior: calmMotion ? 'auto' : 'smooth',
     });
