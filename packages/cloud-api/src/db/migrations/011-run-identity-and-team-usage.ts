@@ -89,6 +89,12 @@ const SCOPES_SET_ASIDE = `CREATE TABLE IF NOT EXISTS scopes_set_aside (
   scope TEXT NOT NULL
 );`;
 
+/** The same for the last change of an address. Without it, a picture of the earlier address is a baseline again. */
+const ADDRESSES_SET_ASIDE = `CREATE TABLE IF NOT EXISTS addresses_set_aside (
+  monitor_id TEXT PRIMARY KEY REFERENCES monitors(id) ON DELETE CASCADE,
+  since TEXT NOT NULL
+);`;
+
 /** A route as `shotKey` writes it. */
 const routeKey = (route: string): string => `CASE WHEN ${route} LIKE '/%' THEN '' ELSE '/' END || ${route}`;
 
@@ -113,6 +119,9 @@ ALTER TABLE monitor_alert_state ADD COLUMN news TEXT;
 ALTER TABLE monitor_alert_state ADD COLUMN telling_until TEXT;
 ALTER TABLE monitors ADD COLUMN changed_at TEXT;
 ALTER TABLE monitors ADD COLUMN address_since TEXT;
+${ADDRESSES_SET_ASIDE}
+UPDATE monitors SET address_since = (SELECT since FROM addresses_set_aside WHERE monitor_id = monitors.id);
+DROP TABLE addresses_set_aside;
 ALTER TABLE monitors ADD COLUMN unfinished_checks INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE users ADD COLUMN former_names TEXT;
 ALTER TABLE account_write_locks ADD COLUMN sweep_due TEXT;
@@ -222,10 +231,10 @@ INSERT OR IGNORE INTO known_pages (history, page, project_id, user_id)
     AND ((s.type = 'diff' AND r.monitor_id IS NULL)
       OR (s.left_out = 0 AND (r.baselines_approved = 1 OR EXISTS (SELECT 1 FROM baseline_approvals a WHERE a.run_id = r.id))));
 INSERT OR IGNORE INTO known_pages (history, page, monitor_id)
-  SELECT DISTINCT m.monitor_id, json_extract(shot.value, '$.viewport') || ' ' || json_extract(shot.value, '$.browser') || ' '
+  SELECT DISTINCT m.monitor_id || coalesce(' ' || monitors.address_since, ''), json_extract(shot.value, '$.viewport') || ' ' || json_extract(shot.value, '$.browser') || ' '
     || ${routeKey("json_extract(shot.value, '$.route')")}, m.monitor_id
   FROM monitor_runs m JOIN monitors ON monitors.id = m.monitor_id, json_each(m.screenshots) shot
-  WHERE shot.type = 'object' AND json_extract(shot.value, '$.route') NOT LIKE '%?%';
+  WHERE shot.type = 'object' AND json_extract(shot.value, '$.route') NOT LIKE '%?%' AND m.created_at >= coalesce(monitors.address_since, '');
 `,
   down: `
 UPDATE runs SET project_slug = NULL WHERE project_slug LIKE 'http%://%';
@@ -254,6 +263,8 @@ ALTER TABLE users DROP COLUMN former_names;
 ALTER TABLE account_write_locks DROP COLUMN sweep_due;
 ALTER TABLE teams DROP COLUMN deleted_at;
 ALTER TABLE monitors DROP COLUMN unfinished_checks;
+${ADDRESSES_SET_ASIDE}
+INSERT INTO addresses_set_aside (monitor_id, since) SELECT id, address_since FROM monitors WHERE address_since IS NOT NULL;
 ALTER TABLE monitors DROP COLUMN address_since;
 ALTER TABLE monitors DROP COLUMN changed_at;
 ALTER TABLE monitor_alert_state DROP COLUMN telling_until;

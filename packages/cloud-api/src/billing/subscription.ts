@@ -86,8 +86,8 @@ export async function settleSubscription(
     // An end is final, even if the read is a moment behind.
     const asked = event.cancel ? { ...found, status: 'canceled' } : found;
     let chosen = best(current ? [current, asked] : [asked]);
-    if (kindOf(chosen) === 'ended') {
-      // Somebody can have paid in two checkouts. The other one goes on when this one ends.
+    if (kindOf(chosen) === 'ended' || kindOf(chosen) === 'unpaid') {
+      // Somebody can have paid in two checkouts. The other one goes on when this one ends or is not paid.
       const installation = await store.getInstallationId();
       const others = ((await findSubscriptions(secretKey, teamId)) ?? []).filter(
         ({ id, metadata }) => id !== asked.id && id !== current?.id && (metadata?.installation ?? installation) === installation,

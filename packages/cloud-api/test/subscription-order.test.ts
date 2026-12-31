@@ -39,6 +39,8 @@ const histories: Array<[string, () => Step[], [plan: string, subscription: strin
   ['a second subscription before the end of the first', () => [paid(10, 'pro'), changed(200, 'created', 'active', 'pb', 's2'), paid(200, 'business', 's2'), changed(300, 'deleted', 'canceled', 'pp')], ['business', 's2']],
   ['a second subscription that is late when the first ends', () => [paid(10, 'business'), changed(200, 'created', 'active', 'pp', 's2'), changed(250, 'updated', 'past_due', 'pp', 's2'), changed(300, 'deleted', 'canceled', 'pb')], ['pro', 's2']],
   ['a second subscription that is unpaid when the first ends', () => [paid(10, 'pro'), changed(200, 'created', 'active', 'pb', 's2'), changed(250, 'updated', 'unpaid', 'pb', 's2'), changed(300, 'deleted', 'canceled', 'pp')], ['free', 's2']],
+  // R-1187
+  ['a second subscription that is paid when the first is not any more', () => [paid(10, 'pro'), changed(200, 'created', 'active', 'pb', 's2'), changed(300, 'updated', 'unpaid', 'pp')], ['business', 's2']],
   ['a second subscription that was never paid', () => [paid(10, 'pro'), changed(200, 'created', 'incomplete', 'pb', 's2'), changed(300, 'deleted', 'canceled', 'pp')], ['free', undefined]],
   ['a bank debit', () => [changed(9, 'created', 'active', 'pp'), paid(10, 'pro', 's1', 'unpaid'), paid(900, 'pro', 's1', 'paid', 'async_payment_succeeded')], ['pro', 's1']],
 ];

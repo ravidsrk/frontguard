@@ -449,6 +449,29 @@ describe('migrate (DM-1)', () => {
     expect(known()).toEqual(expected);
   });
 
+  // R-1188
+  it('still knows after 011 was undone when the address of a monitor changed', async () => {
+    const { db, raw } = createNodeSqliteD1();
+    await migrate(db);
+    const refs = (route: string) => JSON.stringify([{ r2Key: 'k', route, viewport: 1440, browser: 'chromium', type: 'current' }]);
+    raw.exec(`
+      INSERT INTO users (id, plan, created_at) VALUES ('u1', 'pro', '2026-01-01');
+      INSERT INTO monitors (id, user_id, name, url, routes, viewports, created_at, address_since) VALUES
+        ('moved', 'u1', 'M', 'https://b.example.com', '["/"]', '[1440]', '2026-01-01', '2026-01-03T00:00:00.000Z'), ('stayed', 'u1', 'S', 'https://c.example.com', '["/"]', '[1440]', '2026-01-01', NULL);
+      INSERT INTO monitor_runs (id, monitor_id, user_id, status, screenshots, created_at) VALUES
+        ('before', 'moved', 'u1', 'passed', '${refs('/old')}', '2026-01-02T00:00:00.000Z'), ('after', 'moved', 'u1', 'passed', '${refs('/')}', '2026-01-04T00:00:00.000Z'),
+        ('other', 'stayed', 'u1', 'passed', '${refs('/')}', '2026-01-02T00:00:00.000Z');
+    `);
+    await rollbackLatest(db);
+    await migrate(db);
+    expect(raw.prepare('SELECT id, address_since FROM monitors ORDER BY id').all()).toEqual([
+      { id: 'moved', address_since: '2026-01-03T00:00:00.000Z' }, { id: 'stayed', address_since: null },
+    ]);
+    expect(raw.prepare('SELECT history, page FROM known_pages ORDER BY history').all()).toEqual([
+      { history: 'moved 2026-01-03T00:00:00.000Z', page: '1440 chromium /' }, { history: 'stayed', page: '1440 chromium /' },
+    ]);
+  });
+
   it('hides the pictures that nobody chose from the version before 011, and finds them again', async () => {
     const { db, raw } = createNodeSqliteD1();
     await migrate(db);

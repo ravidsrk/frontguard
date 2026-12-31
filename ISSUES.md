@@ -1430,3 +1430,5 @@ Paths without a package are under packages/cli/src.
 | R-1184 | cloud-api routes/dashboard.ts | Most dashboard buttons show nothing while a slow request runs | Audit 52 design | low | Fixed: done with a test |
 | R-1185 | cloud-api dashboard/render.ts | An ignored region beyond the window is drawn outside its small picture, over the text | Audit 52 design (suspicion, shown) | low | Fixed: done with a test |
 | R-1186 | cli discovery/crawler.ts, docs | The docs say links that delete are never followed, but /delete-item/1, /deleteItem/2 and /items/1/delete.html are, and the items are gone (gap of R-1177) | Audit 53 docs | medium | Fixed: done with a test |
+| R-1187 | cloud-api billing/subscription.ts | A team with two subscriptions loses its plan when the linked one becomes unpaid, although the other one is paid | Audit 53 hosted | low | Fixed: done with a test |
+| R-1188 | cloud-api db/migrations/011 | After a rollback and the next upgrade, a monitor whose address was changed is compared with the picture of its old address | Audit 53 hosted | low | Fixed: done with a test |
