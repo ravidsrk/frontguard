@@ -138,7 +138,7 @@ function withoutExcluded(routes: Route[], config: FrontguardConfig, found: Disco
   const logouts = [...excluded].filter((page) => reasonLeftOut(page, config) === ENDS_LOGIN);
   const named = [...excluded].filter((page) => !logouts.includes(page));
   if (named.length > 0) logger.info(`discover.exclude leaves out ${plural(named.length, 'page')}: ${someOf(named)}`);
-  if (logouts.length > 0) logger.info(`Not opened, because it would end the login in auth.storageState: ${someOf(logouts)}`);
+  if (logouts.length > 0) logger.note(`Not opened, because it would end the login in auth.storageState: ${someOf(logouts)}`);
   return kept;
 }
 

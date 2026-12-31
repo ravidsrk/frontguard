@@ -9,7 +9,7 @@ import type { BaselineManifest, CaptureRunnerName, FrontguardConfig, Route, RunR
 import { resolveRouteModes } from './config.js';
 import { STORY_PATH_RE, selectedCaptureRunner } from '../discovery/capture-runner.js';
 import { canonicalize } from '../discovery/canonical.js';
-import { LOGS_OUT, PATTERN_ADVICE, uselessPatterns, reasonLeftOut } from '../discovery/left-out.js';
+import { LOGIN, LOGS_OUT, PATTERN_ADVICE, uselessPatterns, reasonLeftOut } from '../discovery/left-out.js';
 import { nameWithoutHash } from '../discovery/page-names.js';
 import { baseFolder, isHttpUrl, isInFolder, isOriginBoundPath, routeUrl, startPage, slashForms } from '../discovery/story-url.js';
 import { hasLogin, shotsFromManifest } from '../storage/prune-baselines.js';
@@ -310,10 +310,6 @@ export function mayPassWithStatus(route: Route): boolean {
   return route.status === undefined && !wasFound(route);
 }
 
-/** An address such as `/login`, `/auth/sign-in` or `https://login.example.com/`, and one that ends a login. */
-const LOGIN = /(?:^|[/._-])(?:log-?[io]n|sign-?in|sso|oauth2?|auth)(?=$|[/._#])/i;
-const LOGOUT = new RegExp(LOGS_OUT);
-
 /**
  * Warns when the app shows another page in place of the ones that were opened, as it does when a login has expired:
  * several of them end at one page that is not checked, or one of them ends at a login although there is `auth`.
@@ -331,12 +327,12 @@ export function warnAboutRedirects(shots: readonly ScreenshotResult[], { redirec
   for (const { route, landed } of shots) if (landed && (!isOpen || isOpen(route.path))) open(route.path, landed);
   for (const [address, pages] of from) {
     const shown = address.replace(new URL(config.baseUrl).origin, '');
-    const toLogin = LOGIN.test(shown) ? [...pages].filter((page) => !LOGIN.test(page) && !LOGOUT.test(page)) : [];
+    const toLogin = LOGIN.test(shown) ? [...pages].filter((page) => !LOGIN.test(page) && !LOGS_OUT.test(page)) : [];
     if (!(config.auth && toLogin.length > 0) && (pages.size < 2 || checked.has(address))) continue;
-    const logout = [...pages].find((page) => LOGOUT.test(page));
+    const logout = [...pages].find((page) => LOGS_OUT.test(page));
     const advice = config.auth?.storageState
       ? logout
-        ? `Opening ${logout} ended the login. Take it out of routes, save a new login to ${config.auth.storageState} and run this again.`
+        ? `Opening ${logout} ended the login. ${config.routes?.length ? 'Take it out of routes' : 'Put it in discover.exclude'}, save a new login to ${config.auth.storageState} and run this again.`
         : `If the login has expired, save a new one to ${config.auth.storageState} and run this again.`
       : 'If they need a login, set auth.storageState.';
     said.push(`Instead of ${[...pages].slice(0, 5).join(', ')}${pages.size > 5 ? ` and ${pages.size - 5} more` : ''} the app showed ${shown}. ${advice}`);

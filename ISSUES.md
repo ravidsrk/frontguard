@@ -1418,3 +1418,8 @@ Paths without a package are under packages/cli/src.
 | R-1172 | slack-app handler.ts | An uninstall event that arrives after a new installation deletes the new one (from reading the code) | Audit 52 hosted | low | Fixed: done with a test |
 | R-1173 | cli core/pipeline-pages.ts | The advice about a login that ended blames pages such as /blog-offers and misses /users/sign_out (from my fix of R-1165) | Audit 52 docs | low | Fixed: done with a test |
 | R-1174 | cli cli/init.ts | init in a folder without package.json recommends init --ci, which then fails | Audit 52 docs | low | Fixed: done with a test |
+| R-1175 | cli discovery/crawler.ts, left-out.ts | The search still ends the login over links such as WooCommerce's customer-logout or any other name, and login pages become the baselines (gap of R-1165) | Audit 52 command line | high | Fixed: done with a test |
+| R-1176 | cli discovery/left-out.ts, prune-baselines.ts | Pages called sign-off, often approvals, are left out, and prune-baselines deletes their baselines (from my fix of R-1165) | Audit 52 command line | medium | Fixed: done with a test |
+| R-1177 | cli discovery/crawler.ts | The search for pages follows links such as /delete/1, and the items are gone | Audit 52 command line | medium | Fixed: done with a test |
+| R-1178 | cli cli/init.ts | init does not see the port in set PORT=4000&&next dev when several programs start, and says that a server does not come when it does (gap of R-1166) | Audit 52 command line | low | Fixed: done with a test |
+| R-1179 | cli discovery/crawler.ts | A login that works only once saves login pages, and the advice to save a new one does not help | Audit 52 command line | low | Fixed: done with a test |

@@ -71,17 +71,20 @@ export const NOTHING_LEFT = 'discover.exclude leaves out every page that was fou
 
 type Settings = Pick<FrontguardConfig, 'baseUrl' | 'discover' | 'noConfigFile' | 'auth'>;
 
-/** An address such as `/logout`, `/auth/sign-out`, `/Logoff.aspx` or `/index.php?action=logout`. */
-export const LOGS_OUT = '[/?&=#]([Ll]og|[Ss]ign)[-_]?([Oo]ut|[Oo]ff)(\\.[a-z]+)?($|[/?&=#])';
+/** An address such as `/login`, `/auth/sign-in` or `https://login.example.com/`. */
+export const LOGIN = /(?:^|[/._-])(?:log-?[io]n|sign-?in|sso|oauth2?|auth)(?=$|[/._#])/i;
 
-/** `discover.exclude`, and with a saved login the links that would end it: the server ends the session, and every picture after that shows the login page. */
-export function leftOutPatterns({ discover, auth }: Pick<Settings, 'discover' | 'auth'>): string[] {
-  return [...(discover?.exclude ?? []), ...(auth?.storageState ? [LOGS_OUT] : [])];
-}
+/**
+ * An address such as `/logout`, `/users/sign_out`, `/my-account/customer-logout/` or `/index.php?task=user.logout`. The server
+ * ends the login there, and every picture after that shows the login page. `/orders/7/sign-off` can be an approval.
+ */
+export const LOGS_OUT =
+  /(?:log(?:out|off)|signout|(?<![a-z])(?:log[-_](?:out|off)|sign[-_]out|abmelden|ausloggen|d[eé]connexion|cerrar[-_]sesi[oó]n|logga[-_]ut|uitloggen|wyloguj))(?:\.[a-z]+)?(?=$|[/?&=#])/i;
 
-/** True when the page with this name is not looked for, see {@link leftOutPatterns}. */
-export function isLeftOut(page: string, config: Settings, patterns = leftOutPatterns(config)): boolean {
-  return patterns.length > 0 && isOriginBoundPath(page, config.baseUrl) && isExcluded(pageUrl(config.baseUrl, page, 'crawl'), patterns);
+/** True when `discover.exclude` leaves out the page with this name, or, without `patterns`, when it would end the saved login. */
+export function isLeftOut(page: string, { baseUrl, discover, auth }: Settings, patterns?: readonly string[]): boolean {
+  if (!isOriginBoundPath(page, baseUrl)) return false;
+  return isExcluded(pageUrl(baseUrl, page, 'crawl'), patterns ?? discover?.exclude ?? []) || (!patterns && Boolean(auth?.storageState) && LOGS_OUT.test(page));
 }
 
 export const ENDS_LOGIN = 'opening it would end the login in auth.storageState';

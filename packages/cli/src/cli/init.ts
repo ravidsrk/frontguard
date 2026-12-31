@@ -170,7 +170,7 @@ const usualPort = (command: string, servers: typeof USUAL_PORTS): number | undef
   /(?:^|\s)(?:-p|--port)\b|\bPORT=/.test(command) ? undefined : servers.find(([server]) => server.test(command))?.[1];
 
 /** Servers whose usual port is in the template of their framework. */
-const APP_SERVERS = /(?:^|\s)(?:next|nuxt|nuxi|astro|vite|remix|react-router|react-scripts|ng)(?!\s+(?:build|preview|test|lint|check|export)\b)(?:\s|$)/;
+const APP_SERVERS = /(?:^|[\s&|;])(?:next|nuxt|nuxi|astro|vite|remix|react-router|react-scripts|ng)(?!\s+(?:build|preview|test|lint|check|export)\b)(?:\s|$)/;
 
 /** What a command such as `run-p dev:*` or `concurrently "vite" "npm:api"` starts, as commands. */
 const STARTS_OTHERS = /\b(?:run-p|run-s|npm-run-all2?|concurrently)\b/;
@@ -681,7 +681,7 @@ export async function runInit(opts: InitOptions = {}): Promise<InitResult> {
     }
     if (config.needsCrossEnv) {
       logger.warn(
-        `The script "${config.devScript}" sets a port with "set PORT=…", which works only on Windows. The workflow runs on Linux and would wait for a server that does not come. ` +
+        `The script "${config.devScript}" sets a port with "set PORT=…", which works only on Windows. The workflow runs on Linux, where that program does not get the port. ` +
           'Install cross-env and write "cross-env PORT=…" there.',
       );
     }

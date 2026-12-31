@@ -635,6 +635,8 @@ describe('init --ci in a project that is already set up', () => {
   it.each([
     [{ dev: 'run-p dev:*', 'dev:web': 'set PORT=4000&& next dev', 'dev:css': 'tailwindcss -w' }, true],
     [{ dev: 'concurrently "npm:web" "npm:api"', web: 'set PORT=4000&& next dev', api: 'node server.js' }, true],
+    // R-1178: without the space, which Windows would put into the value.
+    [{ dev: 'npm-run-all build:css start:app', 'build:css': 'tailwindcss', 'start:app': 'set PORT=4000&&next dev' }, true],
     [{ dev: 'concurrently "npm:web" "npm:api"', web: 'cross-env PORT=4000 next dev', api: 'node server.js' }, false],
   ])('says that one of several programs gets its port as Windows sets it: %j', async (scripts, says) => {
     writeFileSync(join(dir, 'package.json'), JSON.stringify({ scripts, dependencies: { next: '16.0.0' } }));

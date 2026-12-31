@@ -15,7 +15,7 @@ import { comparedRunner, selectedCaptureRunner, STORY_PATH_RE } from '../discove
 import { discoverRoutesFromFilesystem } from '../discovery/filesystem.js';
 import { discoverHistoireRoutesForConfig } from '../discovery/histoire.js';
 import { discoverLadleRoutesForConfig } from '../discovery/ladle.js';
-import { NOTHING_LEFT, reasonLeftOut } from '../discovery/left-out.js';
+import { ENDS_LOGIN, NOTHING_LEFT, reasonLeftOut } from '../discovery/left-out.js';
 import { whyLeftOut } from '../discovery/story-match.js';
 import { readableName } from '../discovery/story-url.js';
 import { discoverStorybookRoutesForConfig } from '../discovery/storybook.js';
@@ -156,7 +156,8 @@ async function stillThere(
       const owner = ownerOf(page, manifest, config, { via, scope }, folder);
       if (owner === 'other') continue;
       const why = reasonLeftOut(page, config);
-      if (why) leaveOut(page, why);
+      if (why === ENDS_LOGIN && !isConfirmed) kept.set(page, 'opening them would end the login in auth.storageState. If they are gone, add --confirm-gone');
+      else if (why) leaveOut(page, why);
       else if (owner === 'app' && !isConfirmed && hadSecret(page, manifest)) kept.set(page, 'their address has a secret that is not saved, so this command cannot open them. If they are gone, add --confirm-gone');
       else if (owner === 'app' || (isConfirmed && isOriginBoundPath(page, config.baseUrl))) asked.push(page);
       else kept.set(page, owner.why);
