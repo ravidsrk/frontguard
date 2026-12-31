@@ -1457,3 +1457,7 @@ Paths without a package are under packages/cli/src.
 | R-1211 | cli report.css | In low windows the line with Undo is behind the question (from R-1193) | Audit 54 design | low | Fixed: with a test |
 | R-1212 | cli report.client.js | In very low windows the marked change can be behind the question (gap of R-1193) | Audit 54 design | low | Fixed: with a test |
 | R-1213 | cli report.css | In low windows the focus ring of the picture is partly behind the question | Audit 54 design | cosmetic | Fixed: with a test |
+| R-1214 | cli discovery/crawler.ts | The search opens links such as /trash-message/7 and /invoices/2024/8/delete-invoice, which can delete (from R-1210) | Audit 55 docs | high | Fixed: done |
+| R-1215 | apps/web docs-content.ts, cli pipeline-discover.ts | The docs and an error say that Histoire works from a running server, but only a build has its list of stories | Audit 55 docs | low | Fixed: done |
+| R-1216 | apps/web openapi.json | The contract says that a 401 has no rate-limit headers, but it has them | Audit 55 docs | cosmetic | Fixed: done |
+| R-1217 | apps/web docs-content.ts | The website does not say that several sites of one repository need a project id each | Audit 55 docs (suspicion) | low | Fixed: done |

@@ -67,6 +67,9 @@ describe('--url', () => {
     // Without --url the pages of the app would pass in place of the stories.
     const own = await configFor({ storybook: { url: 'http://127.0.0.1:1', fetchTimeoutMs: 500 } }, { url: undefined });
     await expect(discoverAllRoutes(own)).rejects.toThrow(/Could not read .*127\.0\.0\.1:1.\nYour config compares stories. Start or build Storybook/);
+    // R-1215: only a build has the list of stories.
+    const histoire = await configFor({ histoire: { url: 'http://127.0.0.1:1' } }, { url: undefined });
+    await expect(discoverAllRoutes(histoire)).rejects.toThrow('Build Histoire and serve that folder, or remove histoire');
     own.routes = ['/iframe.html?id=a--b'];
     await expect(discoverAllRoutes(own)).rejects.toThrow(/Could not read/);
   });

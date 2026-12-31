@@ -879,7 +879,7 @@ $ npx -p @frontguard/cli playwright install chromium`,
         [
           'discover',
           'off',
-          `Finds pages by following links from ${ic('startUrl')}. ${ic('maxDepth')} is 3 and ${ic('maxRoutes')} is 50. ${ic('exclude')} takes patterns to leave out, and works without ${ic('startUrl')} too. A pattern with ${ic('*')} has to match the whole path: ${ic('/admin/*')} leaves out everything below ${ic('/admin')}. A pattern with signs such as ${ic('^')}, ${ic('$')} or ${ic('.*')} is a regular expression, such as ${ic('^/product$')} for one page. A pattern without these signs and without ${ic('*')} matches anywhere in the address, so ${ic('/product')} also leaves out ${ic('/products/lamp')}. A run names the pages with a baseline that this leaves out. The search opens every other link it finds, so an app that changes something when a link such as ${ic('/archive/7')} is opened needs that link in ${ic('exclude')}. Links with a part that begins with the word delete, remove, destroy, trash or unsubscribe, such as ${ic('/items/7/delete')} or ${ic('/delete-item/7')}, are not followed. The run names the first three, and all of them with ${ic('--verbose')}. To check one of them, save its baseline with ${ic('--routes')}. Without a saved login, only addresses with an id count, which is any part with a digit other than a version, because ${ic('/docs/api/delete')} is only a page. Names that read like an article or a product, such as ${ic('/blog/2024/delete-old-files')}, are followed. Put every other link that deletes in ${ic('exclude')}. Pages listed under ${ic('routes')} are always checked.`,
+          `Finds pages by following links from ${ic('startUrl')}. ${ic('maxDepth')} is 3 and ${ic('maxRoutes')} is 50. ${ic('exclude')} takes patterns to leave out, and works without ${ic('startUrl')} too. A pattern with ${ic('*')} has to match the whole path: ${ic('/admin/*')} leaves out everything below ${ic('/admin')}. A pattern with signs such as ${ic('^')}, ${ic('$')} or ${ic('.*')} is a regular expression, such as ${ic('^/product$')} for one page. A pattern without these signs and without ${ic('*')} matches anywhere in the address, so ${ic('/product')} also leaves out ${ic('/products/lamp')}. A run names the pages with a baseline that this leaves out. The search opens every other link it finds, so an app that changes something when a link such as ${ic('/archive/7')} is opened needs that link in ${ic('exclude')}. Links with a part that begins with the word delete, remove, destroy, trash or unsubscribe, such as ${ic('/items/7/delete')} or ${ic('/delete-item/7')}, are not followed. The run names the first three, and all of them with ${ic('--verbose')}. To check one of them, save its baseline with ${ic('--routes')}. Without a saved login, only addresses with an id count, which is any part with a digit other than a version, because ${ic('/docs/api/delete')} is only a page. An article such as ${ic('/blog/2024/delete-old-files')} and a page such as ${ic('/trash')} are followed. Put every other link that deletes in ${ic('exclude')}. Pages listed under ${ic('routes')} are always checked.`,
         ],
         ['storybook', 'off', `Checks your stories. ${a('/docs/integrations/storybook', 'Storybook')}`],
         ['ladle, histoire', 'off', `The same for Ladle and Histoire, with ${ic('url')} or ${ic('dir')}. A ${ic('dir')} has to be served at ${ic('baseUrl')}.`],
@@ -1525,7 +1525,7 @@ jobs:
   },
 }`,
     )}${p(`Set ${ic('skip: true')} there to leave a story out.`)}${h2('Ladle and Histoire')}${p(
-      `Use ${ic('ladle')} or ${ic('histoire')} instead of ${ic('storybook')}. They take the same filters, and either the ${ic('url')} of a running server or the ${ic('dir')} of a build. Frontguard only reads the list of stories from ${ic('dir')}. So serve that folder, and set ${ic('baseUrl')} to its address.`,
+      `Use ${ic('ladle')} or ${ic('histoire')} instead of ${ic('storybook')}. They take the same filters, and either the ${ic('url')} of a running server or the ${ic('dir')} of a build. For Histoire, the ${ic('url')} has to serve a build too, because its list of stories is only there. Frontguard only reads the list of stories from ${ic('dir')}. So serve that folder, and set ${ic('baseUrl')} to its address.`,
     )}`,
   ),
 
@@ -2480,7 +2480,7 @@ $ export FRONTGUARD_API_KEY=fg_your_key_here`,
     )}${p(
       `${ic('DEPLOY_PRIME_URL')} is what Netlify calls it in its own builds. In another CI, put the address there yourself.`,
     )}${h2('The plugin')}${p(
-      `It is pre-release and not a verified marketplace plugin. It runs after the deploy, so it cannot stop one. It sets a status on the commit, ${ic('frontguard/netlify/&lt;site name&gt;')}, which your branch protection can require. The settings ${ic('projectId')}, ${ic('teamId')} and ${ic('waitMinutes')} say where the run belongs and how long to wait. A site that is not on GitHub needs a project id. It also needs a ${a('/docs/guides/cloud-api', 'Cloud API')}, and there is no working hosted default. The source is in ${ic('integrations/netlify')}.`,
+      `It is pre-release and not a verified marketplace plugin. It runs after the deploy, so it cannot stop one. It sets a status on the commit, ${ic('frontguard/netlify/&lt;site name&gt;')}, which your branch protection can require. The settings ${ic('projectId')}, ${ic('teamId')} and ${ic('waitMinutes')} say where the run belongs and how long to wait. A site that is not on GitHub needs a project id, and so does each of several sites built from one repository. It also needs a ${a('/docs/guides/cloud-api', 'Cloud API')}, and there is no working hosted default. The source is in ${ic('integrations/netlify')}.`,
     )}`,
   ),
 
@@ -2549,7 +2549,7 @@ createServer(async (req, res) =&gt; {
       'terminal',
       `${npmFetch('$ ')}$ npx -p @frontguard/cli frontguard run --url https://my-app-git-my-branch.vercel.app`,
     )}${h2('The integration')}${p(
-      `It is pre-release and not a verified marketplace integration. It runs on Cloudflare Workers, checks previews only, and needs one key per installation. A site that is not on GitHub also needs a project id. It also needs a ${a('/docs/guides/cloud-api', 'Cloud API')}, and there is no working hosted default. The source is in ${ic('integrations/vercel')}.`,
+      `It is pre-release and not a verified marketplace integration. It runs on Cloudflare Workers, checks previews only, and needs one key per installation. A site that is not on GitHub also needs a project id, and so does each of several Vercel projects built from one repository. It also needs a ${a('/docs/guides/cloud-api', 'Cloud API')}, and there is no working hosted default. The source is in ${ic('integrations/vercel')}.`,
     )}`,
   ),
 

@@ -232,7 +232,7 @@ it('does not follow links that delete, says so, and checks one that has a baseli
 });
 
 it('opens a page of docs about deleting, but not with a login', () => {
-  expect(['/docs/api/delete', '/delete/7', '/items/3f2a9c1b77de/remove', '/cart?remove_item=abc', '/blog/how-to-delete', '/deleted/7', '/delete-item/1', '/deleteItem/2', '/items/7/delete.html', '/#/delete/7', '/remove-user-7', '/help/delete-account', '/removals/7', '/items/clx8f3k2p0000abcdwxyz/delete', '/items/item7/delete', '/items/7-lamp/delete', '/items/V1StGXR8_Z5jdHi6B-myT/delete', '/orders/A1024/delete', '/v1.2/delete/7.html', '/DESTROY/7', '/docs/v1.2/api/delete', '/docs/1.2/delete', '/how%20to/delete', '/products/trash-can-50', '/products/remove-stain-spray-12', '/blog/2024/remove-background-from-photo', '/blog/2024/05/delete-old-files', '/trash', '/items/2024/delete', '/trash/7', '/items/7/remove-item', '/delete-item-from-cart/7', '/items/7/deleteComment'].map((name) => [deletesSomething(name, false), deletesSomething(name, true)])).toEqual([
+  expect(['/docs/api/delete', '/delete/7', '/items/3f2a9c1b77de/remove', '/cart?remove_item=abc', '/blog/how-to-delete', '/deleted/7', '/delete-item/1', '/deleteItem/2', '/items/7/delete.html', '/#/delete/7', '/remove-user-7', '/help/delete-account', '/removals/7', '/items/clx8f3k2p0000abcdwxyz/delete', '/items/item7/delete', '/items/7-lamp/delete', '/items/V1StGXR8_Z5jdHi6B-myT/delete', '/orders/A1024/delete', '/v1.2/delete/7.html', '/DESTROY/7', '/docs/v1.2/api/delete', '/docs/1.2/delete', '/how%20to/delete', '/products/trash-can-50', '/products/remove-stain-spray-12', '/blog/2024/remove-background-from-photo', '/blog/2024/05/delete-old-files', '/trash', '/items/2024/delete', '/trash/7', '/items/7/remove-item', '/delete-item-from-cart/7', '/items/7/deleteComment', '/trash-message/7', '/invoices/2024/8/delete-invoice', '/orders/2024/delete-order', '/orders/2024/1055/remove-order', '/users/7/remove-team-member-role', '/trashItem/7', '/items/lamp/trash', '/mail/trash', '/trash-cans/50'].map((name) => [deletesSomething(name, false), deletesSomething(name, true)])).toEqual([
     [false, true], [true, true], [true, true], [true, true], [false, false], [false, false],
     // R-1186
     [true, true], [true, true], [true, true], [true, true], [true, true], [false, true], [false, false],
@@ -240,5 +240,7 @@ it('opens a page of docs about deleting, but not with a login', () => {
     ...Array(7).fill([true, true]), ...Array(3).fill([false, true]),
     // R-1210: things to buy, articles and the usual page of what is in the trash.
     [false, false], [false, true], [false, false], [false, false], [false, false], ...Array(5).fill([true, true]),
+    // R-1214: orders were taken for articles and things.
+    ...Array(6).fill([true, true]), [false, true], [false, false], [false, false],
   ]);
 });

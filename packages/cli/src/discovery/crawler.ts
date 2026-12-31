@@ -126,7 +126,8 @@ const hasId = (part: string): boolean => /\d/.test(part.replace(/%[\da-f]{2}/gi,
 
 /**
  * Older apps act on a link such as `/delete/7`. Without an id it can be a page of docs, which does no harm unless there is a
- * login. An article such as `/blog/2024/delete-old-files` or a thing such as `/trash-can-50` is no order.
+ * login. Two or more words after the verb can be an article, such as `/blog/2024/05/delete-old-files`, when only a date is
+ * before it. In doubt a link is not opened, because the run names it then, and nothing brings back what it deletes.
  */
 export function deletesSomething(name: string, hasLogin: boolean): boolean {
   const [, path = '', query = '', hash = ''] = /^([^?#]*)(?:\?([^#]*))?(.*)$/s.exec(name) ?? [];
@@ -134,15 +135,18 @@ export function deletesSomething(name: string, hasLogin: boolean): boolean {
   const parts = [...path.split('/'), ...hash.split(/[#/?&=]/)].filter(Boolean);
   return parts.some((part, i) => {
     const [verb] = DELETES.exec(part) ?? [];
-    if (!verb) return false;
-    const [before, after] = [parts.slice(0, i), parts.slice(i + 1).some(hasId)];
+    if (!verb || /^trash[-_]?(?:can|bag|bin)s?(?![a-z])/i.test(part)) return false;
+    const before = parts.slice(0, i);
     const words = part.slice(verb.length).replace(/\.[a-z]+$/, '').split(/[-_.]|(?=[A-Z][a-z])/).filter(Boolean);
-    const nouns = words.filter((word) => !/\d/.test(word));
-    if (/^trash$/i.test(verb) && nouns.length > 0) return false;
-    if (after || (nouns.length < 2 && words.length > nouns.length)) return true;
-    if (nouns.length === 0) return before.some(hasId) || (hasLogin && !/^trash$/i.test(verb));
-    const isDated = before.some((year) => /^(?:19|20)\d\d$/.test(year));
-    return !isDated && nouns.length < 3 && (hasLogin || before.some(hasId));
+    const nouns = words.filter((word) => !/\d/.test(word)).length;
+    if (parts.slice(i + 1).some(hasId) || (nouns < 2 && words.length > nouns)) return true;
+    if (nouns < 2 && before.some(hasId)) return true;
+    // The usual page of what is in the trash, such as `/mail/trash`.
+    if (/^trash$/i.test(part) && parts.length < 3) return false;
+    if (nouns < 2) return hasLogin;
+    const year = before.findIndex((it) => /^(?:19|20)\d\d$/.test(it));
+    const isDate = (it: string, at: number): boolean => year >= 0 && at >= year && at < year + 3 && (at === year || /^\d\d?$/.test(it));
+    return before.some((it, at) => hasId(it) && !isDate(it, at)) || (hasLogin && nouns === 2 && year < 0);
   });
 }
 

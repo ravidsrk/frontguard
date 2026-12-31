@@ -150,7 +150,7 @@ function noStories(runner: CaptureRunnerName, config: FrontguardConfig, found: D
     `${found.stories ? `Found no ${name} stories at` : `Could not read the list of ${name} stories from`} ${where}.\n` +
       (config.explicitBaseUrl && config[runner]?.url
         ? `Your config compares stories, so --url has to be the address of ${name}, not of the app.`
-        : `Your config compares stories. Start or build ${name}, or remove ${runner} from the config to compare the pages of your app.`),
+        : `Your config compares stories. ${name === 'Histoire' ? 'Build Histoire and serve that folder' : `Start or build ${name}`}, or remove ${runner} from the config to compare the pages of your app.`),
   );
 }
 
