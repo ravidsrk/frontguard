@@ -2,6 +2,14 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[15:55] Phase 7 of 7: Fix until done
+Done: 11 findings of audit 47 (hosted, docs, command line), 2 medium, all fixed.
+Now: waiting for the design and accessibility reviewer.
+Next: fix what comes, the full check, audit 48. Two rounds in a row have to find nothing; so far 0 of 2.
+Issues: 1303 fixed / 0 open / 3 blocked / 1 on the roadmap / 1307 total
+Checks: types, lint and tests of the changed parts pass; build, full tests and browser not run since these fixes
+Decisions or problems: 6 of the 11 came from the fixes of the last round
+
 [15:41] Phase 7 of 7: Fix until done
 Done: the full check on all fixes of audit 46. It found three failed tests from the last changes, all corrected.
 Now: audit 47 with four fresh reviewers.
