@@ -67,8 +67,9 @@ describe('extractScriptOrigins', () => {
   it('leaves out scripts that a consent manager holds back', () => {
     const html = `<script type="text/plain" data-src="https://a.example/x.js"></script><script type="text/plain" src="https://b.example/x.js"></script>
       <script data-x="1 > 0" type="module" src='https://c.example/x.js'></script><script type="text/javascript" src="https://d.example/x.js"></script>
-      <script type="text/partytown" src="https://e.example/x.js"></script>`;
-    expect(extractScriptOrigins(html, 'https://shop.example.com').thirdParty).toEqual(['https://c.example', 'https://d.example', 'https://e.example']);
+      <script type="text/partytown" src="https://e.example/x.js"></script>
+      <script type="text/partytown-x" src="https://ran.example/x.js"></script>`;
+    expect(extractScriptOrigins(html, 'https://shop.example.com').thirdParty).toEqual(['https://c.example', 'https://d.example', 'https://e.example', 'https://ran.example']);
   });
 
   it('classifies first-party vs third-party by origin', () => {

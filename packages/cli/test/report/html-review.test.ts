@@ -527,6 +527,25 @@ describe('HTML report in a browser', () => {
     await context.close();
   });
 
+  // R-1150
+  it('keeps the names of both pictures above the marks in Swipe', async () => {
+    await open([shot('/checkout', 390)], 1280, 500);
+    const active = page.locator('.shot.is-active');
+    await active.locator('.view-mode-btn[data-view-mode="swipe"]').click();
+    const above = await active.evaluate((el) => {
+      // A mark over all of it, and everything can be hit.
+      for (const layer of el.querySelectorAll<HTMLElement>('.areas-layer')) layer.style.cssText = 'pointer-events: auto; top: -40px';
+      return [...el.querySelectorAll<HTMLElement>('.pane:not(.pane-diff) figcaption')].map((name) => {
+        // Both names have the same place.
+        for (const other of el.querySelectorAll<HTMLElement>('figcaption')) other.style.pointerEvents = other === name ? 'auto' : 'none';
+        const box = name.getBoundingClientRect();
+        return document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)!.tagName;
+      });
+    });
+    expect(above).toEqual(['FIGCAPTION', 'FIGCAPTION']);
+    await context.close();
+  });
+
   // R-927
   it('does not say that the run is missing when its screenshot is', async () => {
     await open([newPage('/new-page', 390)]);

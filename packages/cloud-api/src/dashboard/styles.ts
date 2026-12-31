@@ -238,7 +238,7 @@ main > p + .notice { margin-top: var(--s5); }
 td .actions { flex-wrap: nowrap; justify-content: flex-end; }
 .lines li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); min-height: 56px; padding: var(--s2) 0; border-bottom: 1px solid var(--line-strong); }
 .lines .when { flex: 0 0 5.25rem; color: var(--mute); font-variant-numeric: tabular-nums; }
-.lines .what { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.lines .what { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; }
 .swatch { position: relative; flex: none; width: 72px; height: 48px; border: 1px solid var(--line-strong); background: var(--sheet); }
 .swatch i { position: absolute; border: 1px dashed var(--ink); background: repeating-linear-gradient(135deg, transparent 0 3px, var(--line-strong) 3px 4px); }
 

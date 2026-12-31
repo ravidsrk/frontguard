@@ -223,8 +223,9 @@ kbd { display: inline-block; min-width: 24px; padding: 0 var(--s1); border: 1px 
 .shot:is([data-view-mode="swipe"], [data-view-mode="onion"]) .frame { flex: 1; }
 .shot[data-view-mode="swipe"] .pane-diff, .shot[data-view-mode="onion"] .pane-diff { display: none; }
 .shot[data-view-mode="swipe"] .pane-current figcaption, .shot[data-view-mode="onion"] .pane-current figcaption { text-align: right; }
-.shot[data-view-mode="swipe"] .pane-baseline { z-index: 1; pointer-events: none; }
-.shot[data-view-mode="swipe"] .pane-baseline .frame { clip-path: inset(0 calc(100% - var(--seam)) 0 0); }
+.shot[data-view-mode="swipe"] .pane-baseline { pointer-events: none; }
+/* Only the picture is above the other one. The name of the pane stays above the marks. */
+.shot[data-view-mode="swipe"] .pane-baseline .frame { z-index: 1; clip-path: inset(0 calc(100% - var(--seam)) 0 0); }
 .shot[data-view-mode="swipe"] .pane-current .frame { cursor: ew-resize; touch-action: pan-y; user-select: none; }
 .shot[data-view-mode="swipe"] .seam { display: flex; align-items: flex-end; position: absolute; z-index: 3; top: 0; bottom: 0; left: var(--seam); width: 4px; margin-left: -2px; border-inline: 1px solid var(--film); background: var(--amber); }
 /* With one of the two pictures missing, the other one is shown whole. */

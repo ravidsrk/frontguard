@@ -449,8 +449,15 @@ const JOURNEYS = {
     let go;
     const held = new Promise((done) => { go = done; });
     const pictures = (url) => /\.(webp|png)/.test(url.pathname);
+    let run;
+    const script = new Promise((done) => { run = done; });
     await page.route(pictures, async (route) => { await held; await route.continue(); });
+    await page.route(/\.js$/, async (route) => { await script; await route.continue(); });
     await page.goto(base, { waitUntil: 'commit' });
+    // R-1148: also before the script is there.
+    await page.locator('.fg-split-seam').waitFor({ state: 'attached' });
+    assert.equal(await page.locator('.fg-split-seam').isVisible(), false);
+    run();
     await page.locator('.fg-split[data-pictures=waiting]').waitFor();
     for (const mark of ['.fg-split-seam', '.fg-split .fg-ring', '.fg-strip .fg-ring']) assert.equal(await page.locator(mark).first().isVisible(), false, mark);
     go();
@@ -460,7 +467,8 @@ const JOURNEYS = {
     // One that fails does not take the others with it.
     await page.route(/frame-home-390/, (route) => route.abort('aborted'));
     await page.reload();
-    await page.waitForFunction(() => document.querySelectorAll('.fg-strip img[data-failed]').length === 1);
+    await page.waitForFunction(() => document.querySelectorAll('.fg-frame-shot[data-pictures=failed]').length === 1);
+    await page.locator('.fg-strip .fg-ring').first().waitFor();
     assert.equal(await page.locator('.fg-strip img:visible').count(), 7);
     await page.route(pictures, (route) => route.abort('aborted'));
     await page.reload();

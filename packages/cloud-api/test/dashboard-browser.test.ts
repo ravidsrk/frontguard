@@ -933,6 +933,18 @@ describe('a person with a browser', () => {
     await page.context().close();
   });
 
+  // R-1149
+  it.each([320, 730, 768, 850, 1280])('has room for the address in the list of runs at %i px', async (width) => {
+    const store = getMemoryStore();
+    await store.createUser({ id: 'lists', plan: 'free', createdAt: ago(1) });
+    await store.createRun(run('kinds', { url: 'https://shop.example', results: ['regression', 'changed', 'error', 'error', 'new'].map((status, i) => result(`/${i}`, status, 3)) as Run['results'] }), 'lists');
+    const { page } = await open('/dashboard', { user: 'lists', width, scheme: 'light' });
+    const box = (await page.locator('.lines .what a').first().boundingBox())!;
+    expect(box.width).toBeGreaterThan(100);
+    expect(box.height).toBeLessThan(60);
+    await page.context().close();
+  });
+
   it('reads the address of a run in one piece on the narrowest phone', async () => {
     const { page } = await open('/dashboard', { width: 320, height: 568, scheme: 'light' });
     const lines = await page.locator('.lines .what .mono').evaluateAll((all) => all.map((el) => el.getClientRects().length));

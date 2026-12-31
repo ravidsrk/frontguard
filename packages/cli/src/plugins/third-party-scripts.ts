@@ -80,7 +80,7 @@ export function extractScriptOrigins(
     // Tools for consent hold a script back with `data-src`, or with a type that no browser runs. Partytown runs its own in a worker.
     const read = (name: string) => new RegExp(`(?:^|\\s)${name}\\s*=\\s*["']([^"']*)["']`, 'i').exec(attributes!)?.[1]?.trim();
     const src = read('src');
-    if (!src || !/^$|javascript|^(?:module|text\/partytown)$/i.test(read('type') ?? '')) continue;
+    if (!src || !/^$|javascript|^(?:module|text\/partytown(?:-x)?)$/i.test(read('type') ?? '')) continue;
     const origin = safeOrigin(src, baseUrl);
     if (!origin) continue;
     if (baseOrigin && origin === baseOrigin) firstParty.add(origin);

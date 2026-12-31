@@ -37,6 +37,16 @@ function FrameRing({ shot }: { shot: SampleShot }) {
   )
 }
 
+function FrameShot({ shot }: { shot: SampleShot }) {
+  const frame = useRef<HTMLSpanElement>(null)
+  return (
+    <span ref={frame} className="fg-frame-shot" data-pictures={usePictures(frame)}>
+      <img src={frameOf(shot)} alt="" width={shot.viewport < 700 ? 78 : 208} height={130} />
+      <FrameRing shot={shot} />
+    </span>
+  )
+}
+
 /** The browser itself scrolls the strip only until a part of the frame shows. */
 const showWhole = (frame: HTMLElement) => frame.scrollIntoView({ block: 'nearest', inline: 'nearest' })
 
@@ -51,7 +61,6 @@ export function Strip({
   onSelect: (shot: SampleShot) => void
 }) {
   const strip = useRef<HTMLDivElement>(null)
-  const pictures = usePictures(strip)
 
   // On a phone the strip is wider than the screen, so start it at the frame that is open.
   useEffect(() => {
@@ -63,7 +72,7 @@ export function Strip({
   }, [])
 
   return (
-    <div ref={strip} data-pictures={pictures} className="film fg-strip" role="group" aria-label="All 8 shots of this run">
+    <div ref={strip} className="film fg-strip" role="group" aria-label="All 8 shots of this run">
       {shots.map((shot) => {
         const { mark, text } = RESULT[shot.status]
         return (
@@ -83,10 +92,7 @@ export function Strip({
             <span className="fg-frame-edge">
               {shot.route} <span>{shot.viewport}</span>
             </span>
-            <span className="fg-frame-shot">
-              <img src={frameOf(shot)} alt="" width={shot.viewport < 700 ? 78 : 208} height={130} />
-              <FrameRing shot={shot} />
-            </span>
+            <FrameShot shot={shot} />
             <span className={`fg-frame-edge fg-is-${shot.status}`}>
               <span aria-hidden="true">{mark}</span> {text(shot)}
               {shot.status === 'regression' && <span className="fg-sr-only"> changed</span>}
