@@ -59,6 +59,16 @@ it('is named as the reason when routes lists it', async () => {
   expect(app.printed.join('\n')).toContain('Opening /logout ended the login. Take it out of routes');
 });
 
+// R-1173: any address with these letters was blamed, and `/users/sign_out` was not.
+it('is not a page such as /blog-offers', async () => {
+  isLive = false;
+  setUp('routes', settings({ routes: ['/', '/blog-offers'], workers: 1 }));
+  await save('routes');
+  const text = app.printed.join('\n');
+  expect(text).toContain('Instead of /, /blog-offers the app showed /login. If the login has expired');
+  expect(text).not.toContain('ended the login');
+});
+
 it('is a link such as these, and only with a saved login', () => {
   const left = (page: string, auth?: object): boolean => isLeftOut(page, { baseUrl: own, auth });
   const auth = { storageState: 'auth.json' };

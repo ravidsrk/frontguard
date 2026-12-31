@@ -1416,3 +1416,5 @@ Paths without a package are under packages/cli/src.
 | R-1170 | cli report.css | On paper, a change that was looked at earlier has an outline and a ring | Audit 51 design | cosmetic | Fixed: done with a test |
 | R-1171 | cloud-api routes/teams.ts | An invitation to "@octocat" or a profile address is accepted, nobody can use it, and it holds a seat for a week | Audit 52 hosted | low | Fixed: done with a test |
 | R-1172 | slack-app handler.ts | An uninstall event that arrives after a new installation deletes the new one (from reading the code) | Audit 52 hosted | low | Fixed: done with a test |
+| R-1173 | cli core/pipeline-pages.ts | The advice about a login that ended blames pages such as /blog-offers and misses /users/sign_out (from my fix of R-1165) | Audit 52 docs | low | Fixed: done with a test |
+| R-1174 | cli cli/init.ts | init in a folder without package.json recommends init --ci, which then fails | Audit 52 docs | low | Fixed: done with a test |

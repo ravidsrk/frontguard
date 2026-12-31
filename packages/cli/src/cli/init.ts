@@ -697,8 +697,11 @@ export async function runInit(opts: InitOptions = {}): Promise<InitResult> {
     ]);
     if (differsFromCi()) printCommands(MAKE_THEM_IN_CI, [APPROVE_ON_GITHUB]);
   };
-  const addWorkflow = () =>
-    printCommands('To check every pull request on GitHub, add the workflow', [`${CLI_COMMAND} init --ci`]);
+  const addWorkflow = () => {
+    // `--ci` reads there how the app starts.
+    if (existsSync(join(cwd, 'package.json'))) printCommands('To check every pull request on GitHub, add the workflow', [`${CLI_COMMAND} init --ci`]);
+    else logger.info(`To check every pull request on GitHub, write a workflow yourself: https://frontguard.dev/docs/guides/github-actions#write-it-yourself`);
+  };
 
   const existingConfig = foundByItself(cwd);
   if (existingConfig) {

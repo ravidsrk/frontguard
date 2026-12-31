@@ -9,7 +9,7 @@ import type { BaselineManifest, CaptureRunnerName, FrontguardConfig, Route, RunR
 import { resolveRouteModes } from './config.js';
 import { STORY_PATH_RE, selectedCaptureRunner } from '../discovery/capture-runner.js';
 import { canonicalize } from '../discovery/canonical.js';
-import { PATTERN_ADVICE, uselessPatterns, reasonLeftOut } from '../discovery/left-out.js';
+import { LOGS_OUT, PATTERN_ADVICE, uselessPatterns, reasonLeftOut } from '../discovery/left-out.js';
 import { nameWithoutHash } from '../discovery/page-names.js';
 import { baseFolder, isHttpUrl, isInFolder, isOriginBoundPath, routeUrl, startPage, slashForms } from '../discovery/story-url.js';
 import { hasLogin, shotsFromManifest } from '../storage/prune-baselines.js';
@@ -312,7 +312,7 @@ export function mayPassWithStatus(route: Route): boolean {
 
 /** An address such as `/login`, `/auth/sign-in` or `https://login.example.com/`, and one that ends a login. */
 const LOGIN = /(?:^|[/._-])(?:log-?[io]n|sign-?in|sso|oauth2?|auth)(?=$|[/._#])/i;
-const LOGOUT = /(?:log|sign)-?(?:out|off)/i;
+const LOGOUT = new RegExp(LOGS_OUT);
 
 /**
  * Warns when the app shows another page in place of the ones that were opened, as it does when a login has expired:

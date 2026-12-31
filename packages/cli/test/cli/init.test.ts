@@ -102,6 +102,7 @@ describe('init .gitignore entries (install-2)', () => {
   });
 
   it('prints each command on a line of its own, so it can be copied', async () => {
+    writeFileSync(join(dir, 'package.json'), '{}');
     const { output } = await initWithOutput({ cwd: dir, yes: true });
     const lines = output.split('\n').map((line) => line.trim());
     expect(lines.filter((line) => /^(npx|git) /.test(line))).toEqual([
@@ -617,6 +618,17 @@ describe('init --ci in a project that is already set up', () => {
     expect(await start('set "NODE_ENV=dev"&& set "PORT=4321"&& next dev')).toEqual(['PORT=4321 npm run dev', 'http://localhost:4321']);
     expect(await start('set PORT=4322&& next dev')).toEqual(['PORT=4322 npm run dev', 'http://localhost:4322']);
     expect(await start('next dev -p 4323')).toEqual(['npm run dev', 'http://localhost:4323']);
+  });
+
+  // R-1174: it said `init --ci`, which needs a package.json.
+  it('names a way that works for a folder without package.json', async () => {
+    rmSync(join(dir, 'package.json'), { force: true });
+    expect((await initWithOutput({ cwd: dir })).output).toContain('github-actions#write-it-yourself');
+    rmSync(join(dir, 'frontguard.config.ts'));
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({ scripts: { dev: 'vite' }, devDependencies: { vite: '1' } }));
+    const { output } = await initWithOutput({ cwd: dir });
+    expect(output).toContain('init --ci');
+    expect(output).not.toContain('write-it-yourself');
   });
 
   // R-1166

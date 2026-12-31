@@ -72,7 +72,7 @@ export const NOTHING_LEFT = 'discover.exclude leaves out every page that was fou
 type Settings = Pick<FrontguardConfig, 'baseUrl' | 'discover' | 'noConfigFile' | 'auth'>;
 
 /** An address such as `/logout`, `/auth/sign-out`, `/Logoff.aspx` or `/index.php?action=logout`. */
-const LOGS_OUT = '[/?&=#]([Ll]og|[Ss]ign)[-_]?([Oo]ut|[Oo]ff)(\\.[a-z]+)?($|[/?&=#])';
+export const LOGS_OUT = '[/?&=#]([Ll]og|[Ss]ign)[-_]?([Oo]ut|[Oo]ff)(\\.[a-z]+)?($|[/?&=#])';
 
 /** `discover.exclude`, and with a saved login the links that would end it: the server ends the session, and every picture after that shows the login page. */
 export function leftOutPatterns({ discover, auth }: Pick<Settings, 'discover' | 'auth'>): string[] {
