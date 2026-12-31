@@ -313,6 +313,17 @@ async function monitorGate(store: Store, userId: string, planId: string | undefi
 // ---------------------------------------------------------------------------
 export const sessionDashboardRoutes = new Hono<{ Bindings: Bindings }>();
 
+// Somebody who presses the next button leaves the first request. The Worker would drop what it was doing for it.
+sessionDashboardRoutes.on('POST', '*', async (c, next) => {
+  const done = next();
+  try {
+    c.executionCtx.waitUntil(done);
+  } catch {
+    // Dev and tests without a Workers ExecutionContext.
+  }
+  await done;
+});
+
 interface SignedIn {
   userId: string;
   sessionCookie: string;

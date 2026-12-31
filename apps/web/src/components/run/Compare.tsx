@@ -4,6 +4,7 @@ import changedPhone from '../../assets/sample/checkout-changed.webp'
 import type { SampleShot } from '../../lib/sample-run'
 import { Shield } from '../Shield'
 import { Ring } from './Ring'
+import { usePictures } from './use-pictures'
 
 const PAGES: Record<string, string> = {
   home: 'The shop’s front page',
@@ -41,6 +42,8 @@ function Split({ shot }: { shot: SampleShot }) {
   // Null until someone moves the line, so the opening sweep only plays for a page nobody touched.
   const [seam, setSeam] = useState<number | null>(null)
   const drag = useRef<{ x: number; y: number; started: boolean } | null>(null)
+  const view = useRef<HTMLDivElement>(null)
+  const pictures = usePictures(view)
   const isPhone = shot.viewport < 700
   const { x, y, width, height } = shot.area!
   const rest = isPhone ? 50 : ((x + width / 2) / shot.viewport) * 100
@@ -53,7 +56,9 @@ function Split({ shot }: { shot: SampleShot }) {
 
   return (
     <div
+      ref={view}
       className="fg-view fg-split"
+      data-pictures={pictures}
       data-moved={seam === null ? undefined : ''}
       style={{
         '--rest': `${rest}%`,
@@ -105,6 +110,7 @@ function Split({ shot }: { shot: SampleShot }) {
           }}
         />
       </div>
+      {pictures === 'failed' && <p className="fg-view-note">The pictures did not load.</p>}
       <div className="fg-split-seam" aria-hidden="true">
         <span>Approved</span>
         <span>This change</span>

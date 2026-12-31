@@ -443,6 +443,36 @@ const JOURNEYS = {
     assert.match(await page.title(), /^Where to find Frontguard/);
     assert.equal(await withDocs(), 1, 'the docs come in one file');
   },
+  // R-1133
+  'the homepage draws nothing on pictures that are not there': async (browser, base, faults) => {
+    const page = await open(browser, 'desktop', faults);
+    let go;
+    const held = new Promise((done) => { go = done; });
+    const pictures = (url) => /\.(webp|png)/.test(url.pathname);
+    await page.route(pictures, async (route) => { await held; await route.continue(); });
+    await page.goto(base, { waitUntil: 'commit' });
+    await page.locator('.fg-split[data-pictures=waiting]').waitFor();
+    for (const mark of ['.fg-split-seam', '.fg-split .fg-ring', '.fg-strip .fg-ring']) assert.equal(await page.locator(mark).first().isVisible(), false, mark);
+    go();
+    await page.locator('.fg-split .fg-ring').waitFor();
+    await page.locator('.fg-strip .fg-ring').first().waitFor();
+    await page.unroute(pictures);
+    // One that fails does not take the others with it.
+    await page.route(/frame-home-390/, (route) => route.abort('aborted'));
+    await page.reload();
+    await page.waitForFunction(() => document.querySelectorAll('.fg-strip img[data-failed]').length === 1);
+    assert.equal(await page.locator('.fg-strip img:visible').count(), 7);
+    await page.route(pictures, (route) => route.abort('aborted'));
+    await page.reload();
+    await page.getByText('The pictures did not load.').waitFor();
+  },
+  // R-1134
+  'a table of commands fits a small phone with the text spacing that a person sets': async (browser, base, faults) => {
+    const page = await open(browser, 'phone', faults, { viewport: { width: 320, height: 568 } });
+    await page.goto(`${base}/docs/cli/commands`);
+    await page.addStyleTag({ content: '* { line-height: 1.5 !important; letter-spacing: 0.12em !important; word-spacing: 0.16em !important; }' });
+    assert.equal(await page.evaluate(() => [...document.querySelectorAll('.fg-table')].filter((el) => el.scrollWidth > el.clientWidth).length), 0);
+  },
   // R-1121
   'the printed brand page shows each color and its code': async (browser, base, faults) => {
     const page = await open(browser, 'desktop', faults);

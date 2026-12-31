@@ -421,6 +421,10 @@ summary { cursor: pointer; }
 
 .fg-ring { position: absolute; z-index: 1; height: auto; max-width: none; overflow: visible; pointer-events: none; fill: none; stroke: var(--pencil); stroke-linecap: round; }
 
+/* Nothing is drawn on a picture that is not there. */
+[data-pictures] :is(.fg-ring, .fg-split-seam), .fg-view[data-pictures='failed'] img, .fg-frame-shot img[data-failed] { visibility: hidden; }
+.fg-view-note { padding: var(--s5); }
+
 .fg-compare { display: flex; flex-direction: column; min-width: 0; }
 .fg-compare figcaption { padding: var(--s3) 0; font-size: var(--t-md); line-height: 1.45; }
 .fg-compare[data-size='phone'] figcaption { width: min(100%, 390px); margin-inline: auto; }
@@ -439,7 +443,7 @@ summary { cursor: pointer; }
   height: var(--h);
 }
 .fg-view-marks { pointer-events: none; }
-.fg-view .fg-ring { stroke-dasharray: 1; animation: fg-draw var(--slow) 1.5s var(--ease) backwards; }
+.fg-view:not([data-pictures]) .fg-ring { stroke-dasharray: 1; animation: fg-draw var(--slow) 1.5s var(--ease) backwards; }
 @keyframes fg-draw { from { stroke-dashoffset: 1; opacity: 0; } 1% { opacity: 1; } }
 
 .fg-split { --seam: var(--rest); cursor: ew-resize; touch-action: pan-y; user-select: none; }
@@ -944,6 +948,7 @@ h1:focus { outline: none; }
   .fg-table tr { padding-block: var(--s3); border-top: 1px solid var(--line); }
   .fg-table tbody { border-bottom: 1px solid var(--line); }
   .fg-table tbody :is(th, td) { display: block; width: auto; padding: 0; border: 0; }
+  .fg-table tbody td:first-child code { white-space: normal; }
   .fg-table tbody td + td { margin-top: 3px; }
   .fg-table td:empty { display: none; }
   .fg-table td[data-label]::before { content: attr(data-label) ': '; color: var(--mute); }

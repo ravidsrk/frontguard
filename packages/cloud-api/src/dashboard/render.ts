@@ -964,12 +964,13 @@ export function renderScreenshotComparison(
     e.preventDefault();
     document.getElementById('bulk-count').textContent = 'Select a ${toAccept.length ? 'change' : 'screenshot'} first';
   });
-  // One press sends one answer. The other button has a form of its own, so that Enter in a box never presses it.
+  // The other button has a form of its own, so that Enter in a box never presses it.
   var dock = document.querySelector('form.dock');
   if (dock) document.addEventListener('submit', function(e){
     if (e.defaultPrevented) return;
-    if (dock.classList.contains('busy')) e.preventDefault();
     dock.classList.add('busy');
+    // As long as the same answer is not sent again, see \`once\` in routes/dashboard.ts.
+    setTimeout(function(){ dock.classList.remove('busy'); }, 10000);
     if (e.target === bulkForm) keep(true);
   });
   // Printing starts to load the pictures further down, but no browser waits long for them. So the paper says what is missing.

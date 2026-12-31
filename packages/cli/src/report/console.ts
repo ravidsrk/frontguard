@@ -116,7 +116,7 @@ export class ConsoleReporter implements Reporter {
       const isFailed = safeDetail?.startsWith('Failed');
       const text = isFailed ? `${label} — ${safeDetail}` : (safeDetail ?? label);
       // Its own marks keep their color with `--no-color`.
-      if (chalk.level === 0) this.spinner.stopAndPersist({ symbol: isFailed ? '×' : '√', text });
+      if (chalk.level === 0) this.spinner.stopAndPersist({ symbol: isFailed ? '✘' : '✓', text });
       else if (isFailed) this.spinner.fail(text);
       else this.spinner.succeed(text);
       this.spinner = null;
@@ -129,7 +129,7 @@ export class ConsoleReporter implements Reporter {
     setStageShown(false);
     const safeMsg = sanitizeConsoleText(error.message);
     if (this.spinner) {
-      if (chalk.level === 0) this.spinner.stopAndPersist({ symbol: '×', text: safeMsg });
+      if (chalk.level === 0) this.spinner.stopAndPersist({ symbol: '✘', text: safeMsg });
       else this.spinner.fail(chalk.red(safeMsg));
       this.spinner = null;
     } else {

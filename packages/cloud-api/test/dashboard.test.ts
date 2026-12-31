@@ -336,6 +336,18 @@ describe('dashboard monitor CRUD via forms', () => {
     expect((await store.getMonitor('t1'))!.enabled).toBe(false);
   });
 
+  // R-1135: the next press of a button makes the browser leave the first request.
+  it('tells the Worker to finish a change that the browser no longer waits for', async () => {
+    const store = getMemoryStore();
+    await store.createMonitor(makeMonitor({ id: 'left', userId: 'carol', enabled: true }));
+    const kept: Promise<unknown>[] = [];
+    const ctx = { waitUntil: (work: Promise<unknown>) => void kept.push(work), passThroughOnException() {}, props: {} };
+    void app.request('/dashboard/monitors/left/toggle', { method: 'POST', headers: await sessionHeader('carol') }, {}, ctx);
+    await vi.waitFor(() => expect(kept.length).toBeGreaterThan(0));
+    await Promise.all(kept);
+    expect((await store.getMonitor('left'))!.enabled).toBe(false);
+  });
+
   it('deletes a monitor', async () => {
     const store = getMemoryStore();
     await store.createMonitor(makeMonitor({ id: 'd1', userId: 'dave' }));

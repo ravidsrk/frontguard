@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import { frameOf } from '../../lib/sample-frames'
 import type { SampleShot } from '../../lib/sample-run'
 import { Ring } from './Ring'
+import { usePictures } from './use-pictures'
 
 const RESULT = {
   pass: { mark: '✓', text: () => 'match' },
@@ -50,6 +51,7 @@ export function Strip({
   onSelect: (shot: SampleShot) => void
 }) {
   const strip = useRef<HTMLDivElement>(null)
+  const pictures = usePictures(strip)
 
   // On a phone the strip is wider than the screen, so start it at the frame that is open.
   useEffect(() => {
@@ -61,7 +63,7 @@ export function Strip({
   }, [])
 
   return (
-    <div ref={strip} className="film fg-strip" role="group" aria-label="All 8 shots of this run">
+    <div ref={strip} data-pictures={pictures} className="film fg-strip" role="group" aria-label="All 8 shots of this run">
       {shots.map((shot) => {
         const { mark, text } = RESULT[shot.status]
         return (

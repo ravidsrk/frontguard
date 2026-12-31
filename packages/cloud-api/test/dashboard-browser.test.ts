@@ -1208,6 +1208,28 @@ describe('a person with a browser', () => {
     await page.context().close();
   });
 
+  // R-1132
+  it('sends another answer after Stop, and signs out while an answer is on its way', async () => {
+    const { page } = await open('/dashboard/runs/keyboard', { width: 1280, scheme: 'light' });
+    const sent: string[] = [];
+    await page.route(/\/(approve|logout)$/, async (route) => {
+      if (route.request().method() === 'POST') sent.push(new URL(route.request().url()).pathname);
+      // As with Stop: the page stays.
+      await route.fulfill({ status: 204 });
+    });
+    const boxes = page.locator('.diff-select');
+    const accept = page.getByRole('button', { name: 'Accept selected' });
+    await boxes.nth(0).check();
+    await accept.dblclick();
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+    await boxes.nth(1).check();
+    await accept.click();
+    await vi.waitFor(() => expect(sent).toHaveLength(2));
+    await page.getByRole('button', { name: 'Sign out' }).click();
+    await vi.waitFor(() => expect(sent.at(-1)).toBe('/auth/logout'));
+    await page.context().close();
+  });
+
   // R-1098, R-1100
   it('answers one change with a key that is held, and shows people only what their role lets them do', async () => {
     const store = getMemoryStore();
