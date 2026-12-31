@@ -56,6 +56,9 @@ const STAGE_LABELS: Record<PipelineStage, string> = {
 /** How many changed areas to name under one shot. The report lists all of them. */
 const MAX_AREAS = 3;
 
+/** How long a stage may take before a log without a moving line says how far it is. */
+const QUIET_MS = 60_000;
+
 /** Made when they are printed, because only then it is known whether to print colors. */
 const STATUS_ICONS: Record<string, () => string> = {
   pass: () => chalk.green('✓'),
@@ -84,12 +87,14 @@ function progressBar(current: number, total: number, width = 20): string {
 export class ConsoleReporter implements Reporter {
   private spinner: Ora | null = null;
   private currentStage: PipelineStage | null = null;
+  private lastLine = 0;
 
   onStageStart(stage: PipelineStage, detail?: string): void {
     setStageShown(true);
     // Two spinners at once overwrite each other's lines.
     this.spinner?.stop();
     this.currentStage = stage;
+    this.lastLine = Date.now();
     const label = STAGE_LABELS[stage] ?? stage;
     const text = detail ? `${label} ${chalk.dim(`— ${sanitizeConsoleText(detail)}`)}` : label;
 
@@ -104,6 +109,13 @@ export class ConsoleReporter implements Reporter {
     if (!this.spinner) return;
 
     const label = STAGE_LABELS[stage] ?? stage;
+    // The log of a CI job shows no moving line, and some end a job that is silent for ten minutes.
+    if (!process.stderr.isTTY) {
+      if (Date.now() - this.lastLine < QUIET_MS || current === total) return;
+      this.lastLine = Date.now();
+      console.error(`  ${label}: ${current} of ${total}`);
+      return;
+    }
     const bar = progressBar(current, total);
     const detailSuffix = detail ? ` ${chalk.dim(sanitizeConsoleText(detail))}` : '';
     this.spinner.text = `${label} ${bar}${detailSuffix}`;

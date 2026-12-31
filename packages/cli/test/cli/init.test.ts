@@ -573,6 +573,8 @@ describe('init --ci in a project that is already set up', () => {
     ['vite', { dev: 'export PORT=4301 && vite' }, {}, 4301],
     // R-1110: Windows.
     ['next', { dev: 'set PORT=4302&& next dev' }, {}, 4302],
+    // R-1140
+    ['next', { dev: 'SET "PORT=4303" && next dev' }, {}, 4303],
   ])('writes the port of the script into the config and the workflow (%s, %j)', async (name, scripts, files, port) => {
     writeFileSync(join(dir, 'package.json'), JSON.stringify({ scripts, devDependencies: { [name]: '1' } }));
     for (const [file, text] of Object.entries(files)) writeFileSync(join(dir, file), text);

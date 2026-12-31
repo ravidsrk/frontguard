@@ -95,6 +95,8 @@ export default defineConfig([
   {
     entry: {
       'index': 'src/core/pipeline.ts',
+      'compare-worker': 'src/diff/compare-worker.ts',
+      'compare-pool': 'src/diff/compare-pool.ts',
       'plugins/index': 'src/plugins/index.ts',
       'fix-stage': 'src/sandbox/fix-stage.ts',
       'smart-filter': 'src/graph/filter.ts',

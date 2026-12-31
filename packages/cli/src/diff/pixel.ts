@@ -232,10 +232,8 @@ export function compareScreenshot(
   const ssimThreshold = ssimOptions?.ssimThreshold ?? 0.98;
 
   let clusters: DiffCluster[] = [];
-  /** Every changed spot, also the specks and the ones past the limit of `clusters`. */
-  let spots: DiffCluster[] = [];
+  const diffMask = new Uint8Array(numDiffPixels > 0 ? totalPixels : 0);
   if (numDiffPixels > 0) {
-    const diffMask = new Uint8Array(totalPixels);
     for (let i = 0; i < totalPixels; i++) {
       const idx = i << 2;
       // Count red diff pixels [255, 0, 0], excluding yellow [255, 255, 0] anti-aliasing pixels.
@@ -248,7 +246,6 @@ export function compareScreenshot(
       }
     }
     clusters = extractDiffClusters(diffMask, width, height, { minPixels: Math.min(4, numDiffPixels) });
-    if (ssimEnabled) spots = extractDiffClusters(diffMask, width, height, { minPixels: 1, maxClusters: Infinity });
     attributeClustersToDom(clusters, current.domElements);
     if (ssimEnabled) {
       for (const cluster of clusters) {
@@ -281,7 +278,8 @@ export function compareScreenshot(
       wmax <= 64 &&
       !hiddenEdit &&
       recolored === 0 &&
-      looksUnchanged(bp, cp, spots.map((spot) => spot.bbox)) &&
+      // Every changed spot, also the specks and the ones past the limit of `clusters`.
+      looksUnchanged(bp, cp, extractDiffClusters(diffMask, width, height, { minPixels: 1, maxClusters: Infinity }).map((spot) => spot.bbox)) &&
       markHiddenEdits(bp, cp, diffPng) === 0
     ) {
       result.looksSame = true;

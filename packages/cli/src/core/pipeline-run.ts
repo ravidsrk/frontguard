@@ -33,10 +33,8 @@ import { loadSibling } from '../cli/load-sibling.js';
 import type * as SmartFilter from '../graph/filter.js';
 import { failedCaptures, renderPages } from '../render/playwright.js';
 import { overflowReports } from '../render/horizontal-overflow.js';
-import {
-  compareScreenshot,
-  createNewPageResult,
-} from '../diff/pixel.js';
+import type * as ComparePools from '../diff/compare-pool.js';
+import { compareScreenshot, createNewPageResult } from '../diff/pixel.js';
 import { isMonitoring } from '../utils/approve.js';
 import { AIUsageTracker, formatAIUsage } from './ai-usage.js';
 import { loadFixStage } from '../sandbox/load-fix-stage.js';
@@ -48,7 +46,6 @@ import { plural } from '../utils/text.js';
 import { PipelinePlugins } from './pipeline-plugins.js';
 import {
   AI_BATCH_SIZE,
-  COMPARE_BATCH_SIZE,
   RENDER_CHUNK_SIZE,
   disposeBuffers,
   persistBufferToTemp,
@@ -402,13 +399,15 @@ async function runCapturedPipeline(
   const schemeNotes: string[] = [];
   const origins = new Origins(process.cwd(), config);
   const seenSchemes = new Set<string>();
+  const { ComparePool } = await loadSibling<typeof ComparePools>('compare-pool', 'diff/compare-pool');
+  const pool = new ComparePool(compareScreenshot);
 
   try {
     const [, duration] = await timed(async () => {
       let completed = 0;
       const batchResults = await processBatched(
         shots,
-        COMPARE_BATCH_SIZE,
+        pool.size,
         async (shot, i): Promise<{ diff?: DiffResult; index: number }> => {
           let diff: DiffResult;
           const gone = await goneProblem(shot, baselineManifest, found, origins);
@@ -510,7 +509,7 @@ async function runCapturedPipeline(
                 }
               }
               // Compare against existing baseline using the effective threshold
-              diff = compareScreenshot(shot, baseline, effectiveThreshold, {
+              diff = await pool.compare(shot, baseline, effectiveThreshold, {
                 enabled: config.ssimFallback,
                 ssimThreshold: config.ssimThreshold,
               });
@@ -575,6 +574,8 @@ async function runCapturedPipeline(
     logger.error(`Compare stage failed: ${msg}`);
     rp.onStageComplete('compare', `Failed: ${msg}`);
     compareSpan.end('error', { 'frontguard.shots': diffs.length });
+  } finally {
+    await pool.close();
   }
 
   const fingerprintCheck = finishFingerprintCheck(

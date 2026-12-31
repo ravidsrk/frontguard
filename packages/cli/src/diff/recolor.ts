@@ -63,31 +63,36 @@ export function markRecolored(png1: Picture, png2: Picture, diff: Picture, unsur
   if (!any) return 0;
 
   let marked = 0;
-  const mark = (pixels: readonly number[]): void => {
-    for (const i of pixels) {
+  const mark = (pixels: ArrayLike<number>): void => {
+    for (let n = 0; n < pixels.length; n++) {
+      const i = pixels[n]!;
       if (!moved[i]) continue;
       moved[i] = 0;
-      data.set([255, 0, 0, 255], i * 4);
+      turnRed(data, i * 4);
       marked++;
     }
   };
 
   // Areas: flat pixels that touch.
   const seen = new Uint8Array(moved.length);
+  const queue = new Int32Array(moved.length);
   for (let start = 0; start < moved.length; start++) {
     if (moved[start] !== 2 || seen[start]) continue;
-    const area = [start];
+    queue[0] = start;
+    let size = 1;
     seen[start] = 1;
     let step = 0;
     let oneColor = true;
     let border = 0;
     let fading = 0;
-    for (let next = 0; next < area.length; next++) {
-      const i = area[next]!;
+    for (let next = 0; next < size; next++) {
+      const i = queue[next]!;
       const x = i % width;
-      step = Math.max(step, distance(a, i * 4, b, i * 4));
+      const far = distance(a, i * 4, b, i * 4);
+      if (far > step) step = far;
       oneColor &&= isSame(a, start, i) && isSame(b, start, i);
-      for (const to of [x > 0 ? i - 1 : -1, x < width - 1 ? i + 1 : -1, i - width, i + width]) {
+      for (let side = 0; side < 4; side++) {
+        const to = side === 0 ? (x > 0 ? i - 1 : -1) : side === 1 ? (x < width - 1 ? i + 1 : -1) : side === 2 ? i - width : i + width;
         if (to < 0 || to >= moved.length) continue;
         if (moved[to] !== 2) {
           border++;
@@ -96,13 +101,13 @@ export function markRecolored(png1: Picture, png2: Picture, diff: Picture, unsur
         }
         if (moved[to] !== 2 || seen[to]) continue;
         seen[to] = 1;
-        area.push(to);
+        queue[size++] = to;
       }
     }
     const isSure =
       step >= SURE_STEP ||
-      (fading <= border * SURE_BORDER && area.length >= (oneColor ? SURE_AREA.oneColor : SURE_AREA.moreColors));
-    if (area.length >= MIN_AREA && (isSure || unsure)) mark(area);
+      (fading <= border * SURE_BORDER && size >= (oneColor ? SURE_AREA.oneColor : SURE_AREA.moreColors));
+    if (size >= MIN_AREA && (isSure || unsure)) mark(queue.subarray(0, size));
   }
 
   // Lines, such as the border of a card: one color along the whole length, before and after.
@@ -111,12 +116,15 @@ export function markRecolored(png1: Picture, png2: Picture, diff: Picture, unsur
       for (let from = 0; from <= length - MIN_LINE; ) {
         const first = row * across + from * along;
         let end = from + 1;
-        if (moved[first]) {
-          while (end < length && isSame(a, first, first + (end - from) * along) && isSame(b, first, first + (end - from) * along)) end++;
+        if (!moved[first]) {
+          from = end;
+          continue;
         }
+        while (end < length && isSame(a, first, first + (end - from) * along) && isSame(b, first, first + (end - from) * along)) end++;
         const size = end - from;
         const middle = first + (size >> 1) * along;
-        const [inA, inB] = size >= MIN_LINE ? [lineAt(a, middle, across), lineAt(b, middle, across)] : [];
+        const inA = size >= MIN_LINE && lineAt(a, middle, across);
+        const inB = size >= MIN_LINE && lineAt(b, middle, across);
         const isSure =
           inA && inB && (distance(a, middle * 4, b, middle * 4) >= SURE_STEP || Math.min(inA.contrast, inB.contrast) >= SURE_CONTRAST);
         if (inA && inB && !(inA.isSmoothing && inB.isSmoothing) && (isSure || unsure)) {
@@ -200,7 +208,7 @@ export function markThinRecolored(png1: Picture, png2: Picture, diff: Picture): 
       if (!isSameShape(a, b, group, background)) continue;
       for (const i of group) {
         moved[i] = 0;
-        data.set([255, 0, 0, 255], i * 4);
+        turnRed(data, i * 4);
       }
       marked += group.length;
     }
@@ -253,16 +261,24 @@ export function redWindowMax(diff: Picture): number {
   return most;
 }
 
+function turnRed(data: Uint8Array, at: number): void {
+  data[at] = 255;
+  data[at + 1] = 0;
+  data[at + 2] = 0;
+  data[at + 3] = 255;
+}
+
 const isRed = (data: Uint8Array, at: number): boolean =>
   data[at] === 255 && data[at + 1] === 0 && data[at + 2] === 0;
 
 /** How far the channel that differs most is apart. */
 function distance(a: Uint8Array, at: number, b: Uint8Array, bt: number): number {
-  return Math.max(
-    Math.abs(a[at]! - b[bt]!),
-    Math.abs(a[at + 1]! - b[bt + 1]!),
-    Math.abs(a[at + 2]! - b[bt + 2]!),
-  );
+  // Without Math.max, because this runs for every pixel and its neighbors.
+  const red = Math.abs(a[at]! - b[bt]!);
+  const green = Math.abs(a[at + 1]! - b[bt + 1]!);
+  const blue = Math.abs(a[at + 2]! - b[bt + 2]!);
+  const most = red > green ? red : green;
+  return most > blue ? most : blue;
 }
 
 const isSame = (data: Uint8Array, i: number, j: number): boolean => distance(data, i * 4, data, j * 4) === 0;
@@ -270,10 +286,21 @@ const isSame = (data: Uint8Array, i: number, j: number): boolean => distance(dat
 /** True when the pixels around `i` have nearly its color. */
 function isFlat(data: Uint8Array, i: number, width: number, height: number): boolean {
   const x = i % width;
-  const y = (i - x) / width;
-  for (let dy = y > 0 ? -1 : 0; dy <= (y < height - 1 ? 1 : 0); dy++) {
-    for (let dx = x > 0 ? -1 : 0; dx <= (x < width - 1 ? 1 : 0); dx++) {
-      if (distance(data, i * 4, data, (i + dy * width + dx) * 4) > FLAT) return false;
+  const at = i * 4;
+  const row = width * 4;
+  const left = x > 0 ? -4 : 0;
+  const right = x < width - 1 ? 4 : 0;
+  const top = i >= width ? -row : 0;
+  const bottom = i < width * (height - 1) ? row : 0;
+  const red = data[at]!;
+  const green = data[at + 1]!;
+  const blue = data[at + 2]!;
+  for (let down = top; down <= bottom; down += row) {
+    for (let to = at + down + left; to <= at + down + right; to += 4) {
+      const r = data[to]! - red;
+      const g = data[to + 1]! - green;
+      const b = data[to + 2]! - blue;
+      if (r > FLAT || r < -FLAT || g > FLAT || g < -FLAT || b > FLAT || b < -FLAT) return false;
     }
   }
   return true;

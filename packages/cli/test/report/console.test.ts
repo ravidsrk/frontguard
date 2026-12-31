@@ -500,6 +500,25 @@ describe('ConsoleReporter', () => {
     expect(columns[0]).toBeLessThan(120);
   });
 
+  // R-1141
+  it('says once a minute how far it is when there is no terminal', () => {
+    vi.useFakeTimers();
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const reporter = new ConsoleReporter();
+      reporter.onStageStart('compare');
+      for (let done = 1; done <= 100; done++) {
+        vi.advanceTimersByTime(2000);
+        reporter.onStageProgress('compare', done, 100);
+      }
+      expect(errors.mock.calls.flat()).toEqual(['  Comparing: 30 of 100', '  Comparing: 60 of 100', '  Comparing: 90 of 100']);
+      reporter.onStageComplete('compare', 'done');
+    } finally {
+      errors.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
   // R-1129: NO_COLOR is read after this file is loaded.
   it.each([[3, '\u001b[32m✓'], [0, ' ✓']])('decides about colors when it prints (%i)', (level, mark) => {
     const before = chalk.level;

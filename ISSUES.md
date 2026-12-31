@@ -1380,3 +1380,8 @@ Paths without a package are under packages/cli/src.
 | R-1134 | web styles.css .fg-table | One table scrolls sideways at 320 px with the text spacing of WCAG 1.4.12 | Audit 48 design | cosmetic | Fixed: done, with a test unless only a mark changed |
 | R-1135 | cloud-api routes/dashboard.ts | The Worker may drop a change when the browser leaves the request for the next one | Audit 48 design, suspicion | low | Fixed: done, with a test unless only a mark changed |
 | R-1136 | cli report/console.ts | With --no-color the marks of the steps differ from those of the table | Audit 48 design, suspicion | cosmetic | Fixed: done, with a test unless only a mark changed |
+| R-1137 | cli render/crop.ts hiddenInside | A page that scrolls inside a web component or a frame passes without the note that a part was not checked (gap of R-1092) | Audit 48 command line | medium | Fixed: done with a test |
+| R-1138 | cli render/crop.ts hiddenInside | The note comes for closed bottom sheets and folded parts (gap of R-1106) | Audit 48 command line | low | Fixed: done with a test |
+| R-1139 | cli core/pipeline-run.ts, diff | A change on every page of a large site takes very long to compare: 300 pages 750 s, on one core | Audit 48 command line | low | Fixed: done with a test |
+| R-1140 | cli init.ts portOf | init does not find the port in SET PORT= in capitals or with quotes | Audit 48 command line, suspicion | cosmetic | Fixed: done with a test |
+| R-1141 | cli report/console.ts | A CI log says nothing during a long stage | Audit 48 command line | low | Fixed: done with a test |

@@ -74,6 +74,16 @@ describe('scripts that run in the page', () => {
   it.each([
     ['body, whose overflow is for the window', '<style>html,body{height:100%;margin:0} body{overflow-x:hidden}</style><div style="height:2000px"></div>', undefined],
     ['body that scrolls in html', '<style>html,body{height:100%;margin:0;overflow-x:hidden}</style><div style="height:2000px"></div>', 2000 - 720],
+    // R-1137
+    ['a web component', '<style>body{margin:0}</style><div id="host" style="display:block;height:100vh;position:relative"><div style="height:2000px"></div></div><script>document.getElementById("host").attachShadow({mode:"open"}).innerHTML = `<main style="position:absolute;inset:0;overflow-y:auto"><slot></slot></main>`</script>', 2000 - 720],
+    ['a frame', '<style>body{margin:0}</style><iframe style="border:0;display:block;width:100%;height:100vh" srcdoc="<body style=\'margin:0\'><div style=\'height:2000px\'></div>"></iframe>', 2000 - 720],
+    ['a small frame', '<iframe style="width:200px;height:100px" srcdoc="<div style=\'height:2000px\'></div>"></iframe>', undefined],
+    // R-1138
+    ...['position:fixed;bottom:0;transform:translateY(100%)', 'position:fixed;top:100%'].map((closed) =>
+      [`a closed sheet: ${closed}`, `<h1>Hi</h1><div style="${closed};left:0;right:0;height:80vh;overflow:auto"><div style="height:3000px"></div></div>`, undefined] as const),
+    ...['max-height:0;overflow:hidden', 'height:0;overflow:clip'].map((closed) =>
+      [`a part that is folded: ${closed}`, `<h1>Hi</h1><div style="${closed}"><div style="height:80vh;overflow:auto"><div style="height:3000px"></div></div></div>`, undefined] as const),
+    ['a part below the window, which the picture shows', '<div style="height:900px"></div><div style="height:80vh;overflow:auto"><div style="height:3000px"></div></div>', 3000 - 576],
     ...['transform:translateX(-100%)', 'visibility:hidden', 'opacity:0'].map((closed) =>
       [`a menu closed with ${closed}`, `<nav style="position:fixed;inset:0;overflow-y:auto;${closed}"><div style="height:2000px"></div></nav>`, undefined] as const),
   ])('looks for what scrolls inside: %s', async (_name, html, hidden) => {

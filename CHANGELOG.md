@@ -61,6 +61,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The report, the JSON result, the comment and MCP name every page that was not checked, and why. `update-baselines` says how many baselines were saved, replaced and unchanged.
 - `init` no longer writes pages that it guessed, such as `/about`.
 - **`/` opens exactly the address you give**, with its file name, its query and its `#/` route. Before, `https://example.com/about.html` or `/#/pricing` tested the first page. Such a page has a baseline name of its own (`/about.html`, `/?plan=pro`, `/#/pricing`), so save its baseline once more.
+- A change on many pages is compared up to four times as fast: the work is spread over up to four processor cores, with the same results. In a CI log, a long stage says once a minute how far it is.
 - Runs are faster: a slow page no longer holds up the others, and a screenshot is unpacked only when it is too tall. In our tests 150 shots took 20 to 45% less time.
 - Without `workers` in the config, Frontguard opens 4 to 8 pages at a time, depending on cores and free memory. `init` no longer writes `workers: 4`. Delete that line to get the new default.
 - The crawl follows `#/` links.
@@ -116,7 +117,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The judge counts an answer without a verdict as an error, not as a pass, and names no report, because it writes none.
 - Report: a double click on “Yes, keep it”, or holding its key, answers one change. It also answered the next one, which nobody had seen.
 - `prune-baselines` keeps the baselines of stories whose id has letters such as `ö` or `к`. It took them for gone, and `--apply` removed them.
-- A run says when a page scrolls inside an element, such as the main part of a dashboard. Only what shows without scrolling is in the screenshot, and nothing said so. A larger `viewportHeight` shows more.
+- A run says when a page scrolls inside an element, such as the main part of a dashboard. Only what shows without scrolling is in the screenshot, and nothing said so. A larger `viewportHeight` shows more. This also counts for web components and frames, and not for closed menus and sheets.
 - The comment on a pull request says so when a later run could not start, for example because of a mistake in the config or in an input of the Action. It kept the result of the run before.
 - `monitor`: a webhook address with a user name and password works, and is never printed.
 - Website and report: the keyboard focus shows on the comparison of the home page in the dark theme, and on what is selected in contrast themes. The links in the footer are 44 px high on every touch screen.

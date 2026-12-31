@@ -67,23 +67,65 @@ export function pngHeight(buffer: Buffer): number {
   return buffer.length >= 24 && buffer.toString('latin1', 12, 16) === 'IHDR' ? buffer.readUInt32BE(20) : 0;
 }
 
+/** What {@link hiddenInside} asks each frame. `isFrame` when the window itself is a part of the page that scrolls. */
+function hiddenInFrame(isFrame: boolean): number {
+  const { documentElement: root, scrollingElement } = document;
+  // What body says about overflow is for the window, unless html says something itself.
+  const html = getComputedStyle(root);
+  const forWindow = html.overflowX === 'visible' && html.overflowY === 'visible' ? [root, document.body] : [root];
+  /** How much of an element shows, or could be scrolled to in the window. */
+  const shown = (el: Element): { width: number; height: number } => {
+    let { left, right, top, bottom } = el.getBoundingClientRect();
+    let { position } = getComputedStyle(el);
+    for (let at = el; position !== 'fixed'; ) {
+      const up = at.assignedSlot ?? at.parentElement ?? (at.getRootNode() as ShadowRoot).host;
+      if (!up) break;
+      at = up;
+      const style = getComputedStyle(at);
+      // It is placed by another element, further up.
+      if (forWindow.includes(at as HTMLElement) || (position === 'absolute' && style.position === 'static')) continue;
+      const box = at.getBoundingClientRect();
+      if (style.overflowX !== 'visible') [left, right] = [Math.max(left, box.left), Math.min(right, box.right)];
+      if (style.overflowY !== 'visible') [top, bottom] = [Math.max(top, box.top), Math.min(bottom, box.bottom)];
+      ({ position } = style);
+    }
+    // The page can be scrolled, but not to what has a fixed place below the window.
+    [top, bottom] = position === 'fixed' ? [Math.max(top, 0), Math.min(bottom, innerHeight)] : [Math.max(top + scrollY, 0), bottom + scrollY];
+    return { width: Math.min(right, innerWidth) - Math.max(left, 0), height: bottom - top };
+  };
+  let most = isFrame && scrollingElement && !forWindow.some((el) => /hidden|clip/.test(getComputedStyle(el).overflowY))
+    ? scrollingElement.scrollHeight - scrollingElement.clientHeight : 0;
+  const look = (from: Document | ShadowRoot): void => {
+    for (const el of from.querySelectorAll('*')) {
+      if (el.shadowRoot) look(el.shadowRoot);
+      const hidden = el.scrollHeight - el.clientHeight;
+      if (hidden <= most || !/auto|scroll/.test(getComputedStyle(el).overflowY) || el === scrollingElement || forWindow.includes(el as HTMLElement)) continue;
+      const { width, height } = shown(el);
+      // A closed menu waits beside the page, or is there without being seen.
+      if (width >= innerWidth / 2 && height >= innerHeight / 2 && el.checkVisibility({ visibilityProperty: true, opacityProperty: true })) most = hidden;
+    }
+  };
+  look(document);
+  return most > 20 ? most : 0;
+}
+
 /** How many pixels a part of the page that fills most of the window, and scrolls for itself, has below what shows. */
 export async function hiddenInside(page: Page): Promise<number> {
-  return page.evaluate(inPage(() => {
-    // What body says about overflow is for the window, unless html says something itself.
-    const html = getComputedStyle(document.documentElement);
-    const all = document.querySelectorAll(html.overflowX === 'visible' && html.overflowY === 'visible' ? 'body *' : 'body, body *');
-    const hidden = [...all].map((el) => {
-      if (el.scrollHeight - el.clientHeight <= 20 || !/auto|scroll/.test(getComputedStyle(el).overflowY) || el === document.scrollingElement) return 0;
-      // A closed menu waits beside the page, or is there without being seen.
-      const box = el.getBoundingClientRect();
-      const width = Math.min(box.right, innerWidth) - Math.max(box.left, 0);
-      const height = box.bottom + scrollY - Math.max(box.top + scrollY, 0);
-      return width >= innerWidth / 2 && height >= innerHeight / 2 && el.checkVisibility({ visibilityProperty: true, opacityProperty: true })
-        ? el.scrollHeight - el.clientHeight : 0;
-    });
-    return hidden.reduce((most, next) => Math.max(most, next), 0);
-  })).then(Number, () => 0);
+  const window = page.viewportSize();
+  const inFrames = page.frames().map(async (frame) => {
+    const isFrame = frame !== page.mainFrame();
+    if (isFrame) {
+      const el = await frame.frameElement();
+      const box = (await el.isVisible()) && (await el.boundingBox());
+      if (!box || !window) return 0;
+      const width = Math.min(box.x + box.width, window.width) - Math.max(box.x, 0);
+      if (width < window.width / 2 || box.height < window.height / 2) return 0;
+    }
+    return Number(await frame.evaluate(inPage(hiddenInFrame, isFrame)));
+  });
+  // A frame that is still loading does not answer.
+  const late = new Promise<number>((done) => setTimeout(done, 2000, 0).unref());
+  return Math.max(...(await Promise.all(inFrames.map((hidden) => Promise.race([hidden.catch(() => 0), late])))));
 }
 
 /**

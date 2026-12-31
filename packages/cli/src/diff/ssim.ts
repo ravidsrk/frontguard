@@ -439,11 +439,19 @@ function buildWindowStarts(dim: number, windowSize: number): number[] {
 // Complex Wavelet / Quadrature Gabor Phase SSIM (CW-SSIM)
 // ---------------------------------------------------------------------------
 
+/**
+ * A 2D kernel as products of rows and columns, which takes a third of the time:
+ * env·cos(f·u) = cosX·cosY − sinX·sinY and env·sin(f·u) = sinX·cosY + cosX·sinY.
+ */
 interface GaborKernel2D {
   radius: number;
-  size: number;
-  real: Float64Array;
-  imag: Float64Array;
+  cosX: Float64Array;
+  sinX: Float64Array;
+  cosY: Float64Array;
+  sinY: Float64Array;
+  /** What is subtracted from each value of the even filter, so that a flat area gives nothing. */
+  dcOffset: number;
+  envSum: number;
 }
 
 const GABOR_ORIENTATIONS = [0, Math.PI / 4, Math.PI / 2, (3 * Math.PI) / 4];
@@ -471,34 +479,13 @@ function getGaborBank(): GaborKernel2D[] {
       const cosT = Math.cos(theta);
       const sinT = Math.sin(theta);
 
-      const real = new Float64Array(size * size);
-      const imag = new Float64Array(size * size);
-      let envSum = 0;
-      let realSum = 0;
-
-      let k = 0;
-      for (let dy = -radius; dy <= radius; dy++) {
-        for (let dx = -radius; dx <= radius; dx++) {
-          const u = dx * cosT + dy * sinT;
-          const env = Math.exp(-(dx * dx + dy * dy) / twoSigmaSq);
-          const rVal = env * Math.cos(freq * u);
-          const iVal = env * Math.sin(freq * u);
-          real[k] = rVal;
-          imag[k] = iVal;
-          envSum += env;
-          realSum += rVal;
-          k++;
-        }
-      }
-
-      // Subtract DC component from the even (cosine) filter and normalize L1 envelope
-      const dcOffset = realSum / (size * size);
-      for (let i = 0; i < real.length; i++) {
-        real[i] = (real[i] - dcOffset) / envSum;
-        imag[i] = imag[i] / envSum;
-      }
-
-      bank.push({ radius, size, real, imag });
+      const along = (wave: (angle: number) => number, by: number): Float64Array =>
+        Float64Array.from({ length: size }, (_, k) => Math.exp(-((k - radius) ** 2) / twoSigmaSq) * wave(freq * (k - radius) * by));
+      const [cosX, sinX] = [along(Math.cos, cosT), along(Math.sin, cosT)];
+      const [cosY, sinY] = [along(Math.cos, sinT), along(Math.sin, sinT)];
+      const envelope = sum(along(() => 1, 0));
+      const dcOffset = (sum(cosX) * sum(cosY) - sum(sinX) * sum(sinY)) / (size * size);
+      bank.push({ radius, cosX, sinX, cosY, sinY, dcOffset, envSum: envelope * envelope });
     }
   }
 
@@ -619,27 +606,41 @@ function convolveGabor(
   outRe: Float64Array,
   outIm: Float64Array,
 ): void {
-  const { radius, real, imag } = kernel;
-  let outIdx = 0;
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      let sumRe = 0;
-      let sumIm = 0;
-      let k = 0;
-      for (let dy = -radius; dy <= radius; dy++) {
-        const sy = Math.max(0, Math.min(height - 1, y + dy)) * width;
-        for (let dx = -radius; dx <= radius; dx++) {
-          const sx = Math.max(0, Math.min(width - 1, x + dx));
-          const val = src[sy + sx];
-          sumRe += val * real[k];
-          sumIm += val * imag[k];
-          k++;
-        }
+  const { radius, cosX, sinX, cosY, sinY, dcOffset, envSum } = kernel;
+  // The picture with its borders repeated around it, so that the loop below looks up nothing.
+  const side = 2 * radius + 1;
+  const wide = width + 2 * radius;
+  const padded = new Float64Array(wide * (height + 2 * radius));
+  for (let y = -radius, to = 0; y < height + radius; y++) {
+    const row = Math.max(0, Math.min(height - 1, y)) * width;
+    for (let x = -radius; x < width + radius; x++) padded[to++] = src[row + Math.max(0, Math.min(width - 1, x))];
+  }
+  // Every row of it, first.
+  const tall = height + 2 * radius;
+  const [cosRow, sinRow, sumRow] = [new Float64Array(width * tall), new Float64Array(width * tall), new Float64Array(width * tall)];
+  for (let y = 0, to = 0; y < tall; y++) {
+    for (let x = 0; x < width; x++, to++) {
+      let [c, s, all] = [0, 0, 0];
+      for (let k = 0, at = y * wide + x; k < side; k++, at++) {
+        const val = padded[at];
+        c += val * cosX[k];
+        s += val * sinX[k];
+        all += val;
       }
-      outRe[outIdx] = sumRe;
-      outIm[outIdx] = sumIm;
-      outIdx++;
+      cosRow[to] = c;
+      sinRow[to] = s;
+      sumRow[to] = all;
     }
+  }
+  for (let to = 0; to < width * height; to++) {
+    let [re, im, all] = [0, 0, 0];
+    for (let k = 0, at = to; k < side; k++, at += width) {
+      re += cosRow[at] * cosY[k] - sinRow[at] * sinY[k];
+      im += sinRow[at] * cosY[k] + cosRow[at] * sinY[k];
+      all += sumRow[at];
+    }
+    outRe[to] = (re - dcOffset * all) / envSum;
+    outIm[to] = im / envSum;
   }
 }
 
@@ -667,6 +668,8 @@ function extractBlock(
 }
 
 /** Arithmetic mean of an array. */
+const sum = (values: Float64Array): number => values.reduce((all, value) => all + value, 0);
+
 function mean(arr: number[]): number {
   return arr.reduce((s, v) => s + v, 0) / arr.length;
 }
