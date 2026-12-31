@@ -117,6 +117,11 @@ describe('decideCommand', () => {
     });
   });
 
+  // R-1220
+  it('says that a user name or password is the reason, and does not repeat it', () => {
+    expect(decideCommand({ ...base, text: 'status https://ann:secret@example.com' })).toEqual({ kind: 'status_invalid', reason: 'That URL has a user name or password in it, so it cannot be checked' });
+  });
+
   it('falls through to help for unknown subcommands', () => {
     expect(decideCommand({ ...base, text: '' })).toEqual({ kind: 'help' });
     expect(decideCommand({ ...base, text: 'wat' })).toEqual({ kind: 'help' });

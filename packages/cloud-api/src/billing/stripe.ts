@@ -169,6 +169,16 @@ export async function getSubscription(secretKey: string, id: string, fetchImpl: 
   return found?.id === id && typeof found.status === 'string' ? found : undefined;
 }
 
+/**
+ * Whether Stripe has stopped trying to charge a subscription that it leaves `past_due`. False when the key may not read
+ * invoices, and for an invoice that the customer pays by hand, which never has a next try.
+ */
+export async function isGivenUp(secretKey: string, id: string, fetchImpl: typeof fetch = fetch): Promise<boolean> {
+  type WithInvoice = { latest_invoice?: { status?: string; next_payment_attempt?: number | null; collection_method?: string } };
+  const invoice = (await readFromStripe<WithInvoice>(secretKey, `subscriptions/${encodeURIComponent(id)}?expand%5B%5D=latest_invoice`, fetchImpl))?.latest_invoice;
+  return invoice?.next_payment_attempt === null && invoice.status !== 'paid' && invoice.collection_method !== 'send_invoice';
+}
+
 /** The subscriptions of a team that have not ended. The search of Stripe can be a minute behind. Undefined when it refuses. */
 export async function findSubscriptions(secretKey: string, teamId: string, fetchImpl: typeof fetch = fetch): Promise<StripeSubscription[] | undefined> {
   const text = teamId.replace(/[\\'"]/g, '\\$&');

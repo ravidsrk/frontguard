@@ -196,6 +196,8 @@ All of these are optional, and what they switch on stays off without them:
   Each of them makes the Worker read the subscription at Stripe, because events come in any order. A restricted
   `STRIPE_SECRET_KEY` therefore needs the permission to read subscriptions, next to writing subscriptions,
   checkout sessions and portal sessions. Without it the log says so, and the events count in the order of their times.
+  Let it read invoices too: only they say that Stripe has given up on a subscription that stays `past_due`. Without that, a
+  team with two subscriptions can get the plan of such a one when the other one ends.
   A team that has paid can then not be deleted either, because the Worker first cancels every subscription it finds for it.
   A team that was paid for with another key, for example in test mode, can only be deleted with that key: set it, delete
   the team, then change the key back. If the subscription is gone there too, because the test data was deleted at Stripe,

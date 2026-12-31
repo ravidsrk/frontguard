@@ -1461,3 +1461,6 @@ Paths without a package are under packages/cli/src.
 | R-1215 | apps/web docs-content.ts, cli pipeline-discover.ts | The docs and an error say that Histoire works from a running server, but only a build has its list of stories | Audit 55 docs | low | Fixed: done |
 | R-1216 | apps/web openapi.json | The contract says that a 401 has no rate-limit headers, but it has them | Audit 55 docs | cosmetic | Fixed: done |
 | R-1217 | apps/web docs-content.ts | The website does not say that several sites of one repository need a project id each | Audit 55 docs (suspicion) | low | Fixed: done |
+| R-1218 | cloud-api billing/subscription.ts | A team gets the plan of a subscription that Stripe has given up on when its other one ends (gap of R-1199) | Audit 55 hosted | low | Fixed: with a test |
+| R-1219 | cloud-api scheduler.ts | A monitor without its baseline whose page leads to a login checks twice each time (from R-1197) | Audit 55 hosted | low | Fixed: with a test |
+| R-1220 | slack-app events.ts | An address with a user name in it is refused as private or internal | Audit 55 hosted | cosmetic | Fixed: with a test |

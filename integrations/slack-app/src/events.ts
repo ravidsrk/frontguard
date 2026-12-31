@@ -131,9 +131,10 @@ export function decideCommand(cmd: SlackCommand): CommandDecision {
     }
     const canonical = canonicalizeRunUrl(cleaned);
     if (!canonical) {
+      const { username, password } = new URL(cleaned);
       return {
         kind: 'status_invalid',
-        reason: 'That URL targets a private or internal address and cannot be checked',
+        reason: username || password ? 'That URL has a user name or password in it, so it cannot be checked' : 'That URL targets a private or internal address and cannot be checked',
       };
     }
     return { kind: 'status', url: canonical };

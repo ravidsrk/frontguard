@@ -44,6 +44,8 @@ const BASELINE_RENAMED = `This page has another name now, because only a secret 
 const BASELINE_LOST = `This page was checked before and has no baseline now. ${SAVE_NEW}`;
 const ledElsewhere = (address: string): string =>
   `This address led to another site, ${address}, so the page was not checked. If the page needs a login, let Frontguard open it without one. If it has moved, use its new address.`;
+/** Another check finds the same: somebody has to save a picture or change the address. */
+export const isElsewhere = (error: string | undefined): boolean => error?.startsWith('This address led to another site, ') ?? false;
 const NO_RESULT = 'The sandbox sent no result for this page';
 const NOT_STORED = 'The new screenshot of this page could not be stored, so there is nothing to save as its baseline';
 /** Reasons that another check may get over, or that nobody can by saving a picture. The others ask for the new picture. */

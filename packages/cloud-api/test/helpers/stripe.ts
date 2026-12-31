@@ -1,5 +1,5 @@
 /** Stripe as far as the webhook reads it: subscriptions by id, and the search for those of a team. */
-export type FakeSubscription = { id: string; status: string; created?: number; customer?: string; metadata?: Record<string, string>; items?: object };
+export type FakeSubscription = { id: string; status: string; created?: number; customer?: string; metadata?: Record<string, string>; items?: object; latest_invoice?: object };
 
 /** Answers a GET for subscriptions from `subscriptions`, as they are at that moment. Undefined for every other request. */
 export function answerFromStripe(url: string, init: RequestInit | undefined, subscriptions: Iterable<FakeSubscription>): Response | undefined {

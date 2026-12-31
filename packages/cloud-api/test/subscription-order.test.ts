@@ -43,6 +43,8 @@ const histories: Array<[string, () => Step[], [plan: string, subscription: strin
   ['a second subscription that is paid when the first is not any more', () => [paid(10, 'pro'), changed(200, 'created', 'active', 'pb', 's2'), changed(300, 'updated', 'unpaid', 'pp')], ['business', 's2']],
   // R-1199
   ['a second subscription that is paid when the first stays late for good', () => [paid(10, 'pro'), changed(200, 'created', 'active', 'pb', 's2'), changed(300, 'updated', 'past_due', 'pp'), failed(301, null)], ['business', 's2']],
+  // R-1218
+  ['a second subscription that ends when the first stays late for good', () => [paid(10, 'business'), changed(200, 'created', 'active', 'pp', 's2'), changed(300, 'updated', 'past_due', 'pb'), failed(301, null), changed(400, 'deleted', 'canceled', 'pp', 's2')], ['free', 's1']],
   ['a second subscription that was never paid', () => [paid(10, 'pro'), changed(200, 'created', 'incomplete', 'pb', 's2'), changed(300, 'deleted', 'canceled', 'pp')], ['free', undefined]],
   ['a bank debit', () => [changed(9, 'created', 'active', 'pp'), paid(10, 'pro', 's1', 'unpaid'), paid(900, 'pro', 's1', 'paid', 'async_payment_succeeded')], ['pro', 's1']],
 ];
@@ -53,11 +55,13 @@ const orders = <T,>(list: T[]): T[][] =>
 /** The subscriptions at a moment. One that nothing was said about yet was bought with the first price. */
 function subscriptionsAt(steps: Step[], second: number): FakeSubscription[] {
   const found = new Map<string, FakeSubscription>();
-  for (const { at, id, state } of steps) {
+  for (const { at, id, state, event } of steps) {
     if (at > second) continue;
     const [status, price] = state ?? [found.get(id)?.status ?? 'active', undefined];
     const items = price ? { data: [{ price: { id: price } }] } : (found.get(id)?.items ?? { data: [{ price: { id: 'pp' } }] });
-    found.set(id, { id, status, items, created: START + Number(id.slice(1)), customer: 'cus', metadata });
+    const { type, data } = event as { type: string; data: { object: object } };
+    const latest_invoice = type === 'invoice.payment_failed' ? data.object : found.get(id)?.latest_invoice;
+    found.set(id, { id, status, items, latest_invoice, created: START + Number(id.slice(1)), customer: 'cus', metadata });
   }
   return [...found.values()];
 }

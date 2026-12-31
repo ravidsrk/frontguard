@@ -11,7 +11,7 @@
 import type { Store } from '../db/store.js';
 import type { Team } from '../db/teams.js';
 import type { PlanId } from './plans.js';
-import { findSubscriptions, getSubscription, planOfSubscription, type BillingEvent, type StripeSubscription } from './stripe.js';
+import { findSubscriptions, getSubscription, isGivenUp, planOfSubscription, type BillingEvent, type StripeSubscription } from './stripe.js';
 
 /** What a team has once an event was handled. */
 export interface TeamBilling {
@@ -94,7 +94,11 @@ export async function settleSubscription(
         ({ id, metadata }) => id !== asked.id && id !== current?.id && (metadata?.installation ?? installation) === installation,
       );
       // The search can be a minute behind.
-      const read = await Promise.all(others.map(({ id }) => getSubscription(secretKey, id)));
+      const read = await Promise.all(others.map(async ({ id }) => {
+        const other = await getSubscription(secretKey, id);
+        // Late for good is as good as unpaid, or the team gets a plan that nobody pays.
+        return other && kindOf(other) === 'late' && (await isGivenUp(secretKey, id)) ? { ...other, status: 'unpaid' } : other;
+      }));
       chosen = best([chosen, ...read.filter((other): other is StripeSubscription => other !== undefined && isCharged(other))]);
     }
     const second = chosen === asked ? current : asked;

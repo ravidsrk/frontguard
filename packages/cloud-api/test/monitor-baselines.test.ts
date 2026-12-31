@@ -605,9 +605,14 @@ describe('taking an approval back', () => {
     executeInSandbox.mockClear();
     expect(await check(3, ...captured(2))).toMatchObject({ status: 'error', alerts: 1 });
     expect(executeInSandbox).toHaveBeenCalledTimes(1);
+    // R-1219: nor when it leads to a login by now.
+    executeInSandbox.mockClear();
+    const elsewhere = await check(4, [{ ...result('/', 'new'), landed: 'https://login.example.com/' } as never], [image('/', 'current', 9)]);
+    expect(elsewhere).toMatchObject({ status: 'error' });
+    expect(executeInSandbox).toHaveBeenCalledTimes(1);
     // One that did not load can be there a moment later.
     executeInSandbox.mockClear();
-    await check(4, [{ ...result('/', 'error'), error: 'net::ERR_TIMED_OUT' }], []);
+    await check(5, [{ ...result('/', 'error'), error: 'net::ERR_TIMED_OUT' }], []);
     expect(executeInSandbox).toHaveBeenCalledTimes(2);
   });
 });
