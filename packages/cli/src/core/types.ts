@@ -779,6 +779,8 @@ export interface DiffResult {
    * nothing saves this as a baseline, fails the run for it or sends it to a model. `tolerance` is the limit, from 0 to 1.
    */
   design?: { tolerance: number };
+  /** Another site that a page without a baseline led to, such as a login. */
+  landed?: string;
   /** Percentage of pixels that differ (0-100 scale, NOT 0-1). */
   diffPercentage: number;
   /**

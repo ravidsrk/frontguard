@@ -12,7 +12,7 @@ import type {
   AccessibilityResult,
   AccessibilityViolation,
 } from './types.js';
-import { slashForms } from '../discovery/story-url.js';
+import { routeUrl, slashForms } from '../discovery/story-url.js';
 import { withCliTrace, type CliTrace } from '../utils/otel.js';
 import {
   mkdtempSync,
@@ -76,6 +76,7 @@ import {
   renamedPages,
   statusProblem,
   withoutDoubles,
+  isElsewhere,
   warnAboutRedirects,
   withSavedNames,
 } from './pipeline-pages.js';
@@ -596,6 +597,10 @@ async function runCapturedPipeline(
 
   const open = new Set(diffs.filter(({ status }) => status === 'new' || status === 'regression').map(({ route }) => route.path));
   const otherPages = warnAboutRedirects(shots, found, config, (page) => slashForms(page).some((name) => open.has(name)));
+  for (const diff of diffs) {
+    const landed = diff.status === 'new' && shots.find(({ route, viewport, browser }) => route === diff.route && viewport === diff.viewport && browser === diff.browser)?.landed;
+    if (landed && isElsewhere(routeUrl(config.baseUrl, diff.route), landed)) diff.landed = landed;
+  }
   const hx = await overflowReports(shots);
 
   // Free the screenshots array — all data has been extracted

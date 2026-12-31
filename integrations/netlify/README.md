@@ -111,7 +111,14 @@ inputs:
 With a `projectId`, a run is compared with the approved baselines of that project, and its
 team shares them. Otherwise it is compared with what you approved for the same GitHub
 repository with the same API key. A site that is not on GitHub needs a `projectId`, because
-every deploy preview has a new address. The first run has nothing to compare with: open it
+every deploy preview has a new address.
+
+**Several sites built from one repository each need their own `projectId`.** Without it, `/` of the
+docs site is compared with `/` of the shop, and saving one makes the other fail. Set
+`FRONTGUARD_PROJECT_ID` on each Netlify site.
+
+A deploy preview that asks visitors for a password or a login cannot be checked. A page that leads
+to the login of another site counts as not compared. The first run has nothing to compare with: open it
 in the dashboard and save its screenshots as baselines.
 
 ## How it picks the URL
@@ -182,7 +189,8 @@ deploy log for lines prefixed `[frontguard]`.
 
 ### "FRONTGUARD_API_URL / FRONTGUARD_API_KEY not set — skipping run."
 
-The plugin requires both an API URL and an API key. Confirm
+The plugin requires both an API URL and an API key. With `failBuild = true` it fails without them,
+and the commit status is `error`. Confirm
 `FRONTGUARD_API_KEY` is set in **Site settings → Environment variables**
 and that the deploy is using the right scope (you can scope env vars to a
 specific deploy context).

@@ -105,6 +105,8 @@ interface SerializedDiff {
   };
   aiError?: string;
   dimensionNote?: string;
+  /** Another site that a page without a baseline led to, such as a login. */
+  landed?: string;
   error?: string;
 }
 
@@ -210,6 +212,7 @@ function serializeDiff(diff: DiffResult): SerializedDiff {
     hasCurrentImage: !!diff.currentImage,
     hasDiffImage: !!diff.diffImage,
     comparisonMethod: diff.comparisonMethod,
+    ...(diff.landed ? { landed: diff.landed.split(/[?#]/)[0] } : {}),
   };
 
   if (diff.ssim !== undefined) {

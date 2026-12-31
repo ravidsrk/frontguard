@@ -310,6 +310,13 @@ export function mayPassWithStatus(route: Route): boolean {
   return route.status === undefined && !wasFound(route);
 }
 
+/** True when a page led to another site, such as the login of a host. `www`, `https` and a new domain with the same page are the same site. */
+export function isElsewhere(asked: string, landed: string): boolean {
+  const [from, to] = [asked, landed].map((url) => new URL(url)) as [URL, URL];
+  const hostOf = ({ hostname, port }: URL): string => `${hostname.replace(/^www\./, '')}:${port}`;
+  return hostOf(from) !== hostOf(to) && (from.pathname.replace(/\/$/, '') !== to.pathname.replace(/\/$/, '') || LOGIN.test(to.host));
+}
+
 /**
  * Warns when the app shows another page in place of the ones that were opened, as it does when a login has expired:
  * several of them end at one page that is not checked, or one of them ends at a login although there is `auth`.
@@ -328,7 +335,7 @@ export function warnAboutRedirects(shots: readonly ScreenshotResult[], { redirec
   for (const [address, pages] of from) {
     const shown = address.replace(new URL(config.baseUrl).origin, '');
     const toLogin = LOGIN.test(shown) ? [...pages].filter((page) => !LOGIN.test(page) && !LOGS_OUT.test(page)) : [];
-    if (!(config.auth && toLogin.length > 0) && (pages.size < 2 || checked.has(address))) continue;
+    if (!(config.auth && toLogin.length > 0) && (pages.size < 2 || checked.has(address)) && !isElsewhere(config.baseUrl, address)) continue;
     const logout = [...pages].find((page) => LOGS_OUT.test(page));
     const advice = config.auth?.storageState
       ? logout

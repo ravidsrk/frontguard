@@ -142,6 +142,12 @@ project next to the key:
 { "apiKey": "fg_…", "projects": { "prj_shop": "<Frontguard project id>" }, "projectId": "<for all other Vercel projects>" }
 ```
 
+**Several Vercel projects built from one repository each need their own entry in `projects`.** Without it,
+`/` of the docs is compared with `/` of the shop, and saving one makes the other fail.
+
+With Deployment Protection, a preview leads visitors to a login at Vercel, and its pages count as not
+compared. Turn the protection off for the previews that Frontguard checks, or add an exception for them.
+
 `projects` goes by the Vercel project id. Both fields are optional, but when one of them cannot be read, no run
 starts, because it would be compared with something else. With `FRONTGUARD_API_KEY`,
 set `FRONTGUARD_PROJECT_ID`. The owner of the key has to be a member of the project's team.

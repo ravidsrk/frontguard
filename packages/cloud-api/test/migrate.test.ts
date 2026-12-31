@@ -391,7 +391,8 @@ describe('migrate (DM-1)', () => {
     expect(runs.columns).not.toContain('monitor_id');
     expect(masks.columns).not.toContain('scope');
     expect(team_usage.columns).not.toContain('alert_tier');
-    expect(team_member_usage).toBeUndefined();
+    // R-1201: without it, everybody has 0 after the next upgrade.
+    expect(team_member_usage).toBeDefined();
     expect(monitor_pages_awaiting_yes).toBeUndefined();
     expect(known_pages).toBeUndefined();
     expect(raw.prepare('SELECT id, project_slug FROM runs WHERE project_slug IS NOT NULL').all()).toEqual([
@@ -457,15 +458,17 @@ describe('migrate (DM-1)', () => {
     raw.exec(`
       INSERT INTO users (id, plan, created_at) VALUES ('u1', 'pro', '2026-01-01');
       INSERT INTO monitors (id, user_id, name, url, routes, viewports, created_at, address_since) VALUES
-        ('moved', 'u1', 'M', 'https://b.example.com', '["/"]', '[1440]', '2026-01-01', '2026-01-03T00:00:00.000Z'), ('stayed', 'u1', 'S', 'https://c.example.com', '["/"]', '[1440]', '2026-01-01', NULL);
+        ('moved', 'u1', 'M', 'https://b.example.com', '["/"]', '[1440]', '2026-01-01', '2026-01-03T00:00:00.000Z'), ('edited', 'u1', 'E', 'https://d.example.com', '["/"]', '[1440]', '2026-01-01', NULL), ('stayed', 'u1', 'S', 'https://c.example.com', '["/"]', '[1440]', '2026-01-01', NULL);
       INSERT INTO monitor_runs (id, monitor_id, user_id, status, screenshots, created_at) VALUES
         ('before', 'moved', 'u1', 'passed', '${refs('/old')}', '2026-01-02T00:00:00.000Z'), ('after', 'moved', 'u1', 'passed', '${refs('/')}', '2026-01-04T00:00:00.000Z'),
         ('other', 'stayed', 'u1', 'passed', '${refs('/')}', '2026-01-02T00:00:00.000Z');
     `);
     await rollbackLatest(db);
+    // By the older code, which does not note when.
+    raw.exec("UPDATE monitors SET url = 'https://e.example.com' WHERE id = 'edited'");
     await migrate(db);
     expect(raw.prepare('SELECT id, address_since FROM monitors ORDER BY id').all()).toEqual([
-      { id: 'moved', address_since: '2026-01-03T00:00:00.000Z' }, { id: 'stayed', address_since: null },
+      { id: 'edited', address_since: expect.stringMatching(/^20\d\d-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/) }, { id: 'moved', address_since: '2026-01-03T00:00:00.000Z' }, { id: 'stayed', address_since: null },
     ]);
     expect(raw.prepare('SELECT history, page FROM known_pages ORDER BY history').all()).toEqual([
       { history: 'moved 2026-01-03T00:00:00.000Z', page: '1440 chromium /' }, { history: 'stayed', page: '1440 chromium /' },

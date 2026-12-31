@@ -42,6 +42,8 @@ export const BASELINE_NOT_RESTORED = 'The saved baseline of this page could not 
 export const NO_IMAGE_STORAGE = 'The saved baseline of this page could not be read, because this server has no image storage (SCREENSHOTS)';
 const BASELINE_RENAMED = `This page has another name now, because only a secret in its address tells it from another page. No baseline has its name now. ${SAVE_NEW}`;
 const BASELINE_LOST = `This page was checked before and has no baseline now. ${SAVE_NEW}`;
+const ledElsewhere = (address: string): string =>
+  `This address led to another site, ${address}, so the page was not checked. If the page needs a login, let Frontguard open it without one. If it has moved, use its new address.`;
 const NO_RESULT = 'The sandbox sent no result for this page';
 const NOT_STORED = 'The new screenshot of this page could not be stored, so there is nothing to save as its baseline';
 /** Reasons that another check may get over, or that nobody can by saving a picture. The others ask for the new picture. */
@@ -105,7 +107,7 @@ export function pagesNotNew(
 }
 
 /** What the sandbox says about a page. */
-type Row = RunResult & { comparisonMethod?: string };
+type Row = RunResult & { comparisonMethod?: string; landed?: string };
 
 /**
  * The results of a run, in which each picture that was asked for is there. One that is not as it has to be
@@ -128,6 +130,8 @@ export function judgeResults<T extends Row>(
   /** Why this row does not say that the page is fine or not. */
   const problemOf = (row: Row): string | undefined => {
     if (isResultError(row) || isRegression(row)) return undefined;
+    // Nobody has said yes to a picture of another site, and a monitor would keep it as its first baseline.
+    if (isNewPage(row) && row.landed) return ledElsewhere(row.landed);
     const key = keyOf(row);
     const isStored = !stored || stored.has(key);
     const reason = missing.get(key);

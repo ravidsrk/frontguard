@@ -123,6 +123,8 @@ export interface RunResult {
     timestamp: string;
     /** Set when the CLI diffed this route against a baseline image. */
     comparisonMethod?: 'byte-identical' | 'pixelmatch';
+    /** Another site that a page without a baseline led to. */
+    landed?: string;
     /** Why the page was not captured or not compared. */
     error?: string;
     /** AI-generated fix emitted by the CLI report, when present. */
@@ -249,6 +251,7 @@ function resultFromRecord(row: Record<string, unknown>): RunResult['results'][nu
         : {}),
     timestamp: typeof row.timestamp === 'string' ? row.timestamp : new Date().toISOString(),
     ...(comparisonMethod ? { comparisonMethod } : {}),
+    ...(typeof row.landed === 'string' ? { landed: row.landed } : {}),
     ...(typeof row.error === 'string' ? { error: row.error } : {}),
     ...(suggestedFix ? { suggestedFix } : {}),
   };

@@ -1440,3 +1440,9 @@ Paths without a package are under packages/cli/src.
 | R-1194 | cloud-api teams/invite-email.ts | The invitation says as a admin | Audit 53 design | low | Fixed: done with a test |
 | R-1195 | cli cli/doctor.ts | The lines of doctor wrap in a narrow terminal | Audit 53 design | low | Fixed: done with a test |
 | R-1196 | cli discovery/crawler.ts | The note about links that delete says that a page is not opened although it has a baseline and is checked (from my fix of R-1177) | Audit 53 command line | low | Fixed: done with a test |
+| R-1197 | cli core/pipeline-pages.ts, cloud-api expected-pages.ts | A hosted run or monitor passes although every page led to the login of another site, and a monitor keeps that as its first baseline | Audit 54 hosted | medium | Fixed: done with a test |
+| R-1198 | integrations netlify, vercel README | Two sites built from one repository overwrite the baselines of each other, and no README says that each needs a projectId | Audit 54 hosted | medium | Fixed: in both README files |
+| R-1199 | cloud-api billing/subscription.ts | A team with a second, paid subscription loses its plan when Stripe leaves the first past_due for good (gap of R-1187) | Audit 54 hosted | low | Fixed: done with a test |
+| R-1200 | integrations/netlify index.js | With failBuild the plugin ends green when the key or the address is missing, and a required status never comes | Audit 54 hosted | low | Fixed: done with a test |
+| R-1201 | cloud-api db/migrations/011 | After a rollback and the next upgrade, usage by member is 0 for everybody | Audit 54 hosted | low | Fixed: done with a test |
+| R-1202 | cloud-api db/migrations/011 | An address that is changed while the older code runs after a rollback is not noted (gap of R-1188) | Audit 54 hosted (suspicion, shown) | low | Fixed: done with a test |

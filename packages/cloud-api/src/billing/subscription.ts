@@ -86,7 +86,8 @@ export async function settleSubscription(
     // An end is final, even if the read is a moment behind.
     const asked = event.cancel ? { ...found, status: 'canceled' } : found;
     let chosen = best(current ? [current, asked] : [asked]);
-    if (kindOf(chosen) === 'ended' || kindOf(chosen) === 'unpaid') {
+    // Stripe can leave one `past_due` after the last try to charge it.
+    if (['ended', 'unpaid'].includes(kindOf(chosen)) || (kindOf(chosen) === 'late' && event.plan === 'free')) {
       // Somebody can have paid in two checkouts. The other one goes on when this one ends or is not paid.
       const installation = await store.getInstallationId();
       const others = ((await findSubscriptions(secretKey, teamId)) ?? []).filter(

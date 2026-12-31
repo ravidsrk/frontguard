@@ -6,6 +6,7 @@ import { BASELINE_GONE, BASELINE_NOT_RESTORED, judgeResults, renamedPages } from
 import { app } from '../src/index.js';
 import { screenshotKey } from '../src/storage/screenshots.js';
 import { runVerdict } from '../src/outcome.js';
+import { parseSandboxCliOutput } from '../src/daytona-runner.js';
 import { executeRun } from '../src/run-pipeline.js';
 import { runScheduledChecks } from '../src/scheduler.js';
 import type { RunResult } from '../src/types.js';
@@ -52,6 +53,16 @@ describe('what a sandbox answered', () => {
   it.each(['new', 'new_baseline', 'odd'])('is no answer when a page with a baseline is %s', (status) => {
     const answer = [...all.slice(0, 3), row(375, 'webkit', status)];
     expect(judgeResults(run, answer, { baselines: [baseline] }).at(-1)).toMatchObject({ status: 'error', error: BASELINE_NOT_RESTORED });
+  });
+
+  // R-1197: a monitor kept the login page of a host as its first baseline, and passed.
+  it('is no answer when a page without a baseline led to another site', () => {
+    const landed = { ...row(375, 'webkit', 'new'), landed: 'https://login.example.com/start' };
+    const judged = judgeResults(run, [...all.slice(0, 3), landed], undefined).at(-1);
+    expect(judged).toMatchObject({ status: 'error', error: expect.stringMatching(/^This address led to another site, https:\/\/login\.example\.com\/start,/) });
+    // Somebody said yes to this one.
+    expect(judgeResults(run, [...all.slice(0, 3), { ...landed, status: 'pass' }], { baselines: [baseline] }).at(-1)).toMatchObject({ status: 'pass' });
+    expect(parseSandboxCliOutput(JSON.stringify({ diffs: [{ route: '/', viewport: 1440, status: 'new', landed: 'https://x.test/login' }] }))).toMatchObject([{ landed: 'https://x.test/login' }]);
   });
 
   it('is no answer when its status is unknown', () => {

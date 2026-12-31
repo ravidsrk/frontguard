@@ -1,8 +1,10 @@
 /** An app that shows its login page in place of the pages: the picture is of another page, and a person has to hear about it. */
 import { beforeEach, expect, it } from 'vitest';
 import { runReview } from '../../src/cli/review-command.js';
+import { isElsewhere } from '../../src/core/pipeline-pages.js';
 import { runPipeline } from '../../src/core/pipeline.js';
 import { HTMLReporter } from '../../src/report/html.js';
+import { JSONReporter } from '../../src/report/json.js';
 import { renderComment } from '../../src/report/pr-comment.js';
 import { app, load, quiet, run, save, setUp, start } from '../fixtures/page-app.js';
 import { writeFiles } from '../fixtures/helpers.js';
@@ -84,4 +86,23 @@ it('hears of it from the crawl, which gives such a page the name of the login', 
   app.printed = [];
   await save('crawl');
   expect(told()).toEqual([]);
+});
+
+// R-1197: one page that led to the login of another host was a new page like any other.
+it('names another site that a page without a baseline led to, also in the JSON', async () => {
+  const other = app.baseUrl.replace('127.0.0.1', 'localhost');
+  send('/login', []);
+  app.site!['/a1'] = { to: `${other}/login?token=abc` };
+  setUp('files', { routes: ['/', '/a1'] });
+  const result = await run('files');
+  expect(told()).toEqual([expect.stringContaining(`Instead of /a1 the app showed ${other}/login`)]);
+  let printed = '';
+  await new JSONReporter((text) => void (printed += text)).onComplete(result);
+  const { diffs } = JSON.parse(printed) as { diffs: Array<{ route: string; landed?: string }> };
+  expect(diffs.map(({ route, landed }) => [route, landed])).toEqual([['/', undefined], ['/a1', `${other}/login`]]);
+});
+
+it('knows another site from a new address of the same one', () => {
+  const from = 'https://example.com/pricing';
+  expect(['https://www.example.com/pricing', 'http://example.com/pricing/', 'https://example.com/login', 'https://example.org/pricing', 'https://www.example.com/en/pricing', 'https://vercel.com/sso-api', 'https://login.example.com/pricing'].map((to) => isElsewhere(from, to))).toEqual([false, false, false, false, false, true, true]);
 });

@@ -322,6 +322,14 @@ describe('onSuccess — verdict', () => {
     expect(logged.mock.calls.join('\n')).not.toMatch(/Acme|t1/);
   });
 
+  // R-1200: a required status never came, and the deploy summary was green.
+  it.each([[true, 'error'], [false, undefined]])('says that the key is missing with failBuild = %s', async (failBuild, state) => {
+    process.env.FRONTGUARD_API_KEY = '';
+    const { failPlugin, status } = await deploy({ failBuild });
+    expect(failPlugin).toHaveBeenCalledTimes(failBuild ? 1 : 0);
+    expect(status?.body.state).toBe(state);
+  });
+
   it('only comments without failBuild, with a link a person can open', async () => {
     const { failPlugin, status } = await deploy();
     expect(failPlugin).not.toHaveBeenCalled();

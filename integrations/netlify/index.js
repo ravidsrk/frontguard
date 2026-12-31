@@ -123,7 +123,10 @@ export const onSuccess = async ({ inputs = {}, utils, constants }) => {
 
   const apiKey = process.env.FRONTGUARD_API_KEY || inputs.apiKey;
   if (!apiUrl || !apiKey) {
-    log('FRONTGUARD_API_URL / FRONTGUARD_API_KEY not set — skipping run.');
+    const missing = 'FRONTGUARD_API_URL / FRONTGUARD_API_KEY not set';
+    log(`${missing} — skipping run.`);
+    // Without `failBuild` this does nothing. With it, a required status would wait for ever.
+    await conclude('error', `Frontguard did not run: ${missing}`);
     return;
   }
 
