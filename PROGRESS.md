@@ -2,6 +2,14 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[18:32] Phase 7 of 7: Fix until done
+Done: full check of everything passed; the branch is on GitHub as a backup, as the user asked
+Now: audit 50 with four reviewers
+Next: fix what it finds. Clean audits in a row: 0 of 2
+Issues: 1340 fixed / 0 open / 3 blocked / 1 on the roadmap / 1344 total
+Checks: build, types, lint, tests, browser: all pass (Lighthouse 98 to 100, 0 vulnerabilities)
+Commit: afc4f04 Rebuild the sample report
+
 [18:14] Phase 7 of 7: Fix until done
 Done: audit 49 found 11 small points (R-1142..R-1152), all fixed. Three were gaps in earlier fixes: progress in the Action's log, homepage marks on a slow connection, scripts run by Partytown.
 Now: full check of everything
