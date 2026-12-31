@@ -2,6 +2,14 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[15:41] Phase 7 of 7: Fix until done
+Done: the full check on all fixes of audit 46. It found three failed tests from the last changes, all corrected.
+Now: audit 47 with four fresh reviewers.
+Next: fix what they find. Two rounds in a row have to find nothing; so far 0 of 2.
+Issues: 1292 fixed / 0 open / 3 blocked / 1 on the roadmap / 1296 total
+Checks: build, types, lint, tests, browser: all pass
+Decisions or problems: soft hyphens in the comparison table replaced by a layout for large text
+
 [08:47] Phase 7 of 7: Fix until done
 Done: audit 46, 24 findings (1 high, 5 medium), all fixed.
 Now: the full check on everything together.
