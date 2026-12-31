@@ -2,6 +2,15 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[16:44] Phase 7 of 7: Fix until done
+Done: 11 points from three of the four reports of audit 48, all fixed.
+Now: waiting for the command-line reviewer.
+Next: fix what they find, the full check, then audit 49. Two rounds in a row have to find nothing; so far 0 of 2.
+Issues: 1324 fixed / 0 open / 3 blocked / 1 on the roadmap / 1328 total
+Checks: types, lint pass; tests of the changed parts pass; the full suites and the whole browser check not run since these fixes
+Decisions or problems: the earlier fix for pausing two monitors in a row did not work and its test missed it; both are corrected.
+Commit: 6834618 Fix the design findings of audit 48
+
 [16:23] Phase 7 of 7: Fix until done
 Done: the full check on all fixes of audit 47. npm audit reported three new advisories, updated in the lock file.
 Now: audit 48 with four fresh reviewers.
