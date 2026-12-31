@@ -61,6 +61,7 @@ import {
 } from '../auth/session.js';
 import { issueApiKey, keyId, MAX_KEYS_PER_USER } from '../auth/keys.js';
 import {
+  canUserApproveProject,
   canUserApproveRun,
   canUserMutateRun,
   isRunAccessibleByUser,
@@ -148,7 +149,7 @@ function renderHtmlWithCsp(
   // A double click sends a form once. Another form, or other values in it, is another request. After ten seconds
   // without an answer, somebody can try again.
   const once = nonce
-    ? `<script nonce="${nonce}">(function(){ var sent = {}; addEventListener('submit', function(e){ if (e.defaultPrevented) return; var what = [e.submitter && e.submitter.formAction || e.target.action, new URLSearchParams(new FormData(e.target))].join(' '); if (Date.now() - (sent[what] || 0) < 10000) e.preventDefault(); else sent[what] = Date.now(); }); addEventListener('pageshow', function(){ sent = {}; }); })();</script>`
+    ? `<script nonce="${nonce}">(function(){ var sent = {}; addEventListener('submit', function(e){ if (e.defaultPrevented) return; var what = [e.submitter && e.submitter.getAttribute('formaction') || e.target.action, new URLSearchParams(new FormData(e.target))].join(' '); if (Date.now() - (sent[what] || 0) < 10000) e.preventDefault(); else sent[what] = Date.now(); }); addEventListener('pageshow', function(){ sent = {}; }); })();</script>`
     : '';
   const again = nonce && isOpened
     ? `<script nonce="${nonce}">(function(){ var shown = Date.now(); addEventListener('submit', function(){ try { sessionStorage.setItem('fg-sent', Date.now()); } catch (e) {} }, true); addEventListener('pageshow', function(e){ var sent = 0; try { sent = Number(sessionStorage.getItem('fg-sent')); } catch (e) {} if (e.persisted && sent >= shown) location.reload(); }); })();</script>`
@@ -812,9 +813,10 @@ async function monitorPage(
     listPagesNotCompared(c.env, store, monitor),
   ]);
   const toSave = await findRunToSave(store, monitor, notCompared);
+  const mayAnswer = await canUserApproveProject(store, monitor.projectId, monitor.userId);
   return renderHtmlWithCsp(
     c,
-    renderMonitorDetail(monitor, runs, new Date(), alertState, { csrfToken }, problem, problem ? undefined : c.req.query('saved'), notChecked[monitor.id], notCompared, toSave, outcomes, noMonitoring),
+    renderMonitorDetail(monitor, runs, new Date(), alertState, { csrfToken }, problem, problem ? undefined : c.req.query('saved'), notChecked[monitor.id], notCompared, toSave, outcomes, noMonitoring, mayAnswer),
     status,
   );
 }

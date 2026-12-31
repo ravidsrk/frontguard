@@ -258,6 +258,12 @@ describe('triggerRun', () => {
     expect(body.github).toBeUndefined();
   });
 
+  // R-1127
+  it.each([{}, [], null, 'ok'])('throws on an answer without a run, so that Vercel sends the event again: %j', async (answer) => {
+    const fakeFetch = (async () => Response.json(answer)) as unknown as typeof fetch;
+    await expect(triggerRun({ apiBaseUrl: 'x', apiKey: 'k', previewUrl: 'u' }, fakeFetch)).rejects.toThrow(/no run id/);
+  });
+
   it('throws on a non-ok response', async () => {
     const fakeFetch = (async () => new Response('no', { status: 500 })) as unknown as typeof fetch;
     await expect(

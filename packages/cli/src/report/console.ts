@@ -56,13 +56,14 @@ const STAGE_LABELS: Record<PipelineStage, string> = {
 /** How many changed areas to name under one shot. The report lists all of them. */
 const MAX_AREAS = 3;
 
-const STATUS_ICONS: Record<string, string> = {
-  pass: chalk.green('✓'),
-  changed: chalk.yellow('⚠'),
-  regression: chalk.red('✘'),
-  new: chalk.blue('★'),
-  error: chalk.red('✘'),
-  flaky: chalk.yellow('~'),
+/** Made when they are printed, because only then it is known whether to print colors. */
+const STATUS_ICONS: Record<string, () => string> = {
+  pass: () => chalk.green('✓'),
+  changed: () => chalk.yellow('⚠'),
+  regression: () => chalk.red('✘'),
+  new: () => chalk.blue('★'),
+  error: () => chalk.red('✘'),
+  flaky: () => chalk.yellow('~'),
 };
 
 // ---------------------------------------------------------------------------
@@ -112,8 +113,12 @@ export class ConsoleReporter implements Reporter {
     if (this.spinner) {
       const label = STAGE_LABELS[stage] ?? stage;
       const safeDetail = detail && sanitizeConsoleText(detail);
-      if (safeDetail?.startsWith('Failed')) this.spinner.fail(`${label} — ${safeDetail}`);
-      else this.spinner.succeed(safeDetail ?? label);
+      const isFailed = safeDetail?.startsWith('Failed');
+      const text = isFailed ? `${label} — ${safeDetail}` : (safeDetail ?? label);
+      // Its own marks keep their color with `--no-color`.
+      if (chalk.level === 0) this.spinner.stopAndPersist({ symbol: isFailed ? '×' : '√', text });
+      else if (isFailed) this.spinner.fail(text);
+      else this.spinner.succeed(text);
       this.spinner = null;
     }
     this.currentStage = null;
@@ -124,7 +129,8 @@ export class ConsoleReporter implements Reporter {
     setStageShown(false);
     const safeMsg = sanitizeConsoleText(error.message);
     if (this.spinner) {
-      this.spinner.fail(chalk.red(safeMsg));
+      if (chalk.level === 0) this.spinner.stopAndPersist({ symbol: '×', text: safeMsg });
+      else this.spinner.fail(chalk.red(safeMsg));
       this.spinner = null;
     } else {
       console.error(chalk.red(`\n  ✘ ${safeMsg}`));
@@ -337,10 +343,10 @@ export class ConsoleReporter implements Reporter {
     const browserColWidth = browsers.length > 1
       ? Math.max(10, ...browsers.map((browser) => browser.length + 2))
       : 0;
-    const room = Math.max(14, terminalWidth() - 2 - browserColWidth - viewports.length * 9);
+    const room = Math.max(11, terminalWidth() - 2 - browserColWidth - viewports.length * 9);
     const label = (route: string, mode: string): string => {
       const suffix = sanitizeConsoleText(mode && ` (${mode})`);
-      return shortenMiddle(sanitizeConsoleText(route), Math.max(12, room - 2 - displayWidth(suffix))) + suffix;
+      return shortenMiddle(sanitizeConsoleText(route), Math.max(9, room - 2 - displayWidth(suffix))) + suffix;
     };
     // As wide as the names need, and at least 30 where there is room for it.
     const routeColWidth = Math.max(Math.min(30, room), ...routes.flatMap((route) => modeKeys.map((mode) => displayWidth(label(route, mode)) + 2)));
@@ -359,7 +365,7 @@ export class ConsoleReporter implements Reporter {
               (d) => d.route.path === route && d.viewport === vp && d.browser === browser && modeOf(d) === mode,
             );
             if (!diff) return chalk.dim(padCenter('–', 8));
-            const icon = STATUS_ICONS[diff.status] ?? chalk.dim('?');
+            const icon = STATUS_ICONS[diff.status]?.() ?? chalk.dim('?');
             return padCenter(icon, 8);
           });
 

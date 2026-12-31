@@ -553,6 +553,7 @@ export function renderMonitorDetail(
   toSave?: string,
   outcomes: Outcomes = runs.filter(checkedSomething).slice(0, OUTCOMES_THAT_COUNT),
   noMonitoring?: string,
+  mayAnswer = true,
 ): string {
   const nowDate = typeof now === 'number' ? new Date(now) : now;
   const id = encodePathSegment(monitor.id);
@@ -605,7 +606,7 @@ export function renderMonitorDetail(
   <a class="back" href="/dashboard">All monitors</a>
   ${renderProblem(problem)}
   ${notChecked && !stop ? `<p class="notice">Not checked. ${escapeHtml(notChecked)} <a href="https://frontguard.dev/pricing">Compare plans</a></p>` : ''}
-  ${notCompared.length ? `<p class="notice">${pagesNotCompared(notCompared)} ${howToSave(toSave, !monitor.enabled)}</p>` : ''}
+  ${notCompared.length ? `<p class="notice">${pagesNotCompared(notCompared, mayAnswer ? undefined : 'a reviewer saves')} ${howToSave(toSave, !monitor.enabled)}</p>` : ''}
   ${stop ? `<p class="form-error">${escapeHtml(stopNotice(stop.reason, noMonitoring))}${noMonitoring ? ' <a href="https://frontguard.dev/pricing">Compare plans</a>' : ''}</p>` : ''}
   ${lastError ? `<p class="form-error">The last check failed. ${escapeHtml(lastError)}${triedAgain}${lastCheck!.runId ? ` <a href="/dashboard/runs/${encodePathSegment(lastCheck!.runId)}">Look at that run</a>` : ''}</p>` : ''}
   ${snoozeBanner}

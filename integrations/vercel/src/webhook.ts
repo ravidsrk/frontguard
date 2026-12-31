@@ -350,6 +350,8 @@ export async function triggerRun(
     const permanent = res.status < 500 && res.status !== 408 && res.status !== 429;
     throw permanent ? Object.assign(new RunRefusedError(message), { todo: teamToSet(refusal) }) : new Error(message);
   }
-  const data = (await res.json()) as { id: string; statusUrl: string };
+  const data = (await res.json()) as { id?: string; statusUrl: string } | null;
+  // Something else answers at this address. Vercel sends the event again after an error.
+  if (!data?.id) throw new Error('Cloud API run request returned no run id');
   return { id: data.id, statusUrl: data.statusUrl };
 }

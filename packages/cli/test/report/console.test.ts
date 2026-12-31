@@ -6,6 +6,7 @@
  * result category.
  */
 
+import chalk from 'chalk';
 import { ConsoleReporter } from '../../src/report/console.js';
 import type { DiffResult, FrontguardConfig, RunResult, RunTiming, AIAnalysis } from '../../src/core/types.js';
 
@@ -499,13 +500,25 @@ describe('ConsoleReporter', () => {
     expect(columns[0]).toBeLessThan(120);
   });
 
+  // R-1129: NO_COLOR is read after this file is loaded.
+  it.each([[3, '\u001b[32m✓'], [0, ' ✓']])('decides about colors when it prints (%i)', (level, mark) => {
+    const before = chalk.level;
+    chalk.level = level as 0 | 3;
+    try {
+      new ConsoleReporter().onComplete(makeRunResult([makeDiff({ status: 'pass' })]));
+      expect(logSpy.mock.calls.join('\n')).toContain(mark);
+    } finally {
+      chalk.level = before;
+    }
+  });
+
   // R-1120
   it('fits the table into a narrow terminal', () => {
     const real = { columns: process.stdout.columns, isTTY: process.stdout.isTTY };
     Object.assign(process.stdout, { columns: 40, isTTY: true });
     try {
       const reporter = new ConsoleReporter();
-      reporter.onComplete(makeRunResult([375, 1440].map((viewport) => makeDiff({ route: { path: '/a-long-name/of-a-page/checkout', label: '', discoveredVia: 'config' }, viewport }))));
+      reporter.onComplete(makeRunResult([375, 768, 1440].map((viewport) => makeDiff({ route: { path: '/a-long-name/of-a-page/checkout', label: '', discoveredVia: 'config' }, viewport }))));
       const lines = collectOutput(logSpy).replace(/\u001b\[[0-9;]*m/g, '').split('\n');
       const at = lines.findIndex((line) => /^ {2}Route .*1440px/.test(line));
       expect(lines[at + 2]).toMatch(/^ {2}\/a-.*…/);

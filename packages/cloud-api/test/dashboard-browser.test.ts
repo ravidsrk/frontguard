@@ -1177,15 +1177,25 @@ describe('a person with a browser', () => {
     // R-1116: a click on another form counts, also while the server still works on the first.
     for (const id of ['slow-a', 'slow-b']) await store.createMonitor({ ...monitor(id, id), userId: 'twice' });
     await page.goto(`${origin}/dashboard`);
+    const sent: string[] = [];
     await page.route('**/toggle', async (route) => {
-      await new Promise((done) => setTimeout(done, 400));
-      await route.continue();
+      sent.push(route.request().url());
+      await new Promise((done) => setTimeout(done, 1500));
+      await route.continue().catch(() => {});
     });
-    const first = page.waitForRequest(/slow-a\/toggle/);
-    await page.locator('form[action*="slow-a"] button').click({ noWaitAfter: true });
-    await first;
-    await page.locator('form[action*="slow-b"] button').click();
-    await vi.waitFor(async () => expect((await store.getMonitor('slow-b'))!.enabled).toBe(false));
+    // With the mouse at a place, because a click on a locator waits for the page that the first one opens.
+    const places = [];
+    for (const id of ['slow-a', 'slow-b']) {
+      const button = page.locator(`form[action*="${id}"] button`);
+      await button.scrollIntoViewIfNeeded();
+      places.push((await button.boundingBox())!);
+    }
+    for (const place of [places[0]!, places[0]!, places[1]!]) {
+      await page.mouse.click(place.x + 5, place.y + 5);
+      await page.waitForTimeout(150);
+    }
+    expect(sent.map((url) => /slow-./.exec(url)![0])).toEqual(['slow-a', 'slow-b']);
+    await page.waitForURL(/done=|saved=|dashboard/);
     await page.unroute('**/toggle');
 
     await store.createTeam({ id: 'joined', name: 'Joined', plan: 'business', createdAt: ago(9000) }, 'ann');
@@ -1209,6 +1219,14 @@ describe('a person with a browser', () => {
     await store.createRun({ ...run('held'), projectId: 'roles-site' }, 'decides');
     for (const route of ['/a', '/b', '/c', '/d']) for (const type of ['baseline', 'current', 'diff'] as const)
       await store.addScreenshot({ id: `held-${route.slice(1)}-${type}`, runId: 'held', route, viewport: 1440, browser: 'chromium', type, r2Key: 'x', createdAt: ago(28) });
+    // R-1128
+    for (const user of ['runs-only', 'decides']) {
+      await store.createMonitor({ ...monitor(`roles-${user}`, 'Roles'), userId: user, projectId: 'roles-site' });
+      await store.awaitYes(new Map([[`roles-${user}`, ['1440 /']]]), ago(40), 'r');
+      const { page } = await open(`/dashboard/monitors/roles-${user}`, { user, width: 1280, scheme: 'light' });
+      await page.getByText(`1 page is not compared until ${user === 'decides' ? 'you save' : 'a reviewer saves'} a picture of it`).waitFor();
+      await page.context().close();
+    }
     for (const user of ['looks', 'runs-only']) {
       const { page } = await open('/dashboard/runs/held', { user, width: 1280, scheme: 'light' });
       const only = page.getByText('Only a reviewer, admin or owner of the team can answer here.');

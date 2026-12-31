@@ -67,15 +67,16 @@ export async function canUserApproveRun(
 ): Promise<boolean> {
   const run = await store.getRun(runId);
   if (!run) return false;
-  if (run.projectId) {
-    const project = await store.getProjectById(run.projectId);
-    if (project) {
-      const member = await store.getMember(project.teamId, userId);
-      if (!member || !can(member.role, 'run_tests')) return false;
-      return Boolean(member.reviewer || roleAtLeast(member.role, 'admin'));
-    }
-  }
-  return (await store.getRunOwner(runId)) === userId;
+  return (await canUserApproveProject(store, run.projectId, userId)) ?? (await store.getRunOwner(runId)) === userId;
+}
+
+/** The same for all runs of a project. Undefined when no team has it. */
+export async function canUserApproveProject(store: Store, projectId: string | undefined, userId: string): Promise<boolean | undefined> {
+  const project = projectId && (await store.getProjectById(projectId));
+  if (!project) return undefined;
+  const member = await store.getMember(project.teamId, userId);
+  if (!member || !can(member.role, 'run_tests')) return false;
+  return Boolean(member.reviewer || roleAtLeast(member.role, 'admin'));
 }
 
 /**
