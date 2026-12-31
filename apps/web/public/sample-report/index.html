@@ -503,10 +503,11 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
 @media screen and (max-width: 56.25em) and (min-height: 37.5625em) {
   .js:has(.shot.is-active):not(:has(.rail.is-open)) {
     scroll-padding-bottom: 11rem;
+    &:has(.undo:not([hidden])) { scroll-padding-bottom: 15rem; }
     body { height: auto; min-height: 100%; overflow: visible; }
     .layout, .main, .shot.is-active { min-height: auto; }
     .shot-body { flex: 1 0 14rem; height: 14rem; }
-    .dock { position: sticky; z-index: 5; bottom: 0; }
+    .foot { position: sticky; z-index: 5; bottom: 0; }
   }
 }
 
@@ -514,10 +515,11 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
 @media screen and (min-width: 56.3125em) and (min-height: 27.5625em) {
   .js .main:has(> .shot.is-active) {
     overflow-y: auto;
-    scroll-padding-bottom: 6rem;
+    scroll-padding-bottom: 8rem;
+    &:has(.undo:not([hidden])) { scroll-padding-bottom: 11rem; }
     .shot.is-active { flex: 1 0 auto; }
     .shot-body { flex: 1 0 14rem; height: 14rem; }
-    .dock { position: sticky; z-index: 5; bottom: 0; }
+    .foot { position: sticky; z-index: 5; bottom: 0; }
   }
 }
 
@@ -663,7 +665,7 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
       <a class="btn js-only" id="next-steps-link" href="#next-steps">What to do next</a>
       <button type="button" class="text-btn keys-btn js-only" data-action="keys">Keyboard shortcuts</button>
       <p class="no-js">To keep a change, run <code>npx -p @frontguard/cli frontguard review --confirm-baselines</code>.</p>
-      <p class="timing">Completed in 2.0s. Discovery 0.0s, Render 1.3s, Compare 0.6s.</p>
+      <p class="timing">Completed in 2.1s. Discovery 0.0s, Render 1.3s, Compare 0.6s.</p>
     </div>
   </nav>
   <main class="main" id="main">
@@ -864,7 +866,7 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
 </article>
     
     <section class="page js-only" id="next-steps" tabindex="-1"><h2>Next steps</h2><div id="next-steps-body"></div></section>
-    <p class="undo js-only" id="undo" hidden><span></span><button type="button" class="text-btn" data-action="undo">Undo</button></p>
+    <div class="foot"><p class="undo js-only" id="undo" hidden><span></span><button type="button" class="text-btn" data-action="undo">Undo</button></p>
     <section class="dock" id="dock" aria-label="Your decision">
       <p class="dock-q" id="dock-q"></p>
       <div class="dock-actions">
@@ -878,7 +880,7 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
         <span id="dock-pos"></span>
         <button type="button" class="tool" data-go="1" aria-label="Next shot">›</button>
       </div>
-    </section>
+    </section></div>
   </main>
 </div>
 <p class="sr-only" id="live" aria-live="polite"></p>
