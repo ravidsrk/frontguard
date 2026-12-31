@@ -2,6 +2,14 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[16:23] Phase 7 of 7: Fix until done
+Done: the full check on all fixes of audit 47. npm audit reported three new advisories, updated in the lock file.
+Now: audit 48 with four fresh reviewers.
+Next: fix what they find. Two rounds in a row have to find nothing; so far 0 of 2.
+Issues: 1313 fixed / 0 open / 3 blocked / 1 on the roadmap / 1317 total
+Checks: build, types, lint, tests, browser: all pass
+Decisions or problems: none
+
 [15:59] Phase 7 of 7: Fix until done
 Done: audit 47, 20 findings (2 medium, 18 low or cosmetic), all fixed.
 Now: the full check on everything together.

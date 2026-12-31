@@ -1368,3 +1368,4 @@ Paths without a package are under packages/cli/src.
 | R-1122 | cloud-api dashboard/render.ts | A viewer gets the Letter keys switch, which does nothing for them | Audit 47 design | cosmetic | Fixed: done, with a test unless only words changed |
 | R-1123 | cli report.client.js | The letter keys do nothing with Caps Lock on | Audit 47 design, suspicion | cosmetic | Fixed: done, with a test unless only words changed |
 | R-1124 | cloud-api alerts/index.ts | The 95% email says Upgrade your plan where nothing can be bought | Audit 47 design, suspicion; only the words changed | cosmetic | Fixed: done, with a test unless only words changed |
+| R-1125 | package-lock.json | Three new advisories: minimatch and its matcher (moderate, linter only), tar (low, on Windows, in the Daytona client) | npm audit on 2026-12-31 | medium | Fixed: updated in the lock file; npm audit finds nothing |
