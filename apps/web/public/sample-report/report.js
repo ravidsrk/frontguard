@@ -285,8 +285,13 @@
   /** A long address can break after each slash. */
   const breakable = (route) => route.split(/(?<=.\/)/).flatMap((part) => [part, el('wbr')]);
 
+  let answeredAt = -Infinity;
+  /** The buttons for an answer act on the next change too, so the second click of a double click would be for one that nobody has seen. */
+  const isDoubleClick = (event) => event.detail > 1 && event.timeStamp - answeredAt < 400;
+
   function decide(value) {
     if (!queue.includes(active)) return;
+    answeredAt = performance.now();
     if (value === 'noise' && active.dataset.status !== 'regression') return;
     const others = $('#dock-same').checked ? sameChange(active) : [];
     const before = { ...decisions };
@@ -307,6 +312,7 @@
   function undo() {
     const last = undoStack.pop();
     if (!last) return;
+    answeredAt = performance.now();
     decisions = last.before;
     save();
     show(last.shot);
@@ -616,15 +622,15 @@
     if (button.dataset.viewMode) {
       chooseMode(button.dataset.viewMode);
       showArea();
+    } else if (isDoubleClick(event) && button.matches('[data-decide], [data-action="undo"]')) {
+      return;
     } else if (button.dataset.action) actions[button.dataset.action]();
     else if (button.dataset.list) {
       onlyOpen = button.dataset.list === 'open';
       $$('[data-list]').forEach((other) => other.setAttribute('aria-pressed', String(other === button)));
       filterRail();
-    } else if (button.dataset.decide) {
-      // The same button answers the next change, so the second click of a double click would answer one that nobody has seen.
-      if (event.detail < 2) decide(button.dataset.decide);
-    } else if (button.dataset.go) step(Number(button.dataset.go));
+    } else if (button.dataset.decide) decide(button.dataset.decide);
+    else if (button.dataset.go) step(Number(button.dataset.go));
     else if (button.dataset.copyFrom) copy(document.getElementById(button.dataset.copyFrom).textContent, button);
   });
 
@@ -689,14 +695,15 @@
   });
   document.addEventListener('keydown', (event) => {
     // The same for a key that is held.
-    if (event.repeat && !event.target.matches('input:not([type="range"], [type="checkbox"]), textarea, select') && (/^[axru]$/.test(event.key) || (event.key === 'Enter' && event.target.closest('[data-decide]')))) return event.preventDefault();
+    if (event.repeat && !event.target.matches('input:not([type="range"], [type="checkbox"]), textarea, select') && (/^[axru]$/i.test(event.key) || (event.key === 'Enter' && event.target.closest('[data-decide], [data-action="undo"]')))) return event.preventDefault();
     if (!keysOn || event.metaKey || event.ctrlKey || event.altKey) return;
     if (event.target.matches('input:not([type="range"], [type="checkbox"]), textarea, select')) {
       if (event.key === 'Escape') event.target.blur();
       return;
     }
     if ($('#keys')?.open) return;
-    const key = event.key;
+    // Caps Lock gives capitals.
+    const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
     if (key === '/' && search) {
       event.preventDefault();
       search.focus();
