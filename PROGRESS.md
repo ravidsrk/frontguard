@@ -2,6 +2,15 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[21:34] Phase 7 of 7: Fix until done
+Done: audit 53, all 11 problems fixed (docs 1, hosted service 2, command line 4, design 4)
+Now: the full check of everything on 8e66935
+Next: audit 54 with four fresh reviewers (clean audits in a row: 0 of 2)
+Issues: 1384 fixed / 0 open / 3 blocked / 1388 total (1 on the roadmap)
+Checks: types, lint, build and 1197 tests of the command line pass; full suites and browser checks running
+Decisions or problems: the login check now compares with the page that others see, because names of links failed both ways
+Commit: 8e66935 The login check compares with the page that others see, and a low window keeps room for the picture
+
 [21:01] Phase 7 of 7: Fix until done
 Done: the full check of everything after audit 52
 Now: audit 53 with four fresh reviewers
