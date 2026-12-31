@@ -347,6 +347,8 @@ export interface Store extends MonitorStore, TeamStore, MaskStore, AttachmentSto
     next: TeamBilling,
     activity?: TeamActivity,
   ): Promise<'applied' | 'duplicate' | 'conflict'>;
+  /** The name for the runs of a GitHub repository: the one of its first run, so that a new name does not lose its baselines. */
+  nameOfRepository(userId: string, githubId: number, repository: string): Promise<string>;
   /** The name of this database, which stays the same when its address changes. */
   getInstallationId(): Promise<string>;
   getUsage(userId: string, month: string): Promise<UsageRecord>;
@@ -404,6 +406,7 @@ export class InMemoryStore implements Store {
   /** Serializes monitor lease claims per monitor id (CONC-3). */
   private monitorClaimLocks = new Map<string, Promise<void>>();
 
+  private repositories = new Map<string, Map<number, string>>();
   private readonly installationId = crypto.randomUUID();
   private users = new Map<string, User>();
   /** Accounts whose screenshot writes must no-op until erasure reopens or finishes. */
@@ -812,6 +815,7 @@ export class InMemoryStore implements Store {
     this.users.delete(userId);
     this.formerNames.delete(userId);
     this.forgetPages('userId', userId);
+    this.repositories.delete(userId);
     this.sweeps.set(userId, new Date(Date.now() + SWEEP_AFTER_MINUTES * 60_000).toISOString());
     return { erased: true, userId, runs: ownedIds.length, baselines, reports };
   }
@@ -1335,6 +1339,13 @@ export class InMemoryStore implements Store {
       cur.aiCallsUsed = Math.max(0, cur.aiCallsUsed + amount);
       this.teamUsage.set(key, cur);
     });
+  }
+
+  async nameOfRepository(userId: string, githubId: number, repository: string): Promise<string> {
+    const names = this.repositories.get(userId) ?? new Map<number, string>();
+    this.repositories.set(userId, names);
+    if (!names.has(githubId)) names.set(githubId, [...names.values()].includes(repository) ? `${repository}#${githubId}` : repository);
+    return names.get(githubId)!;
   }
 
   async getInstallationId(): Promise<string> {

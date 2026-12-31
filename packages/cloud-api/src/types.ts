@@ -29,6 +29,8 @@ export interface Run {
     repo: string;
     prNumber?: number;
     commitSha?: string;
+    /** Of GitHub. It stays when the repository is renamed. */
+    repositoryId?: number;
   };
   checkRunId?: number;
   installationId?: number;

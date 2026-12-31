@@ -65,6 +65,7 @@ export const runRequestSchema = z.object({
       repo: z.string(),
       prNumber: z.number().int().optional(),
       commitSha: z.string().optional(),
+      repositoryId: z.number().int().min(1).optional(),
     })
     .optional(),
   checkRunId: z.number().int().optional(),

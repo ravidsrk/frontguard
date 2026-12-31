@@ -93,7 +93,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-const repository = { name: 'web', owner: { login: 'acme' }, full_name: 'acme/web' };
+const repository = { id: 55, name: 'web', owner: { login: 'acme' }, full_name: 'acme/web' };
 const pullRequest = {
   action: 'opened',
   number: 7,
@@ -1107,8 +1107,8 @@ describe('re-running a check', () => {
     const { check_run, ...rest } = rerun;
     await send('check_suite', { ...rest, check_suite: check_run });
     expect(runs.map((run) => run.body)).toMatchObject([
-      { url: PREVIEW, checkRunId: 1, github: { commitSha: SHA, prNumber: 7 } },
-      { url: PREVIEW, checkRunId: 2, github: { commitSha: SHA, prNumber: 7 } },
+      { url: PREVIEW, checkRunId: 1, github: { commitSha: SHA, prNumber: 7, repositoryId: 55 } },
+      { url: PREVIEW, checkRunId: 2, github: { commitSha: SHA, prNumber: 7, repositoryId: 55 } },
     ]);
   });
 

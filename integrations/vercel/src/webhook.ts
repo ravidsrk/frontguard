@@ -74,6 +74,7 @@ export interface WebhookDecision {
     pullRequestId?: string;
     repoOwner?: string;
     repoSlug?: string;
+    repositoryId?: string;
     branch?: string;
   };
 }
@@ -247,6 +248,7 @@ export function decideFromWebhook(payload: VercelWebhookPayload): WebhookDecisio
       pullRequestId: meta.githubPrId,
       repoOwner: meta.githubOrg ?? meta.githubCommitOrg,
       repoSlug: meta.githubRepo ?? meta.githubCommitRepo,
+      repositoryId: meta.githubRepoId ?? meta.githubCommitRepoId,
       branch: meta.githubCommitRef ?? meta.gitCommitRef,
     },
   };
@@ -266,6 +268,8 @@ export interface GitHubRunLinkage {
   prNumber?: number;
   commitSha?: string;
   branch?: string;
+  /** Of GitHub. It stays when the repository is renamed. */
+  repositoryId?: number;
 }
 
 /** Cloud API run request body. */
@@ -302,9 +306,12 @@ export function buildGitHubLinkage(git?: WebhookDecision['git']): GitHubRunLinka
   const prNumber =
     parsedPr !== undefined && Number.isInteger(parsedPr) && parsedPr > 0 ? parsedPr : undefined;
 
+  const id = Number(git.repositoryId);
+
   return {
     owner,
     repo,
+    ...(Number.isSafeInteger(id) && id > 0 ? { repositoryId: id } : {}),
     prNumber,
     commitSha: git.commitSha,
     branch: git.branch,

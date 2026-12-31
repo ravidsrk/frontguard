@@ -168,6 +168,7 @@ const runBody = (params: RunRequest, settings: CloudRunConfig['settings'], previ
     repo: params.repo,
     commitSha: params.commitSha,
     prNumber: params.prNumber,
+    repositoryId: params.repositoryId,
   },
 });
 
@@ -868,12 +869,12 @@ export async function startPending(
   const match = previewMatch(env, pending.config);
   if (match && !matchesPreview(match, preview)) return null;
   if (!takePending(pending)) return null;
-  const { checkRunId, installationId, prNumber, branch, baseRef } = pending;
+  const { checkRunId, installationId, repositoryId, prNumber, branch, baseRef } = pending;
   const begun = checkRunId != null ? (pending.begun ?? newBegunId()) : undefined;
   const target = { ...pending, begun };
   try {
     // One of the two entries is there at any time, until the run has started or the check has ended.
-    if (begun) await rememberBegun(env, { owner, repo, commitSha: sha, prNumber, branch, baseRef, installationId, checkRunId, id: begun, until: Date.now() + BEGUN_FOR_MS });
+    if (begun) await rememberBegun(env, { owner, repo, commitSha: sha, prNumber, branch, baseRef, installationId, repositoryId, checkRunId, id: begun, until: Date.now() + BEGUN_FOR_MS });
     await forgetPending(env, pending);
   } catch (err) {
     leavePending(pending);

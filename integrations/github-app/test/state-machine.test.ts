@@ -152,7 +152,7 @@ function world(mode: KvMode) {
   open = new Set();
   const deployed = new Set<string>();
   let timedOut = false;
-  const repository = { name: 'web', owner: { login: 'acme' }, full_name: 'acme/web' };
+  const repository = { id: 55, name: 'web', owner: { login: 'acme' }, full_name: 'acme/web' };
   const installation = { id: 123 };
   const env = (isolate: Isolate) => ({
     GITHUB_WEBHOOK_SECRET: 's', GITHUB_APP_ID: '1', GITHUB_APP_PRIVATE_KEY: 'x', FRONTGUARD_API_URL: 'https://api.frontguard.dev',
@@ -319,7 +319,7 @@ it('keeps the check of a commit waiting while one of its pull requests is open',
   await events['other PR closed']('a');
   expect(statuses()).toBe('ended queued');
   await events.web('a');
-  expect(runs[0]!.body.github).toMatchObject({ prNumber: 7 });
+  expect(runs[0]!.body.github).toMatchObject({ prNumber: 7, repositoryId: 55 });
   const again = world('KV');
   for (const name of ['opened', 'other PR', 'other PR closed', 'closed'] as const) await again.events[name]('b');
   expect(statuses()).toBe('ended ended');

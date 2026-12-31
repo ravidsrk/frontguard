@@ -35,7 +35,7 @@ export interface PullRequestEvent {
     };
     html_url: string;
   };
-  repository: { name: string; owner: { login: string }; full_name: string };
+  repository: { id?: number; name: string; owner: { login: string }; full_name: string };
   installation?: { id: number };
 }
 
@@ -60,7 +60,7 @@ export interface RerunEvent {
   action: string;
   check_run?: CheckedCommit;
   check_suite?: CheckedCommit;
-  repository: { name: string; owner: { login: string } };
+  repository: { id?: number; name: string; owner: { login: string } };
   installation?: { id: number };
 }
 
@@ -164,6 +164,7 @@ export function decidePullRequest(
       repo: event.repository.name,
       baseRef: pr.base.ref,
       installationId: event.installation?.id,
+      repositoryId: event.repository.id,
     },
   };
 }
@@ -202,6 +203,7 @@ export function decideRerun(event: RerunEvent): PrDecision {
       repo: event.repository.name,
       baseRef: pr.base.ref,
       installationId: event.installation?.id,
+      repositoryId: event.repository.id,
     },
   };
 }

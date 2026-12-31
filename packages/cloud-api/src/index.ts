@@ -464,6 +464,11 @@ async function submitRun(
       data.projectId = repository;
     }
   }
+  if (data.github?.repositoryId && !projectTeamId) {
+    const repository = `${data.github.owner}/${data.github.repo}`;
+    const name = await store.nameOfRepository(userId, data.github.repositoryId, repository);
+    if (name !== repository) data.projectId = name;
+  }
 
   // Plan enforcement (Task 8.2, DM-3): resolve plan from team scope when present.
   // Paid team plans meter against a shared team_usage pool; personal/free runs

@@ -84,6 +84,8 @@ export interface RunRequest {
   branch: string;
   baseRef: string;
   installationId?: number;
+  /** It stays when the repository is renamed. */
+  repositoryId?: number;
 }
 
 /** A pull request whose preview is not deployed yet. */

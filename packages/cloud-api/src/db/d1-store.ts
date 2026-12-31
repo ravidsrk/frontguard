@@ -1350,6 +1350,17 @@ export class D1Store implements Store {
       .run();
   }
 
+  async nameOfRepository(userId: string, githubId: number, repository: string): Promise<string> {
+    const read = () => this.db.prepare(`SELECT name FROM repositories WHERE user_id = ? AND github_id = ?`).bind(userId, githubId).first<{ name: string }>();
+    const saved = await read();
+    if (saved) return saved.name;
+    // The second name is for a new repository that took the name of one that was renamed.
+    for (const name of [repository, `${repository}#${githubId}`]) {
+      await this.db.prepare(`INSERT OR IGNORE INTO repositories (user_id, github_id, name) VALUES (?, ?, ?)`).bind(userId, githubId, name).run();
+    }
+    return (await read())!.name;
+  }
+
   async getInstallationId(): Promise<string> {
     const read = () => this.db.prepare(`SELECT id FROM installation`).first<{ id: string }>();
     const saved = await read();

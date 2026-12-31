@@ -3465,6 +3465,11 @@
           },
           "commitSha": {
             "type": "string"
+          },
+          "repositoryId": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "GitHub's id of the repository. With it the repository keeps its baselines when it is renamed or moved."
           }
         }
       },

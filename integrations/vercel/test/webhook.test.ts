@@ -181,6 +181,12 @@ describe('buildGitHubLinkage', () => {
       branch: 'feature/x',
     });
   });
+  // R-1153
+  it('names the repository also by its id', () => {
+    const of = (repositoryId?: string) => buildGitHubLinkage({ repoOwner: 'acme', repoSlug: 'web', repositoryId });
+    expect(of('55')).toMatchObject({ repositoryId: 55 });
+    expect([of('x'), of('0'), of()].map((linkage) => 'repositoryId' in linkage!)).toEqual([false, false, false]);
+  });
   it('returns undefined when no git metadata is present', () => {
     expect(buildGitHubLinkage(undefined)).toBeUndefined();
     expect(buildGitHubLinkage({})).toBeUndefined();

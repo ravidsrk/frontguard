@@ -123,7 +123,8 @@ triggers the bootstrap flow.
 ### Baseline status
 
 A run is compared with the baselines you approved in the Frontguard dashboard for the
-same repository, with the same API key. To share the baselines of a team project, put its
+same repository, with the same API key. They stay when you rename the repository or move it to
+another owner, once it had a run with this version. To share the baselines of a team project, put its
 id in the configuration file. The owner of the API key has to be a member of that team:
 
 ```yaml

@@ -46,7 +46,10 @@
  * - `checks_of_erased_runs`: GitHub checks that wait for a run whose account was erased, without anything about the person.
  * - `account_write_locks.sweep_due`: when to look once more for images of an erased account or a deleted team, which a Worker that ended
  *   at the wrong moment can have left.
- * - `installation`: a name for this database, which tells its Stripe subscriptions from those of another one.
+ * - `installation`: a name for this database, which tells its Stripe subscriptions from those of another one. The rollback
+ *   keeps it, because Stripe has the name already.
+ * - `repositories`: the name under which the runs of a GitHub repository are kept, also after it was renamed. The rollback
+ *   keeps it, so that the next upgrade knows them again.
  *
  * @module db/migrations/011-run-identity-and-team-usage
  */
@@ -142,6 +145,13 @@ CREATE TABLE IF NOT EXISTS known_pages (
   user_id TEXT REFERENCES users(id) ON DELETE CASCADE,
   PRIMARY KEY (history, page)
 );
+CREATE TABLE IF NOT EXISTS repositories (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  github_id INTEGER NOT NULL,
+  name TEXT NOT NULL,
+  PRIMARY KEY (user_id, github_id),
+  UNIQUE (user_id, name)
+);
 CREATE TABLE IF NOT EXISTS installation (
   only_row INTEGER PRIMARY KEY CHECK (only_row = 1),
   id TEXT NOT NULL
@@ -235,7 +245,6 @@ DROP INDEX IF EXISTS idx_monitor_runs_run;
 DROP TABLE IF EXISTS monitor_pages_awaiting_yes;
 DROP TABLE IF EXISTS team_member_usage;
 DROP TABLE IF EXISTS known_pages;
-DROP TABLE IF EXISTS installation;
 DROP TABLE IF EXISTS checks_of_erased_runs;
 ALTER TABLE team_usage DROP COLUMN alert_tier;
 ${SCOPES_SET_ASIDE}

@@ -260,6 +260,15 @@ CREATE INDEX IF NOT EXISTS idx_known_pages_project ON known_pages(project_id);
 CREATE INDEX IF NOT EXISTS idx_known_pages_monitor ON known_pages(monitor_id);
 CREATE INDEX IF NOT EXISTS idx_known_pages_user ON known_pages(user_id);
 
+-- The name under which the runs of a GitHub repository are kept. It stays when the repository is renamed or moved.
+CREATE TABLE IF NOT EXISTS repositories (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  github_id INTEGER NOT NULL,
+  name TEXT NOT NULL,            -- owner/repo at its first run, with its id when an earlier repository had that name
+  PRIMARY KEY (user_id, github_id),
+  UNIQUE (user_id, name)
+);
+
 -- A name for this database, made when it is first needed. Stripe metadata carries it.
 -- Delete the row in a copy that serves as another installation.
 CREATE TABLE IF NOT EXISTS installation (
