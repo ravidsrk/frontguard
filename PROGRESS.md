@@ -2,6 +2,15 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[20:41] Phase 7 of 7: Fix until done
+Done: all 11 points of audit 52's command-line and design reviewers, plus the four before them
+Now: the full check of everything on f1e36d3
+Next: audit 53 with four fresh reviewers (clean audits in a row: 0 of 2)
+Issues: 1373 fixed / 0 open / 3 blocked / 1377 total (1 on the roadmap)
+Checks: build, types, lint: pass. Tests: 772 core and 411 report tests pass; full suites and browser checks running
+Decisions or problems: 5 of the 11 came from my own fixes of the last rounds (the report on small windows, narrow paper; sign-off pages)
+Commit: f1e36d3 The question in the report covers nothing in a low window or on paper, and dashboard buttons look busy
+
 [20:09] Phase 7 of 7: Fix until done
 Done: full check of everything passed after audit 51
 Now: audit 52 with four reviewers
