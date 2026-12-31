@@ -221,29 +221,22 @@
   /** After another view or shot. The line about a missing picture is more important than the change. */
   function showArea(index = areaIndex) {
     const note = $('.lost-note:not([hidden])', active);
-    if (note) note.scrollIntoView({ block: 'nearest' });
-    else goToArea(index);
+    if (!note) return goToArea(index);
+    note.scrollIntoView({ block: 'nearest' });
+    markArea(index);
   }
 
-  function goToArea(index) {
+  /** Rings a change, and says which one it is. */
+  function markArea(index) {
     waitingFor = null;
     const areas = currentAreas();
     const counter = $('.jump span', active);
-    if (areas.length === 0) return;
+    if (areas.length === 0) return undefined;
     areaIndex = (index + areas.length) % areas.length;
     const area = areas[areaIndex];
     if (counter) counter.textContent = `Change ${areaIndex + 1} of ${areas.length}`;
     const name = $('.jump-name', active);
     if (name) name.textContent = name.title = area.dataset.selector;
-    if (active.dataset.viewMode === 'swipe') centerSeamOn(area);
-    const stage = $('.stage', active);
-    const box = area.getBoundingClientRect();
-    const view = stage.getBoundingClientRect();
-    stage.scrollTo({
-      top: stage.scrollTop + box.top - view.top - Math.max(4.5 * parseFloat(getComputedStyle(document.documentElement).fontSize), (view.height - box.height) / 2),
-      left: stage.scrollLeft + box.left - view.left - Math.max(24, (view.width - box.width) / 2),
-      behavior: calmMotion ? 'auto' : 'smooth',
-    });
     const id = area.dataset.area;
     $$('.area', active).forEach((el) => {
       el.classList.remove('is-lit');
@@ -253,6 +246,21 @@
         void el.offsetWidth; // Restart the animation when the same change is shown twice.
         el.classList.add('is-lit');
       }
+    });
+    return area;
+  }
+
+  function goToArea(index) {
+    const area = markArea(index);
+    if (!area) return;
+    if (active.dataset.viewMode === 'swipe') centerSeamOn(area);
+    const stage = $('.stage', active);
+    const box = area.getBoundingClientRect();
+    const view = stage.getBoundingClientRect();
+    stage.scrollTo({
+      top: stage.scrollTop + box.top - view.top - Math.max(4.5 * parseFloat(getComputedStyle(document.documentElement).fontSize), (view.height - box.height) / 2),
+      left: stage.scrollLeft + box.left - view.left - Math.max(24, (view.width - box.width) / 2),
+      behavior: calmMotion ? 'auto' : 'smooth',
     });
   }
 

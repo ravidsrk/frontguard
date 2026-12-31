@@ -253,6 +253,7 @@ kbd { display: inline-block; min-width: 24px; padding: 0 var(--s1); border: 1px 
 .areas-layer { color-scheme: light; position: absolute; z-index: 2; inset: 0; overflow: clip; pointer-events: none; }
 .area { position: absolute; outline: 2px solid var(--pencil); outline-offset: 3px; }
 .js .area.is-current { outline: 0; }
+.area:not(.is-current) .ring { display: none; }
 .ring { position: absolute; inset: -12px -14px; width: calc(100% + 28px); height: calc(100% + 24px); overflow: visible; fill: none; stroke: var(--pencil); stroke-width: 4; stroke-linecap: round; }
 .ring path { vector-effect: non-scaling-stroke; }
 .area.is-lit { animation: lit 1.4s var(--ease); }
