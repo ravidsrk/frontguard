@@ -446,6 +446,24 @@ describe('/slack/oauth/callback — install persistence', () => {
     expect(json.error).toContain('access_denied');
   });
 
+  // R-1172
+  it('keeps an installation that is newer than the event about the old one', async () => {
+    const kv = memoryKV();
+    const installedAt = Date.parse('2026-06-15T10:00:00.500Z');
+    const send = async (id: string, time: number): Promise<boolean> => {
+      await kv.put('team:T_AGAIN', JSON.stringify({ teamId: 'T_AGAIN', accessToken: 'xoxb-new', installedAt: new Date(installedAt).toISOString() }));
+      const body = JSON.stringify({ type: 'event_callback', event_id: id, event_time: time, team_id: 'T_AGAIN', event: { type: 'app_uninstalled' } });
+      const ts = String(Math.floor(Date.now() / 1000));
+      const res = await app.request('/slack/events', { method: 'POST', headers: signedHeaders(body, ts, await signSlack(body, ts, SECRET)), body }, { SLACK_SIGNING_SECRET: SECRET, SLACK_TEAMS: kv });
+      expect(res.status).toBe(200);
+      return kv.store.has('team:T_AGAIN');
+    };
+    const second = Math.floor(installedAt / 1000);
+    expect(await send('Ev_1', second - 60)).toBe(true);
+    expect(await send('Ev_2', second)).toBe(false);
+    expect(await send('Ev_3', second + 60)).toBe(false);
+  });
+
   it('deletes KV bot token on app_uninstalled and tokens_revoked events', async () => {
     const kv = memoryKV();
     await kv.put(

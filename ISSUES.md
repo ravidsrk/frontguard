@@ -1414,3 +1414,5 @@ Paths without a package are under packages/cli/src.
 | R-1168 | cli report.css | On small phones, notices and long names leave 60 to 120 px for the picture, and the page does not scroll | Audit 51 design | low | Fixed: done with a test |
 | R-1169 | cli report.css | The words of a missing picture run out of their box beside a wide picture | Audit 51 design | cosmetic | Fixed: done with a test |
 | R-1170 | cli report.css | On paper, a change that was looked at earlier has an outline and a ring | Audit 51 design | cosmetic | Fixed: done with a test |
+| R-1171 | cloud-api routes/teams.ts | An invitation to "@octocat" or a profile address is accepted, nobody can use it, and it holds a seat for a week | Audit 52 hosted | low | Fixed: done with a test |
+| R-1172 | slack-app handler.ts | An uninstall event that arrives after a new installation deletes the new one (from reading the code) | Audit 52 hosted | low | Fixed: done with a test |

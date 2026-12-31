@@ -17,13 +17,14 @@ export interface SlackEnvelope {
   challenge?: string;
   team_id?: string;
   event_id?: string;
+  event_time?: number;
   event?: { type: string; text?: string; channel?: string; user?: string };
 }
 
 /** The decision for an incoming events request. */
 export type EnvelopeDecision =
   | { kind: 'url_verification'; challenge: string }
-  | { kind: 'event'; eventType: string; eventId?: string; teamId?: string; channel?: string }
+  | { kind: 'event'; eventType: string; eventId?: string; time?: number; teamId?: string; channel?: string }
   | { kind: 'ignore'; reason: string };
 
 /**
@@ -45,6 +46,7 @@ export function parseSlackEnvelope(body: unknown): EnvelopeDecision {
       kind: 'event',
       eventType: env.event.type,
       eventId: typeof env.event_id === 'string' ? env.event_id : undefined,
+      time: typeof env.event_time === 'number' ? env.event_time : undefined,
       teamId: env.team_id,
       channel: env.event.channel,
     };

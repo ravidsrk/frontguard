@@ -4582,8 +4582,9 @@
           },
           "githubLogin": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 100
+            "pattern": "^@?[A-Za-z0-9][A-Za-z0-9_-]{0,38}$",
+            "description": "The GitHub login, such as `octocat`. An `@` in front of it is left out.",
+            "example": "octocat"
           },
           "role": {
             "type": "string",

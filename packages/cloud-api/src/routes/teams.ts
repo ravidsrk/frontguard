@@ -112,7 +112,8 @@ export const createTeamSchema = z.strictObject({ name: z.string().min(1).max(100
 export const inviteSchema = z
   .strictObject({
     email: z.email().optional(),
-    githubLogin: z.string().min(1).max(100).optional(),
+    // Nobody could use an invitation for "https://github.com/octocat".
+    githubLogin: z.string().regex(/^@?[A-Za-z0-9][A-Za-z0-9_-]{0,38}$/, "expected a GitHub login such as octocat").transform((login) => login.replace("@", "")).optional(),
     role: z.enum(["admin", "member", "viewer"]).default("member"),
   })
   .refine((d) => !!d.email || !!d.githubLogin, {

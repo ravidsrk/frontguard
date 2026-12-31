@@ -318,7 +318,10 @@ export function createSlackApp() {
         decision.eventType === 'tokens_revoked'
       ) {
         if (env.SLACK_TEAMS && decision.teamId) {
-          await deleteTeamInstall(env.SLACK_TEAMS, decision.teamId);
+          // Slack can deliver it again, or for the first time, after somebody installed the app again.
+          const install = await getTeamInstall(env.SLACK_TEAMS, decision.teamId);
+          const isOlder = decision.time !== undefined && install !== null && decision.time < Math.floor(Date.parse(install.installedAt) / 1000);
+          if (!isOlder) await deleteTeamInstall(env.SLACK_TEAMS, decision.teamId);
         }
         await processed();
         return c.json({ ok: true, revoked: true });

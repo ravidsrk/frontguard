@@ -393,6 +393,18 @@ describe('GitHub-handle invitations', () => {
     expect((await accept.json()).role).toBe('member');
   });
 
+  // R-1171: such an invitation was made, held a seat, and nobody could use it.
+  it('understands @octocat and refuses what cannot be a GitHub login', async () => {
+    const id = await createTeam('inviter');
+    const invite = async (githubLogin: string) => {
+      const res = await app.request(`/v1/teams/${id}/invitations`, { method: 'POST', headers: auth('inviter'), body: JSON.stringify({ githubLogin }) });
+      return [res.status, (await res.json()).githubLogin];
+    };
+    expect(await invite('@octocat')).toEqual([201, 'octocat']);
+    expect(await invite('mona_acme')).toEqual([201, 'mona_acme']);
+    for (const login of ['', '@', 'https://github.com/octocat', 'octo cat', ' octocat', 'a'.repeat(40)]) expect([login, ...(await invite(login))]).toEqual([login, 400, undefined]);
+  });
+
   it('rejects an invite with neither email nor githubLogin (400)', async () => {
     const id = await createTeam('alice');
     const res = await app.request(`/v1/teams/${id}/invitations`, {
