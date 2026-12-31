@@ -2,6 +2,14 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[19:51] Phase 7 of 7: Fix until done
+Done: audit 51 found 9 points (R-1162..R-1170), one of them high: with a saved login the search for pages opened the "Log out" link, and login pages became the baselines. All are fixed.
+Now: full check of everything
+Next: audit 52. Clean audits in a row: 0 of 2
+Issues: 1358 fixed / 0 open / 3 blocked / 1 on the roadmap / 1362 total
+Checks: build, types, lint pass; tests and browser: full run started
+Commit: e19f04a The search for pages no longer logs out, and the fixes of audit 51
+
 [19:17] Phase 7 of 7: Fix until done
 Done: full check of everything passed after audit 50
 Now: audit 51 with four reviewers
