@@ -1446,3 +1446,14 @@ Paths without a package are under packages/cli/src.
 | R-1200 | integrations/netlify index.js | With failBuild the plugin ends green when the key or the address is missing, and a required status never comes | Audit 54 hosted | low | Fixed: done with a test |
 | R-1201 | cloud-api db/migrations/011 | After a rollback and the next upgrade, usage by member is 0 for everybody | Audit 54 hosted | low | Fixed: done with a test |
 | R-1202 | cloud-api db/migrations/011 | An address that is changed while the older code runs after a rollback is not noted (gap of R-1188) | Audit 54 hosted (suspicion, shown) | low | Fixed: done with a test |
+| R-1203 | apps/web docs-content.ts discover | The text says to save a baseline with --routes for a page in exclude, which is still left out then (from R-1186) | Audit 54 docs | medium | Fixed: docs and contract |
+| R-1204 | cli discovery/crawler.ts | Without a saved login, delete links with ids such as item7, clx8f3k... or A1024, and /DESTROY/7, are still opened (gap of R-1186) | Audit 54 docs | medium | Fixed: with a test |
+| R-1205 | cli discovery/login-check.ts | An expired login gives no warning when the login page has another name or the same address, and the login page becomes the baseline | Audit 54 docs | medium | Fixed: with a test |
+| R-1206 | apps/web openapi.json | The contract does not say that addresses must be https | Audit 54 docs | low | Fixed: docs and contract |
+| R-1207 | cli discovery/login-check.ts | A run of an app that takes more than 3 s to load stops with 'The saved login has ended' (from R-1189) | Audit 54 command line | high | Fixed: with a test |
+| R-1208 | cli discovery/login-check.ts | An ended login is missed when the saved state also holds a language or a cookie consent, and logged-out pages become baselines (from R-1191) | Audit 54 command line | high | Fixed: with a test |
+| R-1209 | cli discovery/login-check.ts | A good run stops when a later page shows new products or news during the search (from R-1189) | Audit 54 command line | medium | Fixed: with a test |
+| R-1210 | cli discovery/crawler.ts | Articles, products and the trash page are not found, because their names begin with delete, remove or trash (from R-1186) | Audit 54 command line | medium | Fixed: with a test |
+| R-1211 | cli report.css | In low windows the line with Undo is behind the question (from R-1193) | Audit 54 design | low | Fixed: with a test |
+| R-1212 | cli report.client.js | In very low windows the marked change can be behind the question (gap of R-1193) | Audit 54 design | low | Fixed: with a test |
+| R-1213 | cli report.css | In low windows the focus ring of the picture is partly behind the question | Audit 54 design | cosmetic | Fixed: with a test |

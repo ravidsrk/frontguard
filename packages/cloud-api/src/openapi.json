@@ -3350,7 +3350,8 @@
           "url": {
             "type": "string",
             "format": "uri",
-            "description": "Target URL to render. The service also applies server-side render-target safety checks. The page of this address is tested exactly as given, with its file name, its query and a page behind its hash, such as `#/pricing` or `#!/pricing`. Other hashes, such as `#plans`, are left out. Parameters that carry a secret, such as `token`, are opened, and left out of every answer."
+            "pattern": "^[Hh][Tt][Tt][Pp][Ss]:",
+            "description": "Target URL to render. Only `https`, and only public addresses. The service also applies server-side render-target safety checks. The page of this address is tested exactly as given, with its file name, its query and a page behind its hash, such as `#/pricing` or `#!/pricing`. Other hashes, such as `#plans`, are left out. Parameters that carry a secret, such as `token`, are opened, and left out of every answer."
           },
           "routes": {
             "type": "array",
@@ -4102,7 +4103,8 @@
           "url": {
             "type": "string",
             "format": "uri",
-            "description": "The site. The route `/` is exactly this address, and is named after its file, its query and a page behind its hash: `/about.html`, `/?plan=pro` or `/#/pricing`. Other hashes are left out. Parameters that carry a secret, such as `token`, are opened, and left out of every answer and alert."
+            "pattern": "^[Hh][Tt][Tt][Pp][Ss]:",
+            "description": "The site. Only `https`, and only public addresses. The route `/` is exactly this address, and is named after its file, its query and a page behind its hash: `/about.html`, `/?plan=pro` or `/#/pricing`. Other hashes are left out. Parameters that carry a secret, such as `token`, are opened, and left out of every answer and alert."
           },
           "projectId": {
             "type": "string",
@@ -4165,7 +4167,8 @@
           "url": {
             "type": "string",
             "format": "uri",
-            "description": "The site. When it changes, the route of the old address becomes the page of the new one. Answers leave out secrets such as `token`, so send them again with a new address."
+            "pattern": "^[Hh][Tt][Tt][Pp][Ss]:",
+            "description": "The site. Only `https`, and only public addresses. When it changes, the route of the old address becomes the page of the new one. Answers leave out secrets such as `token`, so send them again with a new address."
           },
           "projectId": {
             "type": ["string", "null"],

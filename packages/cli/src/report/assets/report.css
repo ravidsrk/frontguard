@@ -495,10 +495,11 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
 @media screen and (max-width: 56.25em) and (min-height: 37.5625em) {
   .js:has(.shot.is-active):not(:has(.rail.is-open)) {
     scroll-padding-bottom: 11rem;
+    &:has(.undo:not([hidden])) { scroll-padding-bottom: 15rem; }
     body { height: auto; min-height: 100%; overflow: visible; }
     .layout, .main, .shot.is-active { min-height: auto; }
     .shot-body { flex: 1 0 14rem; height: 14rem; }
-    .dock { position: sticky; z-index: 5; bottom: 0; }
+    .foot { position: sticky; z-index: 5; bottom: 0; }
   }
 }
 
@@ -506,10 +507,11 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
 @media screen and (min-width: 56.3125em) and (min-height: 27.5625em) {
   .js .main:has(> .shot.is-active) {
     overflow-y: auto;
-    scroll-padding-bottom: 6rem;
+    scroll-padding-bottom: 8rem;
+    &:has(.undo:not([hidden])) { scroll-padding-bottom: 11rem; }
     .shot.is-active { flex: 1 0 auto; }
     .shot-body { flex: 1 0 14rem; height: 14rem; }
-    .dock { position: sticky; z-index: 5; bottom: 0; }
+    .foot { position: sticky; z-index: 5; bottom: 0; }
   }
 }
 

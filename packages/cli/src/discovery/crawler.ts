@@ -120,15 +120,30 @@ function linksInPage(): string[] {
 }
 
 /** The first word of `delete`, `delete-item`, `deleteItem` and `delete.php`, but not of `deleted` or `how-to-delete`. */
-const DELETES = /^(?:[Dd]elete|[Rr]emove|[Dd]estroy|[Tt]rash|[Uu]nsubscribe|DELETE|REMOVE)(?![a-z])/;
-const ID = /^(?:.*[-_])?\d+$|^(?=.*\d)[0-9a-f-]{12,}$/i;
+const DELETES = /^(?:[Dd]elete|[Rr]emove|[Dd]estroy|[Tt]rash|[Uu]nsubscribe|DELETE|REMOVE|DESTROY|TRASH|UNSUBSCRIBE)(?![a-z])/;
+/** Ids look different in each app, such as `7`, `item7` or `V1StGXR8_Z5jdHi6B-myT`, and nearly all have a digit. A version such as `v1.2` is none. */
+const hasId = (part: string): boolean => /\d/.test(part.replace(/%[\da-f]{2}/gi, '')) && !/^(?:v\d[\d.]*|\d+(?:\.\d+)+)$/i.test(part);
 
-/** Older apps act on a link such as `/delete/7`. Without an id it can be a page of docs, which does no harm unless there is a login. */
+/**
+ * Older apps act on a link such as `/delete/7`. Without an id it can be a page of docs, which does no harm unless there is a
+ * login. An article such as `/blog/2024/delete-old-files` or a thing such as `/trash-can-50` is no order.
+ */
 export function deletesSomething(name: string, hasLogin: boolean): boolean {
   const [, path = '', query = '', hash = ''] = /^([^?#]*)(?:\?([^#]*))?(.*)$/s.exec(name) ?? [];
   if (query.split(/[&=]/).some((part) => DELETES.test(part))) return true;
-  const parts = [...path.split('/'), ...hash.split(/[#/?&=]/)];
-  return parts.some((part) => DELETES.test(part)) && (hasLogin || parts.some((part) => ID.test(part)));
+  const parts = [...path.split('/'), ...hash.split(/[#/?&=]/)].filter(Boolean);
+  return parts.some((part, i) => {
+    const [verb] = DELETES.exec(part) ?? [];
+    if (!verb) return false;
+    const [before, after] = [parts.slice(0, i), parts.slice(i + 1).some(hasId)];
+    const words = part.slice(verb.length).replace(/\.[a-z]+$/, '').split(/[-_.]|(?=[A-Z][a-z])/).filter(Boolean);
+    const nouns = words.filter((word) => !/\d/.test(word));
+    if (/^trash$/i.test(verb) && nouns.length > 0) return false;
+    if (after || (nouns.length < 2 && words.length > nouns.length)) return true;
+    if (nouns.length === 0) return before.some(hasId) || (hasLogin && !/^trash$/i.test(verb));
+    const isDated = before.some((year) => /^(?:19|20)\d\d$/.test(year));
+    return !isDated && nouns.length < 3 && (hasLogin || before.some(hasId));
+  });
 }
 
 /** The title and the links of a page. When it goes on to another page meanwhile, those of that one. */
@@ -170,7 +185,7 @@ async function readPage(page: Page, settled: () => Promise<unknown>): Promise<{ 
  */
 export async function discoverRoutes(
   config: FrontguardConfig,
-  found: Pick<Discovery, 'leftOut' | 'failing' | 'scope' | 'beyond' | 'excluded'> & { redirects?: Map<string, string> } = { leftOut: new Map(), failing: new Set() },
+  found: Pick<Discovery, 'leftOut' | 'failing' | 'scope' | 'beyond' | 'excluded' | 'idleLogin'> & { redirects?: Map<string, string> } = { leftOut: new Map(), failing: new Set() },
 ): Promise<Route[]> {
   const { leftOut } = found;
   const excluded = (found.excluded ??= new Set());
@@ -301,6 +316,7 @@ export async function discoverRoutes(
         },
         async (page) => (await readPage(page, async () => {})).links,
         discoveryTimeout,
+        slow,
       )
     : undefined;
 
@@ -430,7 +446,8 @@ export async function discoverRoutes(
 
         // An app can draw its links a moment later, or go on to another page by itself.
         // Everything depends on the start page, so it gets as long as in the capture. Of the others there can be hundreds.
-        const settled = (): Promise<string[]> => (depth === 0 ? waits(500, config.pageTimeout ?? 30_000) : waits(100, discoveryTimeout));
+        const limit = depth === 0 ? (config.pageTimeout ?? 30_000) : discoveryTimeout;
+        const settled = (): Promise<string[]> => waits(depth === 0 ? 500 : 100, limit);
         const waiting = await settled();
         const unnamed = waiting.filter((address) => !named.has(address));
         for (const address of unnamed) named.add(address);
@@ -449,7 +466,7 @@ export async function discoverRoutes(
           continue;
         }
 
-        await loginCheck?.remember(currentUrl, page, links);
+        await loginCheck?.remember(currentUrl, page, links, waiting.length === 0, limit);
 
         // Add to discovered routes (deduplicate by path)
         isRead = true;
@@ -545,7 +562,9 @@ export async function discoverRoutes(
     }
     const ended = await loginCheck?.endedAt();
     if (ended && login) throw new SetupError(loginEnded(loginCheck!.opened, ended, login, nameOf));
+    found.idleLogin = loginCheck?.changesNothing;
     if (deleting.size > 0) {
+      if (deleting.size > 3) logger.info(`Links that are not followed: ${[...deleting].join(', ')}`);
       logger.note(
         `Links that could delete something are not followed: ${[...deleting].slice(0, 3).join(', ')}${deleting.size > 3 ? `, and ${deleting.size - 3} more` : ''}. ` +
           'One that has a baseline is checked all the same. To check another, save its baseline with --routes',

@@ -28,6 +28,8 @@ export class Discovery {
   scope?: string;
   /** Linked pages that the crawl had no room to look at. They can be many. */
   beyond?: { pages: Set<string>; limit: number };
+  /** The first pages are the same for somebody without the saved login. */
+  idleLogin?: boolean;
   /** Pages that were found and that `discover.exclude` leaves out. Absent when it does not apply. */
   excluded?: Set<string>;
   /** Linked pages that led to another page of the app, and its address. */
@@ -320,10 +322,11 @@ export function isElsewhere(asked: string, landed: string): boolean {
 /**
  * Warns when the app shows another page in place of the ones that were opened, as it does when a login has expired:
  * several of them end at one page that is not checked, or one of them ends at a login although there is `auth`.
+ * Or the search saw no difference that the login makes.
  * Only pages for which `isOpen` is true count. The baseline of any other page looks the same, so somebody has said yes to it.
  * Returns what it said, for the report.
  */
-export function warnAboutRedirects(shots: readonly ScreenshotResult[], { redirects }: Discovery, config: FrontguardConfig, isOpen?: (page: string) => boolean): string[] {
+export function warnAboutRedirects(shots: readonly ScreenshotResult[], { redirects, idleLogin }: Discovery, config: FrontguardConfig, isOpen?: (page: string) => boolean): string[] {
   const said: string[] = [];
   const checked = new Set(shots.map(({ route }) => canonicalize(routeUrl(config.baseUrl, route))));
   const from = new Map<string, Set<string>>();
@@ -343,6 +346,9 @@ export function warnAboutRedirects(shots: readonly ScreenshotResult[], { redirec
         : `If the login has expired, save a new one to ${config.auth.storageState} and run this again.`
       : 'If they need a login, set auth.storageState.';
     said.push(`Instead of ${[...pages].slice(0, 5).join(', ')}${pages.size > 5 ? ` and ${pages.size - 5} more` : ''} the app showed ${shown}. ${advice}`);
+  }
+  if (idleLogin && said.length === 0 && (!isOpen || shots.some(({ route }) => isOpen(route.path)))) {
+    said.push(`The first pages look the same without the login in ${config.auth?.storageState}. If they need it, it has expired: save a new one and run this again.`);
   }
   for (const line of said) logger.warn(line);
   return said;

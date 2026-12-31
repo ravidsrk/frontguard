@@ -983,15 +983,26 @@ describe('HTML report in a browser', () => {
   });
 
   // R-1193: the notices and the undo line left 17 px of the picture.
-  it.each([[1024, 450], [1024, 487], [900, 602], [641, 602], [1280, 800]])('has room for the picture at %i x %i, and shows the change above the question', async (width, height) => {
-    await open(['/a', '/b', '/c'].map((path) => shot(path, 390)), width, height, { accessibilityFailure: '3 violations: color-contrast, label, link-name' });
+  it.each([[1024, 450], [1024, 487], [1024, 600, 'a-long-name/'.repeat(16)], [900, 602], [641, 602], [641, 640, 'a-long-name/'.repeat(16)], [1280, 800]])('has room for the picture at %i x %i, and shows the change above the question', async (width, height, more = '') => {
+    await open(['/a', '/b', '/c'].map((path) => shot(`${path}${more}`, 390)), width, height, { accessibilityFailure: '3 violations: color-contrast, label, link-name' });
     await page.getByRole('button', { name: 'Yes, keep it' }).click();
     await page.waitForTimeout(500);
     const [stage, dock, area] = await Promise.all(['.shot.is-active .stage', '#dock', '.shot.is-active .area'].map(async (part) => (await page.locator(part).first().boundingBox())!));
     expect(Math.min(stage!.y + stage!.height, dock!.y) - stage!.y).toBeGreaterThan(160);
     expect(dock!.y + dock!.height).toBeLessThanOrEqual(height + 1);
     expect(area!.y).toBeGreaterThanOrEqual(0);
-    expect(area!.y).toBeLessThan(dock!.y);
+    // R-1211, R-1212: the undo line was behind the question, and so was the change.
+    const undo = (await page.locator('#undo').boundingBox())!;
+    expect(undo.y + undo.height).toBeLessThanOrEqual(dock!.y + 1);
+    expect(area!.y + Math.min(area!.height, 20)).toBeLessThanOrEqual(undo.y);
+    // R-1213
+    for (const control of await page.locator('.shot.is-active :is(button, .stage), #undo button').all()) {
+      if (!(await control.isVisible())) continue;
+      await control.focus();
+      await page.waitForTimeout(50);
+      const [box, foot] = [(await control.boundingBox())!, (await page.locator('.foot').boundingBox())!];
+      if (box.y < foot.y) expect(box.y + Math.min(box.height, 224)).toBeLessThanOrEqual(foot.y + 1);
+    }
   });
 
   // R-1192

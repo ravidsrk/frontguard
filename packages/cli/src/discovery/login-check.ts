@@ -8,6 +8,7 @@
 
 import type { BrowserContext, Page } from 'playwright';
 import { inPage } from '../render/page-scripts.js';
+import { LOGIN } from './left-out.js';
 import { settling } from '../render/settling.js';
 
 /** The lines, fields and links of a page, and where it led to. */
@@ -21,9 +22,13 @@ export interface OpenedPage {
 /** Sent to the browser as text. */
 function lookInPage(): string[] {
   const lines = (document.body?.innerText ?? '').split('\n').map((line) => line.trim());
-  const fields = [...document.querySelectorAll<HTMLInputElement>('input:not([type="hidden"]), button')].map((el) => `${el.localName} ${el.type} ${el.name} ${el.placeholder ?? ''}`);
+  const fields = [...document.querySelectorAll<HTMLInputElement>('input:not([type="hidden"]), button')].map((el) => `\0field ${el.localName} ${el.type} ${el.name} ${el.placeholder ?? ''}`);
   return [document.title, ...lines, ...fields].filter(Boolean).slice(0, 2000).map((text) => text.slice(0, 200));
 }
+
+/** How the lines of a look begin that are not text. */
+const [AT, TO, FIELD] = ['\0at ', '\0to ', '\0field '];
+const isWayIn = (line: string): boolean => line.startsWith(AT) || line.startsWith(`${FIELD}input password`);
 
 const placeOf = (url: string): string => {
   const { origin, pathname, hash } = new URL(url);
@@ -33,70 +38,80 @@ const placeOf = (url: string): string => {
 async function lookOf(page: Page, links: readonly string[]): Promise<Look> {
   const text = await page.evaluate<string[]>(inPage(lookInPage));
   // A clock or a counter is no other page.
-  return new Set([`at ${placeOf(page.url())}`, ...text.map((line) => line.replace(/\d+/g, '#')), ...links.map((link) => `to ${link.split('?')[0]}`)]);
+  return new Set([`${AT}${placeOf(page.url())}`, ...text.map((line) => line.replace(/\d+/g, '#')), ...links.map((link) => `${TO}${link.split('?')[0]}`)]);
 }
 
-const share = (part: string[], of: Look): number => part.filter((line) => of.has(line)).length / part.length;
-
 /**
- * What a page says about the login: `ended` when what only somebody with a login sees is gone, and what only others see is
- * there. Undefined for a page that is the same for all, or that has changed in another way.
+ * What a page says about the login. Only what others saw at the time of `before` counts as a sign of its end, and only
+ * with an address, a link or a password field in it: texts change by themselves, and the saved login can hold a language or
+ * a cookie consent too, which outlast it. `isPaired` is false when `without` is from later. Then only the way in counts.
  */
-export function loginOn(before: Look, now: Look, without: Look): 'works' | 'ended' | undefined {
-  const inside = [...before].filter((line) => !without.has(line));
+export function loginOn(before: Look, now: Look, without: Look, isPaired = true): 'works' | 'ended' | undefined {
   const outside = [...without].filter((line) => !before.has(line));
-  if (inside.length === 0) return outside.length > 0 && share(outside, now) > 0.5 ? 'ended' : undefined;
-  const left = share(inside, now);
-  if (left >= 0.5) return 'works';
-  return left <= 0.25 && outside.length > 0 && share(outside, now) >= 0.25 ? 'ended' : undefined;
+  const came = outside.filter((line) => now.has(line));
+  if (came.some(isWayIn)) return 'ended';
+  if (outside.some(isWayIn)) return [...before].some((line) => line.startsWith(AT) && now.has(line)) ? 'works' : undefined;
+  const gone = [...before].filter((line) => !without.has(line) && !now.has(line));
+  if (!isPaired || came.length === 0) return undefined;
+  const isEnd = gone.length > 0 ? [...gone, ...came].some((line) => line.startsWith(TO)) : came.some((line) => line.startsWith(TO) && LOGIN.test(line));
+  return isEnd ? 'ended' : undefined;
 }
 
 const KEPT = 4;
-type Seen = { look: Look; landed: string } | undefined;
+type Seen = { look: Look; landed: string; isLoaded: boolean } | undefined;
 
 /** Remembers the pages of a search as they were with the login. */
 export class LoginCheck {
   readonly opened: OpenedPage[] = [];
-  /** The first pages and the last ones, because the first can be for everybody. With what others saw at that time: opening pages can change a page for all. */
-  private readonly looks: Array<{ asked: string; before: Look; without?: Promise<Seen> }> = [];
+  /** The first pages and the last ones, because the first can be for everybody. The first ones with what others saw at that time: opening pages can change a page for all. */
+  private readonly looks: Array<{ asked: string; before: Look; isLoaded: boolean; limit: number; without?: Seen }> = [];
   private none?: Promise<BrowserContext>;
+  /** After `endedAt`: these pages are the same for somebody without a login. */
+  changesNothing = false;
 
   /** `open` makes a context with the saved login or without. */
   constructor(
     private readonly open: (hasLogin: boolean) => Promise<BrowserContext>,
     private readonly readLinks: (page: Page) => Promise<string[]>,
     private readonly timeout: number,
+    private readonly slow: Map<string, number>,
   ) {}
 
-  async remember(asked: string, page: Page, links: readonly string[]): Promise<void> {
+  /** `limit` is how long the search waits for this page. The other looks wait as long, or one of them would show an app that still loads. */
+  async remember(asked: string, page: Page, links: readonly string[], isLoaded: boolean, limit: number): Promise<void> {
     const isFirst = this.looks.length < KEPT;
-    this.looks.push({ asked, before: await lookOf(page, links), without: isFirst ? this.outside(asked) : undefined });
+    const before = await lookOf(page, links);
+    this.looks.push({ asked, before, isLoaded, limit, without: isFirst ? await this.outside(asked, limit) : undefined });
     if (this.looks.length > 2 * KEPT) this.looks.splice(KEPT, 1);
   }
 
-  private async outside(asked: string): Promise<Seen> {
+  private async outside(asked: string, limit: number): Promise<Seen> {
     this.none ??= this.open(false);
-    return this.look(this.none, asked, 500);
+    return this.look(this.none, asked, 500, limit);
   }
 
   /** The page that somebody without a login sees, when the saved login has ended. */
   async endedAt(): Promise<string | undefined> {
     const saved = this.open(true);
+    let [compared, same] = [0, 0];
     try {
-      for (const { asked, before, without } of this.looks) {
-        const others = await (without ?? this.outside(asked));
-        if (!others) continue;
+      for (const { asked, before, isLoaded, limit, without } of this.looks) {
+        const others = without ?? (await this.outside(asked, limit));
+        if (!others || others.isLoaded !== isLoaded) continue;
+        compared++;
+        if (before.size === others.look.size && [...before].every((line) => others.look.has(line))) same++;
         let landed: string | undefined;
         // An app can show its login page for a moment, so an end has to be seen three times.
         for (let tries = 0; tries < 3; tries++) {
-          const now = await this.look(saved, asked, tries === 0 ? 100 : 1000);
-          const login = now && loginOn(before, now.look, others.look);
+          const now = await this.look(saved, asked, tries === 0 ? 100 : 1000, limit);
+          const login = now?.isLoaded === isLoaded ? loginOn(before, now.look, others.look, Boolean(without)) : undefined;
           if (login === 'works') return undefined;
           landed = login && now?.landed;
           if (!landed) break;
         }
         if (landed) return landed;
       }
+      this.changesNothing = compared > 0 && same === compared;
       return undefined;
     } finally {
       for (const context of [saved, this.none]) await (await context?.catch(() => undefined))?.close();
@@ -104,16 +119,15 @@ export class LoginCheck {
   }
 
   /** Undefined for a page that fails, which says nothing. */
-  private async look(context: Promise<BrowserContext>, address: string, quiet: number): Promise<Seen> {
+  private async look(context: Promise<BrowserContext>, address: string, quiet: number, limit: number): Promise<Seen> {
     let page: Page | undefined;
     try {
       page = await (await context).newPage();
-      const waits = settling(page, new Map());
+      const waits = settling(page, this.slow);
       const status = (await page.goto(address, { waitUntil: 'domcontentloaded', timeout: this.timeout }))?.status() ?? 200;
       if (status === 429 || status >= 500) return undefined;
-      // A request that never ends must not keep all of these pages waiting.
-      await waits(quiet, Math.min(this.timeout, 3000));
-      return { look: await lookOf(page, await this.readLinks(page)), landed: page.url() };
+      const isLoaded = (await waits(quiet, limit)).length === 0;
+      return { look: await lookOf(page, await this.readLinks(page)), landed: page.url(), isLoaded };
     } catch {
       return undefined;
     } finally {

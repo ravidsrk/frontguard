@@ -323,7 +323,7 @@ function renderCheckLinks(checks: readonly CheckPage[]): string {
 
 /** Hidden until the script fills it in. Without the script there is nothing to record. */
 function renderDock(): string {
-  return `<p class="undo js-only" id="undo" hidden><span></span><button type="button" class="text-btn" data-action="undo">Undo</button></p>
+  return `<div class="foot"><p class="undo js-only" id="undo" hidden><span></span><button type="button" class="text-btn" data-action="undo">Undo</button></p>
     <section class="dock" id="dock" aria-label="Your decision">
       <p class="dock-q" id="dock-q"></p>
       <div class="dock-actions">
@@ -337,7 +337,7 @@ function renderDock(): string {
         <span id="dock-pos"></span>
         <button type="button" class="tool" data-go="1" aria-label="Next shot">›</button>
       </div>
-    </section>`;
+    </section></div>`;
 }
 
 function renderNotices(result: RunResult, errors: readonly Error[]): string {

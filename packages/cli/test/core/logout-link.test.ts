@@ -24,17 +24,21 @@ let current = 'good';
 let more = '';
 let deleted: string[] = [];
 /** Another app. It gives the page, or where it leads to. */
-let other: ((path: string, isIn: boolean) => string | { to: string } | { status: number }) | undefined;
+let other: ((path: string, isIn: boolean) => string | { to: string } | { status: number } | { late: string }) | undefined;
+/** The saved language outlasts the login. */
+let hasLanguage = false;
 
 beforeEach(async () => {
   [isLive, logout, isInline, isPublic, changes, current, more, deleted] = [true, '/logout', false, false, false, 'good', '', []];
-  other = undefined;
+  [other, hasLanguage] = [undefined, false];
   server = createServer((req, res) => {
     const to = (location: string): void => void res.writeHead(302, { location }).end();
     if (req.url === '/login') return void res.setHeader('content-type', 'text/html').end('<h1>Sign in</h1>');
     if (other) {
       if (req.url === '/favicon.ico') return void res.writeHead(404).end();
+      hasLanguage = Boolean(req.headers.cookie?.includes('lang=de'));
       const page = other(req.url!, isLive && Boolean(req.headers.cookie?.includes('sid=good')));
+      if (typeof page !== 'string' && 'late' in page) return void setTimeout(() => res.end(page.late), 3300);
       if (typeof page !== 'string') return 'to' in page ? to(page.to) : void res.writeHead(page.status, { 'content-type': 'text/html' }).end('<h1>Too many requests</h1>');
       return void res.setHeader('content-type', 'text/html').end(page);
     }
@@ -52,7 +56,7 @@ beforeEach(async () => {
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
   own = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   start();
-  writeFiles(app.dir, { 'auth.json': JSON.stringify({ cookies: [{ name: 'sid', value: 'good', domain: '127.0.0.1', path: '/', expires: -1, httpOnly: false, secure: false, sameSite: 'Lax' }], origins: [] }) });
+  writeFiles(app.dir, { 'auth.json': JSON.stringify({ cookies: [['sid', 'good'], ['lang', 'de']].map(([name, value]) => ({ name, value, domain: '127.0.0.1', path: '/', expires: -1, httpOnly: false, secure: false, sameSite: 'Lax' })), origins: [] }) });
 });
 afterEach(() => void server.close());
 
@@ -152,10 +156,22 @@ it.each<[string, () => NonNullable<typeof other>, string]>([
     if (path === '/app/bye') isLive = false;
     return isLive && isIn ? `<h1>App ${path}</h1>${links('/app', '/app/orders', '/app/bye')}` : { to: '/enter' };
   }, 'From /app/bye on, the app led there'],
+  // R-1208
+  ['a link in the header of a shop in the saved language', () => (path, isIn) => {
+    if (path === '/bye') isLive = false;
+    return `<h1>${path}</h1>${hasLanguage ? '<p>Willkommen</p><p>Warenkorb</p><p>Versand</p>' : '<p>Welcome</p><p>Cart</p><p>Shipping</p>'}${links(isIn && isLive ? '/account' : '/login', '/', '/bye')}`;
+  }, '/bye'],
 ])('sees by %s that the login has ended', async (_, make, message) => {
   other = make();
   setUp('crawl', settings());
   await expect(save('crawl')).rejects.toThrow(message);
+}, 60_000);
+
+// R-1207: the page without a login was read after three seconds, when it still said that it loads.
+it('waits for an app that is slow', async () => {
+  other = (path, isIn) => (path === '/me' ? { late: isIn ? 'Hello Ann' : '' } : `<div id="r">Loading</div><script>fetch('/me').then((r) => r.text()).then((name) => { r.innerHTML = name ? '<h1>' + name + '</h1><a href="/">Home</a>' : '<h1>Sign in</h1><input type="password">'; })</script>`);
+  setUp('crawl', settings({ pageTimeout: 10_000 }));
+  await save('crawl');
 }, 60_000);
 
 // R-1191: opening pages changes these start pages, but the login works.
@@ -170,12 +186,35 @@ it.each<[string, () => NonNullable<typeof other>]>([
     return path === '/' ? `<h1>Inbox</h1>${links(...['/n/1', '/n/2'].filter((page) => !seen.has(page)))}` : `<h1>${path}</h1>`;
   }],
   ['has other news each time, for everybody', () => () => `<h1>News ${'abcdefghij'[seen.add(String(seen.size)).size % 10]}</h1>${links('/x')}`],
+  // R-1209
+  ['is public, and other pages show new products', () => (path) => `<h1>${path}</h1>${path > '/e' ? links(`/new-${seen.add(String(seen.size)).size}`) : ''}${links('/', '/a', '/b', '/c', '/d', '/f')}`],
   ['refuses many requests', () => () => ([7, 8, 9].includes(seen.add(String(seen.size)).size) ? { status: 429 } : `<h1>Start</h1>${links('/a', '/b')}`)],
 ])('goes on when the start page %s', async (_, make) => {
   seen.clear();
   other = make();
   setUp('crawl', settings());
   await save('crawl');
+}, 60_000);
+
+// R-1205: the login page became the baseline, without a word, when its address does not say what it is.
+it.each<[string, (path: string) => string | { to: string }]>([
+  ['at another address', (path) => (path === '/session/new' ? '<h1>Enter</h1><input type="password">' : { to: '/session/new' })],
+  ['at the same address', () => '<h1>Enter</h1><input type="password">'],
+])('says that the saved login makes no difference, with a login page %s', async (_, make) => {
+  other = make;
+  const said = 'The first pages look the same without the login in auth.json. If they need it, it has expired';
+  setUp('crawl', settings());
+  await save('crawl');
+  expect(app.printed.join('\n')).toContain(said);
+  // Somebody has said yes to these pictures.
+  app.printed = [];
+  expect((await run('crawl')).otherPages).toBeUndefined();
+  // With good baselines, it is the reason of the regressions.
+  other = (path, isIn) => (isIn ? `<h1>Orders</h1><p>All of them</p>${links('/', '/a')}` : make(path));
+  await save('crawl');
+  expect(app.printed.join('\n')).not.toContain(said);
+  isLive = false;
+  expect((await run('crawl')).otherPages).toEqual([expect.stringContaining(said)]);
 }, 60_000);
 
 // R-1177: older apps act on a link.
@@ -193,9 +232,13 @@ it('does not follow links that delete, says so, and checks one that has a baseli
 });
 
 it('opens a page of docs about deleting, but not with a login', () => {
-  expect(['/docs/api/delete', '/delete/7', '/items/3f2a9c1b77de/remove', '/cart?remove_item=abc', '/blog/how-to-delete', '/deleted/7', '/delete-item/1', '/deleteItem/2', '/items/7/delete.html', '/#/delete/7', '/remove-user-7', '/help/delete-account', '/removals/7'].map((name) => [deletesSomething(name, false), deletesSomething(name, true)])).toEqual([
+  expect(['/docs/api/delete', '/delete/7', '/items/3f2a9c1b77de/remove', '/cart?remove_item=abc', '/blog/how-to-delete', '/deleted/7', '/delete-item/1', '/deleteItem/2', '/items/7/delete.html', '/#/delete/7', '/remove-user-7', '/help/delete-account', '/removals/7', '/items/clx8f3k2p0000abcdwxyz/delete', '/items/item7/delete', '/items/7-lamp/delete', '/items/V1StGXR8_Z5jdHi6B-myT/delete', '/orders/A1024/delete', '/v1.2/delete/7.html', '/DESTROY/7', '/docs/v1.2/api/delete', '/docs/1.2/delete', '/how%20to/delete', '/products/trash-can-50', '/products/remove-stain-spray-12', '/blog/2024/remove-background-from-photo', '/blog/2024/05/delete-old-files', '/trash', '/items/2024/delete', '/trash/7', '/items/7/remove-item', '/delete-item-from-cart/7', '/items/7/deleteComment'].map((name) => [deletesSomething(name, false), deletesSomething(name, true)])).toEqual([
     [false, true], [true, true], [true, true], [true, true], [false, false], [false, false],
     // R-1186
     [true, true], [true, true], [true, true], [true, true], [true, true], [false, true], [false, false],
+    // R-1204
+    ...Array(7).fill([true, true]), ...Array(3).fill([false, true]),
+    // R-1210: things to buy, articles and the usual page of what is in the trash.
+    [false, false], [false, true], [false, false], [false, false], [false, false], ...Array(5).fill([true, true]),
   ]);
 });

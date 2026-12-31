@@ -28,6 +28,7 @@
   let decisions = {};
   /** What to put back on undo: each entry is a sentence and the decisions as they were. */
   const undoStack = [];
+  let hasMoved = false;
   let onlyOpen = false;
   // Two screenshots next to each other are too small to read on a phone.
   let mode = matchMedia('(max-width: 40em)').matches ? 'swipe' : 'side-by-side';
@@ -69,6 +70,7 @@
     const opening = !active;
     // An address with a hash makes the browser scroll there once the page has loaded, past the verdict and the warnings.
     if (!opening) history.replaceState(null, '', `#${target.id}`);
+    hasMoved ||= !opening;
     active = target;
     areaIndex = 0;
     $('#dock-same').checked = false;
@@ -254,6 +256,8 @@
     if (!area) return;
     if (active.dataset.viewMode === 'swipe') centerSeamOn(area);
     const stage = $('.stage', active);
+    // In a low window the question covers the lower part of the picture. The first shot stays where it is, below the notices.
+    if (hasMoved && stage.getBoundingClientRect().bottom > $('.foot').getBoundingClientRect().top) stage.scrollIntoView({ block: 'nearest' });
     const box = area.getBoundingClientRect();
     const view = stage.getBoundingClientRect();
     stage.scrollTo({
