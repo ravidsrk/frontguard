@@ -2,12 +2,20 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[23:55] Phase 7 of 7: Fix until done
+Done: the full check of everything after audit 55
+Now: audit 56 with four fresh reviewers
+Next: fix what they find (clean audits in a row: 0 of 2)
+Issues: 1418 fixed / 0 open / 3 blocked / 1 on the roadmap / 1422 total
+Checks: build, types, lint, links, tests (8,019 passed, 4 skipped), browser: pass; Lighthouse 99-100, npm audit 0
+Commit: 1ade7ff Rebuild the sample report
+
 [23:35] Phase 7 of 7: Fix until done
 Done: the full check after audit 55: one test failed, in the fix for R-1228 at 320 x 200; put right
 Now: the full check once more
 Next: audit 56 with four fresh reviewers (clean audits in a row: 0 of 2)
 Issues: 1418 fixed / 0 open / 3 blocked / 1 on the roadmap / 1422 total
-Checks: build, types, lint, browser pass; tests: 1 of 8,020 failed, passes now on its own; Lighthouse 99-100, npm audit 0
+Checks: build, types, lint, browser pass; tests: 1 of 8,019 failed, passes now on its own; Lighthouse 99-100, npm audit 0
 Commit: the one of this entry
 
 [23:13] Phase 7 of 7: Fix until done
