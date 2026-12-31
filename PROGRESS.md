@@ -2,6 +2,15 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[23:04] Phase 7 of 7: Fix until done
+Done: audit 55, docs and hosted service: 7 problems fixed, one of them high
+Now: the command-line and design reviewers of audit 55 are working
+Next: fix what they find, full check, audit 56 (clean audits in a row: 0 of 2)
+Issues: 1409 fixed / 0 open / 3 blocked / 1413 total (1 on the roadmap)
+Checks: static checks (types, lint, links) pass; full suites not run since these fixes
+Decisions or problems: CORRECTION: the entries of 21:56 and 22:47 said that everything passed. One static check, the link check of the docs, had failed in both. Tests, types, lint and browser had passed. The script now stops when a static check fails
+Commit: the one of this entry
+
 [22:47] Phase 7 of 7: Fix until done
 Done: the full check of everything after audit 54
 Now: audit 55 with four fresh reviewers
