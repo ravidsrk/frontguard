@@ -138,7 +138,9 @@ it('does not follow links that delete, says so, and checks one that has a baseli
 });
 
 it('opens a page of docs about deleting, but not with a login', () => {
-  expect(['/docs/api/delete', '/delete/7', '/items/3f2a9c1b77de/remove', '/cart?remove_item=abc', '/blog/how-to-delete', '/deleted/7'].map((name) => [deletesSomething(name, false), deletesSomething(name, true)])).toEqual([
+  expect(['/docs/api/delete', '/delete/7', '/items/3f2a9c1b77de/remove', '/cart?remove_item=abc', '/blog/how-to-delete', '/deleted/7', '/delete-item/1', '/deleteItem/2', '/items/7/delete.html', '/#/delete/7', '/remove-user-7', '/help/delete-account', '/removals/7'].map((name) => [deletesSomething(name, false), deletesSomething(name, true)])).toEqual([
     [false, true], [true, true], [true, true], [true, true], [false, false], [false, false],
+    // R-1186
+    [true, true], [true, true], [true, true], [true, true], [true, true], [false, true], [false, false],
   ]);
 });

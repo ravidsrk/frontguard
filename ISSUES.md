@@ -1429,3 +1429,4 @@ Paths without a package are under packages/cli/src.
 | R-1183 | cli report/assets/report.css | On phones, Undo on the end page and What to do next in a long list are below the screen (from my fix of R-1168) | Audit 52 design | low | Fixed: done with a test |
 | R-1184 | cloud-api routes/dashboard.ts | Most dashboard buttons show nothing while a slow request runs | Audit 52 design | low | Fixed: done with a test |
 | R-1185 | cloud-api dashboard/render.ts | An ignored region beyond the window is drawn outside its small picture, over the text | Audit 52 design (suspicion, shown) | low | Fixed: done with a test |
+| R-1186 | cli discovery/crawler.ts, docs | The docs say links that delete are never followed, but /delete-item/1, /deleteItem/2 and /items/1/delete.html are, and the items are gone (gap of R-1177) | Audit 53 docs | medium | Fixed: done with a test |

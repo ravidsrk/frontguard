@@ -118,13 +118,16 @@ function linksInPage(): string[] {
   return found.filter((href) => href && !/^(?:javascript|mailto|tel|data|blob):/.test(href));
 }
 
+/** The first word of `delete`, `delete-item`, `deleteItem` and `delete.php`, but not of `deleted` or `how-to-delete`. */
+const DELETES = /^(?:[Dd]elete|[Rr]emove|[Dd]estroy|[Tt]rash|[Uu]nsubscribe|DELETE|REMOVE)(?![a-z])/;
+const ID = /^(?:.*[-_])?\d+$|^(?=.*\d)[0-9a-f-]{12,}$/i;
+
 /** Older apps act on a link such as `/delete/7`. Without an id it can be a page of docs, which does no harm unless there is a login. */
 export function deletesSomething(name: string, hasLogin: boolean): boolean {
-  const [path = '', query = ''] = name.split(/[?#](.*)/s);
-  const word = '(?:delete|remove|destroy|trash|unsubscribe)';
-  if (new RegExp(`(?:^|[&=])${word}(?:_\\w+)?(?=$|[&=])`, 'i').test(query)) return true;
-  if (!new RegExp(`/${word}(?=/|$)`, 'i').test(path)) return false;
-  return hasLogin || path.split('/').some((part) => /^\d+$|^(?=.*\d)[0-9a-f-]{12,}$/i.test(part));
+  const [, path = '', query = '', hash = ''] = /^([^?#]*)(?:\?([^#]*))?(.*)$/s.exec(name) ?? [];
+  if (query.split(/[&=]/).some((part) => DELETES.test(part))) return true;
+  const parts = [...path.split('/'), ...hash.split(/[#/?&=]/)];
+  return parts.some((part) => DELETES.test(part)) && (hasLogin || parts.some((part) => ID.test(part)));
 }
 
 /** What tells a page for somebody with a login from the one for others: a field for a password, a link to a login or to its end, where it leads, and its links. */
