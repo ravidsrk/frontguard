@@ -2,6 +2,14 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[21:56] Phase 7 of 7: Fix until done
+Done: the full check of everything after audit 53
+Now: audit 54 with four fresh reviewers
+Next: fix what they find (clean audits in a row: 0 of 2)
+Issues: 1384 fixed / 0 open / 3 blocked / 1388 total (1 on the roadmap)
+Checks: build, types, lint, tests (7,984 passed, 4 skipped), browser: pass; Lighthouse 98-100, npm audit 0
+Commit: 69a86ee Rebuild the sample report
+
 [21:34] Phase 7 of 7: Fix until done
 Done: audit 53, all 11 problems fixed (docs 1, hosted service 2, command line 4, design 4)
 Now: the full check of everything on 8e66935
