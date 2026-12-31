@@ -53,6 +53,13 @@ async function checkLargeText(base) {
         .filter((el) => el.checkVisibility() && getComputedStyle(el).overflowX === 'visible' && el.clientWidth > 0 && el.scrollWidth > el.clientWidth + 1 && !el.closest('.fg-hero')).map((el) => el.textContent.slice(0, 60)));
       faults.push(...covers.map((text) => `"${text}" is wider than its place`));
       faults.push(...cut.map((text) => `cuts the heading "${text}"`));
+      // R-1102: every tool beside ours, on a phone.
+      if (path === '/comparisons' && width < 1280) {
+        for (let tool = 1; tool < 6; tool += 1) {
+          await page.getByRole('combobox', { name: 'Compare Frontguard with' }).selectOption(String(tool));
+          faults.push(...(await page.evaluate(brokenWords, '.fg-matrix')).map((text) => `a line breaks inside ${text}`));
+        }
+      }
       problems.push(...faults.map((fault) => `${path} (${width}px, large text) ${fault}`));
       await page.context().close();
     }
@@ -113,9 +120,9 @@ async function checkPages(browser, base) {
 }
 
 /** Runs in the page: names, flags and words that a line break cuts in two. */
-function brokenWords() {
+function brokenWords(within) {
   const found = new Set();
-  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  const walker = document.createTreeWalker(within ? document.querySelector(within) : document.body, NodeFilter.SHOW_TEXT);
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     const text = node.textContent;
     if (!text.trim() || node.parentElement.closest('script, style, pre') || !node.parentElement.checkVisibility()) continue;

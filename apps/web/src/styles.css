@@ -1006,10 +1006,13 @@ h1:focus { outline: none; }
   .fg-doc-pager, .fg-colors ul { grid-template-columns: minmax(0, 1fr); }
   .fg-doc-pager a { grid-column: 1; }
   .fg-matrix :is(table, thead, tbody), table.fg-matrix { display: block; }
-  .fg-matrix tr { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 4fr); }
+  .fg-matrix tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .fg-matrix-sheet { padding-inline: var(--s3); }
+  .fg-matrix :is(th, td) { font-size: 0.6875rem; }
   .fg-matrix tr > :is(:first-child, .fg-matrix-us, .fg-matrix-picked) { width: auto; }
   .fg-matrix tr > :first-child { grid-column: 1 / -1; border: 0; }
   .fg-matrix .fg-matrix-group > :nth-child(n + 2) { display: none; }
+  .fg-matrix td .fg-mark { flex-direction: column; align-items: flex-start; }
   .fg-rules :is(tr, th, td) { display: block; }
   .fg-rules tbody :is(th, td) { width: auto; }
   .fg-rules td { padding-top: 0; border: 0; }

@@ -66,16 +66,13 @@ const MARKS = {
   '✕': { level: 'none', label: 'No' },
 } as const
 
-/** Where a word may break, with a hyphen, when large text leaves no room for it on a phone. */
-const SOFT_HYPHENS: Record<string, string> = { experimental: 'experi\u00admental', summary: 'sum\u00admary' }
-
 function Cell({ value }: { value: string }) {
   const mark = MARKS[value[0] as keyof typeof MARKS]
   if (!mark) return value
   return (
     <span className="fg-mark" data-level={mark.level}>
       <Mark level={mark.level} />
-      {[mark.label, value.slice(1).trim()].filter(Boolean).join(', ').replace(/experimental|summary/g, (word) => SOFT_HYPHENS[word]!)}
+      {[mark.label, value.slice(1).trim()].filter(Boolean).join(', ')}
     </span>
   )
 }

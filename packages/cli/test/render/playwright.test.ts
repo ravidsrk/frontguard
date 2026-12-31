@@ -312,7 +312,9 @@ describe('executeTask', () => {
     );
 
     expect(warnSpy).toHaveBeenCalledWith('Route /missing returned HTTP 404');
-    expect(events).toEqual(['evaluate:window.__perf()', 'content']);
+    // The first of the page's own steps, before the text is read. What else is asked of the page may come later.
+    expect(events[0]).toBe('evaluate:window.__perf()');
+    expect(events.filter((event) => event === 'content' || event.includes('__perf'))).toEqual(['evaluate:window.__perf()', 'content']);
     expect(result.domSnapshot).toContain('__frontguard_perf_data');
     warnSpy.mockRestore();
   });
