@@ -2,6 +2,14 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[18:14] Phase 7 of 7: Fix until done
+Done: audit 49 found 11 small points (R-1142..R-1152), all fixed. Three were gaps in earlier fixes: progress in the Action's log, homepage marks on a slow connection, scripts run by Partytown.
+Now: full check of everything
+Next: audit 50. Clean audits in a row: 0 of 2
+Issues: 1340 fixed / 0 open / 3 blocked / 1 on the roadmap / 1344 total
+Checks: build pass, types pass, lint pass, tests pass for the changed parts, browser: full run started
+Commit: bb0d1b2 Marks wait for their pictures from the first paint, frames nobody sees are not named
+
 [17:40] Phase 7 of 7: Fix until done
 Done: the full check on all fixes of audit 48. It found one mistake in the new look for scrolling parts (13 tests), fixed.
 Now: audit 49 with four fresh reviewers.
