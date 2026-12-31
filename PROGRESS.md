@@ -2,6 +2,14 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[18:58] Phase 7 of 7: Fix until done
+Done: audit 50 found 9 points (R-1153..R-1161), one of them medium: a renamed GitHub repository lost its baselines. All are fixed.
+Now: full check of everything
+Next: audit 51. Clean audits in a row: 0 of 2
+Issues: 1349 fixed / 0 open / 3 blocked / 1 on the roadmap / 1353 total
+Checks: build, types, lint pass; tests pass for the changed parts; browser: full run started
+Commit: ae5dc2e A failed save of baselines replaces the earlier comment on a pull request
+
 [18:32] Phase 7 of 7: Fix until done
 Done: full check of everything passed; the branch is on GitHub as a backup, as the user asked
 Now: audit 50 with four reviewers
