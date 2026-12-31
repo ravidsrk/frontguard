@@ -108,6 +108,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- With `auth.storageState`, the search for pages opened the "Log out" link of the app. The server ended the session, and every screenshot showed the login page. Links such as `/logout` are not opened now, unless `routes` lists them. If the baselines of pages behind a login show the login page, save a new login and save them again.
 - A route that asks for a mode the config does not have, such as `modes: ['nigth']`, is a config error. It was compared without the settings of the mode, and passed.
 - `init --ci` finds the port of the server when `dev` runs another script.
 - The skill for agents saves baselines with the options that it compares with, `--wait-for-stability --redact-sensitive`. Without them, private text was saved uncovered and showed as a change. If you used the skill, look at the saved pictures for secrets.

@@ -883,7 +883,7 @@ $ npx -p @frontguard/cli playwright install chromium`,
         ],
         ['storybook', 'off', `Checks your stories. ${a('/docs/integrations/storybook', 'Storybook')}`],
         ['ladle, histoire', 'off', `The same for Ladle and Histoire, with ${ic('url')} or ${ic('dir')}. A ${ic('dir')} has to be served at ${ic('baseUrl')}.`],
-        ['auth', 'off', `${ic('storageState')} is the path of a saved session. A protected preview needs one with its bypass cookie, because only the page of the given address gets the query of that address. When the login has expired, the app shows its login page in place of yours, and Frontguard warns you.`],
+        ['auth', 'off', `${ic('storageState')} is the path of a saved session. A protected preview needs one with its bypass cookie, because only the page of the given address gets the query of that address. When the login has expired, the app shows its login page in place of yours, and Frontguard warns you. The search for pages does not open links that end the login, such as ${ic('/logout')} or ${ic('/auth/sign-out')}. If yours has another name, put it in ${ic('discover.exclude')}. If ${ic('routes')} lists such a page, it is opened.`],
       ],
     )}${h3('One page')}${p(
       `An object in ${ic('routes')} takes these. Only ${ic('path')} is required. The others replace the setting with the same name for that page.`,

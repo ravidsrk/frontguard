@@ -9,7 +9,7 @@ import type { BaselineManifest, CaptureRunnerName, FrontguardConfig, Route, RunR
 import { resolveRouteModes } from './config.js';
 import { STORY_PATH_RE, selectedCaptureRunner } from '../discovery/capture-runner.js';
 import { canonicalize } from '../discovery/canonical.js';
-import { isLeftOut, PATTERN_ADVICE, uselessPatterns } from '../discovery/left-out.js';
+import { PATTERN_ADVICE, uselessPatterns, reasonLeftOut } from '../discovery/left-out.js';
 import { nameWithoutHash } from '../discovery/page-names.js';
 import { baseFolder, isHttpUrl, isInFolder, isOriginBoundPath, routeUrl, startPage, slashForms } from '../discovery/story-url.js';
 import { hasLogin, shotsFromManifest } from '../storage/prune-baselines.js';
@@ -124,9 +124,6 @@ export function withSavedNames(routes: Route[], manifest: BaselineManifest | nul
 const savedForm = (page: string, manifest: BaselineManifest | null): Pick<Route, 'lastSlash' | 'eitherSlash'> =>
   slashForms(page)[1] ? { eitherSlash: true, lastSlash: manifest?.routes?.[page]?.lastSlash } : {};
 
-/** Why a page with a baseline is not checked, or why a prune removes its baseline. */
-export const LEFT_OUT_BY_CONFIG = 'discover.exclude leaves it out';
-
 /** Whether the address of the page that a name had when its baseline was saved held a secret. */
 export const hadSecret = (page: string, manifest: BaselineManifest): boolean =>
   Object.values(manifest.routes[page]?.snapshots ?? {}).some(({ hasSecret }) => hasSecret);
@@ -226,8 +223,9 @@ function findLost(
     const owner = ownerOf(page, manifest, config, found, mine);
     // Only the address of a page of this host can be compared with the patterns.
     if (owner === 'other') continue;
-    if (isLeftOut(page, config)) {
-      found.leftOut.set(page, LEFT_OUT_BY_CONFIG);
+    const why = reasonLeftOut(page, config);
+    if (why) {
+      found.leftOut.set(page, why);
       continue;
     }
     const plain = nameWithoutHash(page);
@@ -335,8 +333,11 @@ export function warnAboutRedirects(shots: readonly ScreenshotResult[], { redirec
     const shown = address.replace(new URL(config.baseUrl).origin, '');
     const toLogin = LOGIN.test(shown) ? [...pages].filter((page) => !LOGIN.test(page) && !LOGOUT.test(page)) : [];
     if (!(config.auth && toLogin.length > 0) && (pages.size < 2 || checked.has(address))) continue;
+    const logout = [...pages].find((page) => LOGOUT.test(page));
     const advice = config.auth?.storageState
-      ? `If the login has expired, save a new one to ${config.auth.storageState} and run this again.`
+      ? logout
+        ? `Opening ${logout} ended the login. Take it out of routes, save a new login to ${config.auth.storageState} and run this again.`
+        : `If the login has expired, save a new one to ${config.auth.storageState} and run this again.`
       : 'If they need a login, set auth.storageState.';
     said.push(`Instead of ${[...pages].slice(0, 5).join(', ')}${pages.size > 5 ? ` and ${pages.size - 5} more` : ''} the app showed ${shown}. ${advice}`);
   }

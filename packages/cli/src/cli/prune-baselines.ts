@@ -6,7 +6,7 @@
  */
 
 import { loadConfigOr } from '../core/config.js';
-import { RUNNER_NAMES, hadSecret, LEFT_OUT_BY_CONFIG, lostStories, noStoryLeft, ownerOf, savedRunner } from '../core/pipeline-pages.js';
+import { RUNNER_NAMES, hadSecret, lostStories, noStoryLeft, ownerOf, savedRunner } from '../core/pipeline-pages.js';
 import { atAddress } from '../core/pipeline-plugins.js';
 import { DivergedBaselinesError, UnknownBaselinesError } from '../core/pipeline-errors.js';
 import type { FrontguardPlugin } from '../core/plugins.js';
@@ -15,7 +15,7 @@ import { comparedRunner, selectedCaptureRunner, STORY_PATH_RE } from '../discove
 import { discoverRoutesFromFilesystem } from '../discovery/filesystem.js';
 import { discoverHistoireRoutesForConfig } from '../discovery/histoire.js';
 import { discoverLadleRoutesForConfig } from '../discovery/ladle.js';
-import { isLeftOut, NOTHING_LEFT } from '../discovery/left-out.js';
+import { NOTHING_LEFT, reasonLeftOut } from '../discovery/left-out.js';
 import { whyLeftOut } from '../discovery/story-match.js';
 import { readableName } from '../discovery/story-url.js';
 import { discoverStorybookRoutesForConfig } from '../discovery/storybook.js';
@@ -155,7 +155,8 @@ async function stillThere(
     for (const page of new Set(shots.map(({ route }) => route))) {
       const owner = ownerOf(page, manifest, config, { via, scope }, folder);
       if (owner === 'other') continue;
-      if (isLeftOut(page, config)) leaveOut(page, LEFT_OUT_BY_CONFIG);
+      const why = reasonLeftOut(page, config);
+      if (why) leaveOut(page, why);
       else if (owner === 'app' && !isConfirmed && hadSecret(page, manifest)) kept.set(page, 'their address has a secret that is not saved, so this command cannot open them. If they are gone, add --confirm-gone');
       else if (owner === 'app' || (isConfirmed && isOriginBoundPath(page, config.baseUrl))) asked.push(page);
       else kept.set(page, owner.why);

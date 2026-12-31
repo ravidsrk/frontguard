@@ -8,6 +8,7 @@
  * @module templates/github-actions
  */
 
+import { createHash } from 'node:crypto';
 import { CLI_VERSION } from '../version.js';
 
 /** Package managers supported by the generated workflow. */
@@ -45,7 +46,9 @@ export interface GitHubActionsOptions {
 
 /** A name for the app in `folder` that a file, a comment and an artifact can carry: `apps-shop`. */
 export function workflowKey(folder: string): string {
-  return folder.replace(/[^A-Za-z0-9.-]+/g, '-').replace(/^[-.]+|[-.]+$/g, '') || 'app';
+  const key = folder.replace(/[^\w.-]+/g, '-').replace(/^[-.]+|[-.]+$/g, '') || 'app';
+  // `apps/商店` and `apps/博客` are two apps.
+  return key === folder.replaceAll('/', '-') ? key : `${key}-${createHash('sha256').update(folder).digest('hex').slice(0, 6)}`;
 }
 
 /**

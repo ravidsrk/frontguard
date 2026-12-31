@@ -465,6 +465,16 @@ describe('HTML report in a browser', () => {
     }
   });
 
+  // R-1169: beside a wide picture the box shrank to less than its text.
+  it('keeps the words of a missing picture in their box beside a wide one', async () => {
+    await open([shot('/checkout', 1280, { currentImage: createTestPng(1280, 800, 240, 240, 240) })], 910, 844);
+    await context.route(/images\/[^/]*baseline/, (route) => route.abort());
+    await page.reload();
+    await page.locator('.shot.is-active .lost-note').waitFor();
+    const lost = page.locator('.shot.is-active .pane-baseline .frame');
+    expect(await lost.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+  });
+
   // R-922, R-925
   it('keeps the name of the picture readable, and goes to the change on the picture that is there', async () => {
     for (const lost of ['baseline', 'current']) {
@@ -831,6 +841,13 @@ describe('HTML report in a browser', () => {
     expect(await page.locator('.shot .stage:visible').count()).toBe(2);
     const other = page.locator('.shot:not(.is-active) .pane-current .area.is-current');
     expect(await other.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe('solid');
+    // R-1170: one that was looked at has a ring too, and one mark is enough.
+    await page.emulateMedia({ media: 'screen' });
+    await page.keyboard.press('j');
+    await page.waitForTimeout(200);
+    await page.emulateMedia({ media: 'print' });
+    expect(await page.locator('.shot:not(.is-active) .ring:visible').count()).toBe(0);
+    expect(await page.locator('.shot.is-active .pane-current .ring:visible').count()).toBe(1);
   });
 
   it('shows the whole reason on a phone when there are no details to open', async () => {
@@ -899,8 +916,14 @@ describe('HTML report in a browser', () => {
       notCheckedReasons: { '/old': 'it answered HTTP 404', '/more': 'the crawl stops after 50 addresses' },
     });
     const box = async (selector: string) => (await page.locator(selector).first().boundingBox())!;
-    const [picture, question] = [await box('.shot.is-active .stage'), await box('.dock')];
-    expect(picture.height).toBeGreaterThan(height * 0.1);
+    // The question stays in view, and the page scrolls when the rest needs more.
+    let question = await box('.dock');
+    expect(question.y + question.height).toBeLessThanOrEqual(height + 1);
+    await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+    const picture = await box('.shot.is-active .stage');
+    question = await box('.dock');
+    expect(picture.height).toBeGreaterThan(200);
+    expect(picture.y).toBeGreaterThanOrEqual(0);
     expect(picture.y + picture.height).toBeLessThanOrEqual(question.y + 1);
     const notices = page.locator('.notices');
     expect(await notices.getAttribute('tabindex')).toBe('0');
@@ -909,6 +932,24 @@ describe('HTML report in a browser', () => {
     expect(await said()).toBe('"More below"');
     await notices.evaluate((el) => el.scrollTo(0, el.scrollHeight));
     await expect.poll(said).toBe('none');
+  });
+
+  // R-1168
+  it.each([[320, 640], [360, 640], [390, 664]])('shows the change after an answer below notices and long names at %i x %i', async (width, height) => {
+    const name = '/account/organisations/north-european-logistics-department/settings/notifications/preferences';
+    await open(['/2024', '/2025', '/2026'].map((year) => shot(name + year, 390)), width, height, {
+      otherPages: ['Instead of /account, /account/orders, /settings, /billing, /reports and 4 more the app showed /login. If the login has expired, save a new one to .auth/state.json and run this again.'],
+      accessibilityFailure: '3 violations: color-contrast, label, link-name',
+    });
+    await page.getByRole('button', { name: 'Yes, keep it' }).click();
+    await page.locator('#undo').waitFor();
+    await page.waitForTimeout(600);
+    const seen = await page.evaluate(() => {
+      const [stage, undo, dock] = ['.shot.is-active .stage', '#undo', '.dock'].map((selector) => document.querySelector(selector)!.getBoundingClientRect());
+      return { height: Math.min(undo!.top, dock!.top) - Math.max(0, stage!.top), below: dock!.bottom - innerHeight };
+    });
+    expect(seen.height).toBeGreaterThan(180);
+    expect(seen.below).toBeLessThanOrEqual(1);
   });
 
   it.each([[390, 844], [1280, 560], [1280, 800]])('shows the note that has the focus above the line about more notes at %i x %i', async (width, height) => {

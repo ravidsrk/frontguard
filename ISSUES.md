@@ -1408,3 +1408,9 @@ Paths without a package are under packages/cli/src.
 | R-1162 | integrations/github-app/README.md, CHANGELOG.md | The docs promise that a moved repository stays checked, but its new installation needs the API key first | Audit 51 hosted | low | Fixed: documented |
 | R-1163 | cli cli/index.ts | When a save on a pull request is refused for accessibility violations, a general error replaces the comment that lists them (from my fix of R-1161) | Audit 51 docs | low | Fixed: done |
 | R-1164 | cloud-api and vercel README, CHANGELOG.md | The docs do not say that the Vercel integration sends the id of the repository too | Audit 51 docs | cosmetic | Fixed: done |
+| R-1165 | cli discovery/crawler.ts, left-out.ts | With a saved login, the search for pages opens the app's "Log out" link. The session ends, login pages become the baselines, and later runs pass | Audit 51 command line | high | Fixed: done with a test |
+| R-1166 | cli cli/init.ts | init --ci waits for a port nobody uses when one of several started programs gets it with the Windows form set PORT | Audit 51 command line | low | Fixed: done with a test |
+| R-1167 | cli templates/github-actions.ts | Two apps in folders that differ only in letters outside ASCII share one workflow file, so the second is never checked | Audit 51 command line | low | Fixed: done with a test |
+| R-1168 | cli report.css | On small phones, notices and long names leave 60 to 120 px for the picture, and the page does not scroll | Audit 51 design | low | Fixed: done with a test |
+| R-1169 | cli report.css | The words of a missing picture run out of their box beside a wide picture | Audit 51 design | cosmetic | Fixed: done with a test |
+| R-1170 | cli report.css | On paper, a change that was looked at earlier has an outline and a ring | Audit 51 design | cosmetic | Fixed: done with a test |

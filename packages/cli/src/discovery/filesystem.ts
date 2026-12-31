@@ -15,11 +15,16 @@
 import { existsSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { basename, join, relative, parse as parsePath } from 'node:path';
 import { detectFramework } from '../core/framework.js';
-import type { Route } from '../core/types.js';
+import { SetupError } from '../core/pipeline-errors.js';
+import type { Discovery } from '../core/pipeline-pages.js';
+import type { FrontguardConfig, Route } from '../core/types.js';
 import { buildConfigs, nuxtFolders, routesFollowNames } from '../graph/app.js';
 import { codeOf } from '../graph/parser.js';
 import { remixRouteParts } from '../graph/route-files.js';
+import { fetchFrom } from '../utils/local-https.js';
 import { logger } from '../utils/logger.js';
+import { plural } from '../utils/text.js';
+import { pageUrl } from './story-url.js';
 
 /** Supported framework identifiers */
 type Framework = 'nextjs-app' | 'nextjs-pages' | 'remix' | 'sveltekit' | 'nuxt';
@@ -420,4 +425,44 @@ export function discoverRoutesFromFilesystem(proj: string): Route[] | null {
   );
 
   return routes;
+}
+
+/**
+ * Leaves out pages that the app does not have. A file can be one that this app does not serve, and
+ * a picture of "not found" would become its baseline. A page behind a login can say the same
+ * to somebody who is not signed in, so with `auth` all of them stay.
+ */
+export async function withoutMissing(routes: Route[], config: FrontguardConfig, found: Pick<Discovery, 'failing' | 'leftOut'>): Promise<Route[]> {
+  if (config.auth) return routes;
+  const missing = new Set<Route>();
+  const open = [...routes];
+  const ask = async (): Promise<void> => {
+    for (let route = open.shift(); route; route = open.shift()) {
+      try {
+        const response = await fetchFrom(pageUrl(config.baseUrl, route.path), {
+          signal: AbortSignal.timeout(config.pageTimeout ?? 30_000),
+        });
+        await response.body?.cancel();
+        if (response.status === 404) missing.add(route);
+        else if (response.status >= 400) found.failing.add(route.path);
+      } catch {
+        // The capture says what is wrong with it.
+        found.failing.add(route.path);
+      }
+    }
+  };
+  await Promise.all([ask(), ask(), ask(), ask()]);
+  if (missing.size === 0) return routes;
+  if (missing.size === routes.length) {
+    throw new SetupError(
+      `${config.baseUrl} answers 404 for every page that was found in the project's files.\n` +
+        'Check baseUrl, or list the pages to check under routes.',
+    );
+  }
+  for (const { path } of missing) found.leftOut.set(path, 'the app answered HTTP 404');
+  logger.warn(
+    `Left out ${plural(missing.size, 'page')} that the app answers with 404: ${[...missing].map(({ path }) => path).join(', ')}. ` +
+      'To check one anyway, list it under routes.',
+  );
+  return routes.filter((route) => !missing.has(route));
 }

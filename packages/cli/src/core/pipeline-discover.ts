@@ -9,7 +9,7 @@ import type {
 import { loadSibling } from '../cli/load-sibling.js';
 import type * as Crawler from '../discovery/crawler.js';
 import type * as Filesystem from '../discovery/filesystem.js';
-import { excludeSetting, isLeftOut, NOTHING_LEFT } from '../discovery/left-out.js';
+import { ENDS_LOGIN, excludeSetting, isLeftOut, NOTHING_LEFT, reasonLeftOut } from '../discovery/left-out.js';
 import type * as Storybook from '../discovery/storybook.js';
 import type * as Ladle from '../discovery/ladle.js';
 import type * as Histoire from '../discovery/histoire.js';
@@ -23,7 +23,6 @@ import {
 import { sharedBaselineFile } from './config.js';
 import { SetupError } from './pipeline-errors.js';
 import { Discovery, noStoryLeft, RUNNER_NAMES } from './pipeline-pages.js';
-import { fetchFrom } from '../utils/local-https.js';
 import { logger } from '../utils/logger.js';
 import { plural } from '../utils/text.js';
 
@@ -128,46 +127,6 @@ async function discoverStories(runner: CaptureRunnerName, config: FrontguardConf
   return found.routes.map((route) => ({ ...route, path: readableName(route.path) }));
 }
 
-/**
- * Leaves out pages that the app does not have. A file can be one that this app does not serve, and
- * a picture of "not found" would become its baseline. A page behind a login can say the same
- * to somebody who is not signed in, so with `auth` all of them stay.
- */
-async function withoutMissing(routes: Route[], config: FrontguardConfig, found: Discovery): Promise<Route[]> {
-  if (config.auth) return routes;
-  const missing = new Set<Route>();
-  const open = [...routes];
-  const ask = async (): Promise<void> => {
-    for (let route = open.shift(); route; route = open.shift()) {
-      try {
-        const response = await fetchFrom(pageUrl(config.baseUrl, route.path), {
-          signal: AbortSignal.timeout(config.pageTimeout ?? 30_000),
-        });
-        await response.body?.cancel();
-        if (response.status === 404) missing.add(route);
-        else if (response.status >= 400) found.failing.add(route.path);
-      } catch {
-        // The capture says what is wrong with it.
-        found.failing.add(route.path);
-      }
-    }
-  };
-  await Promise.all([ask(), ask(), ask(), ask()]);
-  if (missing.size === 0) return routes;
-  if (missing.size === routes.length) {
-    throw new SetupError(
-      `${config.baseUrl} answers 404 for every page that was found in the project's files.\n` +
-        'Check baseUrl, or list the pages to check under routes.',
-    );
-  }
-  for (const { path } of missing) found.leftOut.set(path, 'the app answered HTTP 404');
-  logger.warn(
-    `Left out ${plural(missing.size, 'page')} that the app answers with 404: ${[...missing].map(({ path }) => path).join(', ')}. ` +
-      'To check one anyway, list it under routes.',
-  );
-  return routes.filter((route) => !missing.has(route));
-}
-
 const someOf = (pages: string[]): string => pages.slice(0, 3).join(', ') + (pages.length > 3 ? ', …' : '');
 
 /** The one place that decides which of the found pages are checked, by the names that their baselines have. */
@@ -176,7 +135,10 @@ function withoutExcluded(routes: Route[], config: FrontguardConfig, found: Disco
   const kept = routes.filter(({ path }) => !isLeftOut(path, config));
   for (const route of routes) if (!kept.includes(route)) excluded.add(route.path);
   if (kept.length === 0) throw new SetupError(NOTHING_LEFT);
-  if (excluded.size > 0) logger.info(`discover.exclude leaves out ${plural(excluded.size, 'page')}: ${someOf([...excluded])}`);
+  const logouts = [...excluded].filter((page) => reasonLeftOut(page, config) === ENDS_LOGIN);
+  const named = [...excluded].filter((page) => !logouts.includes(page));
+  if (named.length > 0) logger.info(`discover.exclude leaves out ${plural(named.length, 'page')}: ${someOf(named)}`);
+  if (logouts.length > 0) logger.info(`Not opened, because it would end the login in auth.storageState: ${someOf(logouts)}`);
   return kept;
 }
 
@@ -227,7 +189,7 @@ export async function discoverAllRoutes(config: FrontguardConfig, found = new Di
     }
     logger.info(`Using ${plural(picked.length, 'configured route')}`);
     const listed = named(toRouteObjects(picked), config);
-    const kept = listed.filter(({ path }) => isLeftOut(path, config));
+    const kept = listed.filter(({ path }) => isLeftOut(path, config, config.discover?.exclude ?? []));
     if (kept.length > 0) logger.info(`Checking ${someOf(kept.map(({ path }) => path))} although discover.exclude names ${kept.length === 1 ? 'it' : 'them'}, because pages listed under routes are always checked`);
     return listed;
   }
@@ -256,7 +218,7 @@ export async function discoverAllRoutes(config: FrontguardConfig, found = new Di
 
   // 4. Try filesystem, fall back to crawl from '/'
   logger.info('No routes configured — attempting filesystem discovery…');
-  const { discoverRoutesFromFilesystem } = await loadSibling<typeof Filesystem>('filesystem', 'discovery/filesystem');
+  const { discoverRoutesFromFilesystem, withoutMissing } = await loadSibling<typeof Filesystem>('filesystem', 'discovery/filesystem');
   const fsRoutes = discoverRoutesFromFilesystem(process.cwd());
   if (fsRoutes && fsRoutes.length > 0) {
     logger.info(`Discovered ${fsRoutes.length} route(s) from filesystem`);

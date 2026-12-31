@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
-import { chmodSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, existsSync } from 'node:fs';
+import { chmodSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, writeFileSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parse } from 'yaml';
@@ -619,6 +619,21 @@ describe('init --ci in a project that is already set up', () => {
     expect(await start('next dev -p 4323')).toEqual(['npm run dev', 'http://localhost:4323']);
   });
 
+  // R-1166
+  it.each([
+    [{ dev: 'run-p dev:*', 'dev:web': 'set PORT=4000&& next dev', 'dev:css': 'tailwindcss -w' }, true],
+    [{ dev: 'concurrently "npm:web" "npm:api"', web: 'set PORT=4000&& next dev', api: 'node server.js' }, true],
+    [{ dev: 'concurrently "npm:web" "npm:api"', web: 'cross-env PORT=4000 next dev', api: 'node server.js' }, false],
+  ])('says that one of several programs gets its port as Windows sets it: %j', async (scripts, says) => {
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({ scripts, dependencies: { next: '16.0.0' } }));
+    const { output } = await initWithOutput({ cwd: dir, ci: true });
+    const text = readFileSync(workflow(), 'utf-8');
+    // Every program would get it.
+    expect(text).toMatch(/^ +npm run dev &$/m);
+    expect(text).toContain("const u='http://localhost:4000'");
+    expect(output.includes('works only on Windows')).toBe(says);
+  });
+
   it('does the same for Storybook, unless --storybook-url says otherwise', async () => {
     writeFileSync(join(dir, 'package.json'), JSON.stringify({ scripts: { storybook: 'storybook dev -p 7007' } }));
     await initWithOutput({ cwd: dir, ci: true, storybook: true });
@@ -738,7 +753,7 @@ describe('init --ci for an app in a folder of the repository', () => {
     write('apps/my shop/package.json', app);
 
     expect((await initWithOutput({ cwd: join(top, 'apps/my shop'), ci: true })).exitCode).toBe(0);
-    const { job, step } = workflow('frontguard-apps-my-shop.yml');
+    const { job, step } = workflow('frontguard-apps-my-shop-73e8df.yml');
     expect(job.defaults.run['working-directory']).toBe('apps/my shop');
     expect(step('Install dependencies')).toMatchObject({ run: 'pnpm install --frozen-lockfile', 'working-directory': '.' });
     expect(step('Cache Playwright browsers').with.key).toContain("hashFiles('pnpm-lock.yaml')");
@@ -764,6 +779,19 @@ describe('init --ci for an app in a folder of the repository', () => {
     const again = await initWithOutput({ cwd: join(top, 'shop'), ci: true });
     expect(again.exitCode).toBe(1);
     expect(again.output).toContain('../.github/workflows/frontguard-shop.yml already exist');
+  });
+
+  // R-1167
+  it('gives a file of its own to each app whose name has letters that a file name should not have', async () => {
+    const names = ['商店', '博客', 'my app', 'my-app'];
+    for (const name of names) {
+      write(`apps/${name}/package.json`, app);
+      write(`apps/${name}/package-lock.json`, '{}');
+      expect((await initWithOutput({ cwd: join(top, 'apps', name), ci: true })).exitCode).toBe(0);
+    }
+    const files = readdirSync(join(top, '.github/workflows'));
+    expect(files.map((file) => workflow(file).job.defaults.run['working-directory']).sort()).toEqual(names.map((name) => `apps/${name}`).sort());
+    expect(new Set(files.map((file) => workflow(file).step('Run Frontguard').env.FRONTGUARD_COMMENT_KEY)).size).toBe(4);
   });
 
   it('uploads the report from the folder of the app', async () => {

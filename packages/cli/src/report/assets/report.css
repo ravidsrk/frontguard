@@ -206,6 +206,7 @@ kbd { display: inline-block; min-width: 24px; padding: 0 var(--s1); border: 1px 
 @keyframes appear { from { visibility: hidden; } }
 .frame.is-waiting .areas-layer { visibility: hidden; }
 .frame.is-lost :is(img, .areas-layer) { display: none; }
+.pane:has(.is-lost) { flex-shrink: 0; min-width: 6rem; }
 .lost-note { margin: 0; padding: var(--s3) 0 0; color: var(--ink); font-weight: 600; }
 .pane-diff { display: none; }
 .seam { display: none; }
@@ -487,6 +488,11 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
   .dock-actions { order: 3; flex: 1 1 100%; flex-wrap: nowrap; gap: var(--s2); }
   .dock-actions .btn { flex: 1 1 auto; padding: var(--s1) var(--s2); font-size: var(--t-xs); white-space: normal; }
   .page { padding-block: var(--s6); }
+  /* The picture always has some room. When the notices and a long name take it, the page scrolls below them, and the question stays. */
+  .js body { height: auto; min-height: 100%; overflow: visible; }
+  .js .layout, .js .main, .js .shot.is-active { min-height: auto; }
+  .js .shot-body { flex: 1 0 14rem; height: 14rem; }
+  .js .dock { position: sticky; z-index: 5; bottom: 0; }
 }
 
 /* Large text on a phone: the tools take two rows, and the verdict gets the place of the logo. */
@@ -556,6 +562,7 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
   .js .shot .shot-body { display: block; }
   .js .shot .stage { display: block; overflow: visible; }
   .js .shot:not(.is-active) .area.is-current { outline: 2px solid var(--pencil); }
+  .js .shot:not(.is-active) .ring { display: none; }
   /* The heading, the pictures and a few lines about them fit on one sheet of A4 or Letter. */
   .frame img { max-height: 160mm; width: auto; }
   .frame:is(.is-waiting, .is-lost) { background: none; color: var(--ink); }

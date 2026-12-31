@@ -85,6 +85,8 @@ interface CiWorkflowConfig {
   scriptPort?: number;
   /** The port that the script sets as Windows does, which Linux ignores. */
   windowsPort?: number;
+  /** One of the programs that the script starts gets its port as Windows sets it. */
+  needsCrossEnv?: boolean;
   /** A script to run first: the one that builds the stories or the app. */
   buildScript?: string;
   /** Built stories that nothing serves yet. */
@@ -144,7 +146,7 @@ function packageManagerIn(dir: string): PackageManager | undefined {
 }
 
 /** What a workflow has to run before the pages answer. */
-type Start = Pick<CiWorkflowConfig, 'devScript' | 'scriptPort' | 'windowsPort' | 'buildScript' | 'serveFolder'>;
+type Start = Pick<CiWorkflowConfig, 'devScript' | 'scriptPort' | 'windowsPort' | 'needsCrossEnv' | 'buildScript' | 'serveFolder'>;
 
 /** Dev servers without a template of their own, with the port that they use when nobody names one. Their builds are no servers. */
 const OTHER_SERVERS: ReadonlyArray<[RegExp, number]> = [
@@ -225,9 +227,10 @@ function findStart(cwd: string, framework: string | null, { target, address, dir
     return command;
   };
   /** `run-p dev:*` starts other scripts. The one with the app is the server to wait for, or else one that is known. */
+  const partsOf = (command: string): string[] =>
+    STARTS_OTHERS.test(command) ? startedBy(command, Object.keys(scripts), (name) => followed(commandOf(name))).map(followed) : [];
   const startedPort = (command: string): number | undefined => {
-    if (!STARTS_OTHERS.test(command)) return undefined;
-    const parts = startedBy(command, Object.keys(scripts), (name) => followed(commandOf(name))).map(followed);
+    const parts = partsOf(command);
     const apps = parts.filter((part) => APP_SERVERS.test(part));
     const app = apps.find((part) => part.split(/\s+/).includes(getFrameworkInfo(framework).devCommand.split(' ')[0]!)) ?? apps[0];
     if (app) return portOf(app);
@@ -249,9 +252,9 @@ function findStart(cwd: string, framework: string | null, { target, address, dir
         : undefined;
     if (other) {
       const needsBuild = SERVES_BUILD.test(commandOf(other)) && !/\bbuild\b/.test(commandOf(other));
-      return { devScript: other, scriptPort: wanted, ...windowsPort(commandOf(other)), ...(needsBuild && commandOf('build') ? { buildScript: 'build' } : {}) };
+      return { devScript: other, scriptPort: wanted, ...windowsPort(commandOf(other), partsOf), ...(needsBuild && commandOf('build') ? { buildScript: 'build' } : {}) };
     }
-    if (devScript) return { devScript, ...(devPort ? { scriptPort: devPort } : {}), ...windowsPort(command!) };
+    if (devScript) return { devScript, ...(devPort ? { scriptPort: devPort } : {}), ...windowsPort(command!, partsOf) };
     return {
       error:
         `Cannot generate CI workflow: package.json needs a non-empty ` +
@@ -281,12 +284,17 @@ function findStart(cwd: string, framework: string | null, { target, address, dir
         `Add one, for example "${usual[0]}": "${example}".`,
     };
   }
-  return { devScript, scriptPort: portOf(commandOf(devScript)), ...windowsPort(commandOf(devScript)) };
+  return { devScript, scriptPort: portOf(commandOf(devScript)), ...windowsPort(commandOf(devScript), partsOf) };
 }
 
-/** The workflow runs on Linux, where `set PORT=4000` does nothing. */
-function windowsPort(command: string): Pick<CiWorkflowConfig, 'windowsPort'> {
-  const port = /\bset "?PORT=(\d+)/i.exec(command);
+/** `set PORT=4000`, which does nothing on Linux. */
+const WINDOWS_PORT = /\bset "?PORT=(\d+)/i;
+
+/** The workflow runs on Linux, so it has to name the port. Not when several programs start, because all of them would get it. */
+function windowsPort(command: string, partsOf: (command: string) => string[]): Pick<CiWorkflowConfig, 'windowsPort' | 'needsCrossEnv'> {
+  const parts = partsOf(command);
+  if (parts.length > 1) return parts.some((part) => WINDOWS_PORT.test(part)) ? { needsCrossEnv: true } : {};
+  const port = WINDOWS_PORT.exec(parts[0] ?? command);
   return port ? { windowsPort: Number(port[1]) } : {};
 }
 
@@ -669,6 +677,12 @@ export async function runInit(opts: InitOptions = {}): Promise<InitResult> {
       logger.warn(
         `The script "${config.devScript}" seems to answer on port ${usual}, but the config compares ${compared.address}. ` +
           'Make them the same, or the workflow waits for a server that does not come.',
+      );
+    }
+    if (config.needsCrossEnv) {
+      logger.warn(
+        `The script "${config.devScript}" sets a port with "set PORT=…", which works only on Windows. The workflow runs on Linux and would wait for a server that does not come. ` +
+          'Install cross-env and write "cross-env PORT=…" there.',
       );
     }
     mkdirSync(dirname(workflowPath), { recursive: true });

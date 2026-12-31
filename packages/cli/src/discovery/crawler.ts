@@ -18,7 +18,7 @@ import { certificateOptions, fetchFrom } from '../utils/local-https.js';
 import { logger } from '../utils/logger.js';
 import { withoutSecretParams } from '../utils/redact.js';
 import { canonicalize } from './canonical.js';
-import { isExcluded, isLeftOut, NOTHING_LEFT } from './left-out.js';
+import { isExcluded, isLeftOut, leftOutPatterns, NOTHING_LEFT } from './left-out.js';
 import { nameRoutes } from './page-names.js';
 import { assertHttpUrl, baseFolder, hashRoute, isHttpUrl, isInFolder, isOriginBoundPath, pageUrl, readableName, slashForms } from './story-url.js';
 import { plural } from '../utils/text.js';
@@ -170,8 +170,8 @@ export async function discoverRoutes(
     startUrl = '/',
     maxDepth = 3,
     maxRoutes = 200,
-    exclude = [],
   } = config.discover;
+  const exclude = leftOutPatterns(config);
 
   let baseUrlObj: URL;
   try {
@@ -456,7 +456,7 @@ export async function discoverRoutes(
             continue;
           }
 
-          // Check user-defined exclude patterns
+          // Check user-defined exclude patterns, and links that log out
           if (isExcluded(canonical, exclude)) {
             logger.debug(`Excluded by pattern: ${canonical}`);
             excluded.add(nameOf(canonical));

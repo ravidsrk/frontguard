@@ -69,11 +69,27 @@ export function isExcluded(url: string, patterns: readonly string[]): boolean {
 /** With nothing to check, a run would pass whatever the pages look like. */
 export const NOTHING_LEFT = 'discover.exclude leaves out every page that was found, so there is nothing to check. Take a pattern out of it, or list the pages to check under routes.';
 
-type Settings = Pick<FrontguardConfig, 'baseUrl' | 'discover' | 'noConfigFile'>;
+type Settings = Pick<FrontguardConfig, 'baseUrl' | 'discover' | 'noConfigFile' | 'auth'>;
 
-/** True when `discover.exclude` leaves out the page with this name. */
-export function isLeftOut(page: string, { baseUrl, discover }: Settings, patterns = discover?.exclude ?? []): boolean {
-  return patterns.length > 0 && isOriginBoundPath(page, baseUrl) && isExcluded(pageUrl(baseUrl, page, 'crawl'), patterns);
+/** An address such as `/logout`, `/auth/sign-out`, `/Logoff.aspx` or `/index.php?action=logout`. */
+const LOGS_OUT = '[/?&=#]([Ll]og|[Ss]ign)[-_]?([Oo]ut|[Oo]ff)(\\.[a-z]+)?($|[/?&=#])';
+
+/** `discover.exclude`, and with a saved login the links that would end it: the server ends the session, and every picture after that shows the login page. */
+export function leftOutPatterns({ discover, auth }: Pick<Settings, 'discover' | 'auth'>): string[] {
+  return [...(discover?.exclude ?? []), ...(auth?.storageState ? [LOGS_OUT] : [])];
+}
+
+/** True when the page with this name is not looked for, see {@link leftOutPatterns}. */
+export function isLeftOut(page: string, config: Settings, patterns = leftOutPatterns(config)): boolean {
+  return patterns.length > 0 && isOriginBoundPath(page, config.baseUrl) && isExcluded(pageUrl(config.baseUrl, page, 'crawl'), patterns);
+}
+
+export const ENDS_LOGIN = 'opening it would end the login in auth.storageState';
+
+/** Why the page with this name is not looked for, if so. */
+export function reasonLeftOut(page: string, config: Settings): string | undefined {
+  if (!isLeftOut(page, config)) return undefined;
+  return isLeftOut(page, config, config.discover?.exclude ?? []) ? 'discover.exclude leaves it out' : ENDS_LOGIN;
 }
 
 /** What to do about a pattern that matches no page. It can be there for a page such as `/login`, which only shows when a login has expired. */
