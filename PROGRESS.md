@@ -2,6 +2,14 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[17:40] Phase 7 of 7: Fix until done
+Done: the full check on all fixes of audit 48. It found one mistake in the new look for scrolling parts (13 tests), fixed.
+Now: audit 49 with four fresh reviewers.
+Next: fix what they find. Two rounds in a row have to find nothing; so far 0 of 2.
+Issues: 1329 fixed / 0 open / 3 blocked / 1 on the roadmap / 1333 total
+Checks: build, types, lint, tests, browser: all pass
+Decisions or problems: none
+
 [16:44] Phase 7 of 7: Fix until done
 Done: 11 points from three of the four reports of audit 48, all fixed.
 Now: waiting for the command-line reviewer.
