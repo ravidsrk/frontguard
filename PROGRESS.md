@@ -2,6 +2,15 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[23:13] Phase 7 of 7: Fix until done
+Done: audit 55, all 17 problems fixed (command line 7, docs 4, hosted service 3, design 2, own check 1)
+Now: the full check of everything on cb07889
+Next: audit 56 with four fresh reviewers (clean audits in a row: 0 of 2)
+Issues: 1418 fixed / 0 open / 3 blocked / 1 on the roadmap / 1422 total
+Checks: types, lint, links and the tests closest to the changes pass; build, full suites and browser checks running
+Decisions or problems: five of the problems were serious, four in my login check and one in my rule for links that delete; both rules are rebuilt and tried on all 17 example apps of two reviewers
+Commit: cb07889 The login check compares new visits before and after the search, and other finding
+
 [23:04] Phase 7 of 7: Fix until done
 Done: audit 55, docs and hosted service: 7 problems fixed, one of them high
 Now: the command-line and design reviewers of audit 55 are working
