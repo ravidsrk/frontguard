@@ -147,9 +147,9 @@ function renderHtmlWithCsp(
   if (isOpened) c.header('Cache-Control', 'no-store');
   const nonce = cspNonce ?? (/<nav |<form [^>]*method="post"/.test(html) ? generateCspNonce() : undefined);
   // A double click sends a form once. Another form, or other values in it, is another request. After ten seconds
-  // without an answer, somebody can try again.
+  // without an answer, somebody can try again. Until then the button looks busy.
   const once = nonce
-    ? `<script nonce="${nonce}">(function(){ var sent = {}; addEventListener('submit', function(e){ if (e.defaultPrevented) return; var what = [e.submitter && e.submitter.getAttribute('formaction') || e.target.action, new URLSearchParams(new FormData(e.target))].join(' '); if (Date.now() - (sent[what] || 0) < 10000) e.preventDefault(); else sent[what] = Date.now(); }); addEventListener('pageshow', function(){ sent = {}; }); })();</script>`
+    ? `<script nonce="${nonce}">(function(){ var sent = {}; function busy(b, on){ if (b && on) b.setAttribute('aria-busy', 'true'); else if (b) b.removeAttribute('aria-busy'); } addEventListener('submit', function(e){ if (e.defaultPrevented) return; var what = [e.submitter && e.submitter.getAttribute('formaction') || e.target.action, new URLSearchParams(new FormData(e.target))].join(' '); if (Date.now() - (sent[what] || 0) < 10000) return e.preventDefault(); sent[what] = Date.now(); var b = e.submitter || e.target.querySelector('button:not([type=button])'); busy(b, true); setTimeout(busy, 10000, b, false); }); addEventListener('pageshow', function(){ sent = {}; document.querySelectorAll('button[aria-busy]').forEach(function(b){ busy(b, false); }); }); })();</script>`
     : '';
   const again = nonce && isOpened
     ? `<script nonce="${nonce}">(function(){ var shown = Date.now(); addEventListener('submit', function(){ try { sessionStorage.setItem('fg-sent', Date.now()); } catch (e) {} }, true); addEventListener('pageshow', function(e){ var sent = 0; try { sent = Number(sessionStorage.getItem('fg-sent')); } catch (e) {} if (e.persisted && sent >= shown) location.reload(); }); })();</script>`

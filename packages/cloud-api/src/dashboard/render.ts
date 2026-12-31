@@ -1609,7 +1609,9 @@ export function renderMasksSettings(
     // Where the region is, on a page drawn as wide as the swatch.
     const pct = (n: number, of: number) => `${Math.min(100, (n / of) * 100).toFixed(1)}%`;
     const height = Math.max((m.viewport * 2) / 3, m.y + m.height);
-    const where = `left:${pct(m.x, m.viewport)};top:${pct(m.y, height)};width:${pct(m.width, m.viewport)};height:${pct(m.height, height)};min-width:4px;min-height:4px`;
+    // A page can be wider than its window. The region stays on the swatch.
+    const left = pct(m.x, m.viewport);
+    const where = `left:min(${left}, 100% - 4px);max-width:calc(100% - ${left});top:min(${pct(m.y, height)}, 100% - 4px);width:${pct(m.width, m.viewport)};height:${pct(m.height, height)};min-width:4px;min-height:4px`;
     return `<li>
         <span class="swatch" aria-hidden="true"><i style="${where}"></i></span>
         <span class="what"><strong class="mono"><bdi>${escapeHtml(m.route)}</bdi></strong>${m.label ? ` ${escapeHtml(m.label)}` : ''}<br/><span class="mute nums">${m.width}×${m.height}px, ${m.x} from the left and ${m.y} from the top, on ${m.viewport}px screens. For ${m.scope ? escapeHtml(projectNames[m.scope] ?? m.scope) : 'all your sites'}. Added ${relativeTime(m.createdAt, now)}.</span></span>

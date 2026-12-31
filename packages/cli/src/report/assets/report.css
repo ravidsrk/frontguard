@@ -488,11 +488,18 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
   .dock-actions { order: 3; flex: 1 1 100%; flex-wrap: nowrap; gap: var(--s2); }
   .dock-actions .btn { flex: 1 1 auto; padding: var(--s1) var(--s2); font-size: var(--t-xs); white-space: normal; }
   .page { padding-block: var(--s6); }
-  /* The picture always has some room. When the notices and a long name take it, the page scrolls below them, and the question stays. */
-  .js body { height: auto; min-height: 100%; overflow: visible; }
-  .js .layout, .js .main, .js .shot.is-active { min-height: auto; }
-  .js .shot-body { flex: 1 0 14rem; height: 14rem; }
-  .js .dock { position: sticky; z-index: 5; bottom: 0; }
+}
+
+/* The picture always has some room. When the notices and a long name take it, the page scrolls below them, and the question stays.
+   Only around a shot: the list and the end page keep their bar in view. A lower window has the rules below. */
+@media screen and (max-width: 40em) and (min-height: 37.5625em) {
+  .js:has(.shot.is-active):not(:has(.rail.is-open)) {
+    scroll-padding-bottom: 11rem;
+    body { height: auto; min-height: 100%; overflow: visible; }
+    .layout, .main, .shot.is-active { min-height: auto; }
+    .shot-body { flex: 1 0 14rem; height: 14rem; }
+    .dock { position: sticky; z-index: 5; bottom: 0; }
+  }
 }
 
 /* Large text on a phone: the tools take two rows, and the verdict gets the place of the logo. */

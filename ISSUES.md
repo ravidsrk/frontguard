@@ -1423,3 +1423,9 @@ Paths without a package are under packages/cli/src.
 | R-1177 | cli discovery/crawler.ts | The search for pages follows links such as /delete/1, and the items are gone | Audit 52 command line | medium | Fixed: done with a test |
 | R-1178 | cli cli/init.ts | init does not see the port in set PORT=4000&&next dev when several programs start, and says that a server does not come when it does (gap of R-1166) | Audit 52 command line | low | Fixed: done with a test |
 | R-1179 | cli discovery/crawler.ts | A login that works only once saves login pages, and the advice to save a new one does not help | Audit 52 command line | low | Fixed: done with a test |
+| R-1180 | cli report/assets/report.css | In a low window or with large text the picture runs over the undo line and under the question (from my fix of R-1168) | Audit 52 design | medium | Fixed: done with a test |
+| R-1181 | cli report/assets/report.css | On narrow paper such as A5, screenshots print over each other (from my fix of R-1168) | Audit 52 design | medium | Fixed: done with a test |
+| R-1182 | cli report/assets/report.css | Controls that have the keyboard focus can be behind the question on small phones (from my fix of R-1168) | Audit 52 design | low | Fixed: done with a test |
+| R-1183 | cli report/assets/report.css | On phones, Undo on the end page and What to do next in a long list are below the screen (from my fix of R-1168) | Audit 52 design | low | Fixed: done with a test |
+| R-1184 | cloud-api routes/dashboard.ts | Most dashboard buttons show nothing while a slow request runs | Audit 52 design | low | Fixed: done with a test |
+| R-1185 | cloud-api dashboard/render.ts | An ignored region beyond the window is drawn outside its small picture, over the text | Audit 52 design (suspicion, shown) | low | Fixed: done with a test |

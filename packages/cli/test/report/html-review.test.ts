@@ -952,6 +952,65 @@ describe('HTML report in a browser', () => {
     expect(seen.below).toBeLessThanOrEqual(1);
   });
 
+  // R-1180, R-1182: the picture ran over the undo line and under the question.
+  it.each([[320, 568, 16], [640, 360, 16], [390, 844, 32], [320, 640, 16]])('keeps the change, the undo line and the tools reachable at %i x %i with %i px text', async (width, height, size) => {
+    const name = '/account/organisations/north-european-logistics-department/settings/notifications/preferences';
+    await open(['/2024', '/2025', '/2026'].map((year) => shot(name + year, 390)), width, height, { accessibilityFailure: '3 violations: color-contrast, label, link-name' });
+    if (size !== 16) {
+      const session = await context.newCDPSession(page);
+      await session.send('Page.setFontSizes', { fontSizes: { standard: size, fixed: size } });
+      await page.reload();
+    }
+    await page.getByRole('button', { name: 'Yes, keep it' }).click();
+    const undo = page.locator('[data-action="undo"]');
+    await undo.waitFor();
+    const [stage, line] = [(await page.locator('.shot.is-active .panes').locator('..').boundingBox())!, (await page.locator('#undo').boundingBox())!];
+    expect(stage.y + stage.height).toBeLessThanOrEqual(line.y + 1);
+    const hidden: string[] = [];
+    for (const control of await page.locator('.shot.is-active :is(.toolbar button, .sizes a)').all()) {
+      if (!(await control.isVisible())) continue;
+      await control.focus();
+      await page.waitForTimeout(50);
+      const isSeen = await control.evaluate((el) => {
+        const box = el.getBoundingClientRect();
+        return [0.15, 0.5, 0.85].some((part) => el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height * part)));
+      });
+      if (!isSeen) hidden.push((await control.textContent())!);
+    }
+    expect(hidden).toEqual([]);
+    await undo.click();
+    expect(await page.locator('#undo').isVisible()).toBe(false);
+  });
+
+  // R-1181: narrow paper gets the rules for phones.
+  it('prints no shot over the next one on narrow paper', async () => {
+    await open([shot('/a', 390), shot('/b', 390)], 480, 700);
+    await page.emulateMedia({ media: 'print', reducedMotion: 'reduce' });
+    const over = await page.evaluate(() => [...document.querySelectorAll('.shot .shot-body')].map((body) => Math.round(body.scrollHeight - body.getBoundingClientRect().height)));
+    expect(over).toHaveLength(2);
+    for (const pixels of over) expect(pixels).toBeLessThanOrEqual(1);
+  });
+
+  // R-1183
+  it('keeps the undo line and the way to the next step in view on the end page and in a long list', async () => {
+    await open(Array.from({ length: 20 }, (_, i) => shot(`/page-${i}`, 390)), 390, 844);
+    const inView = async (selector: string): Promise<void> => {
+      const box = (await page.locator(selector).boundingBox())!;
+      expect(box.y).toBeGreaterThanOrEqual(0);
+      expect(box.y + box.height).toBeLessThanOrEqual(845);
+    };
+    await page.locator('.rail-toggle').click();
+    await inView('.rail-foot');
+    await page.locator('.rail-toggle').click();
+    for (let i = 0; i < 20; i++) {
+      await page.keyboard.press('x');
+      await page.waitForTimeout(30);
+    }
+    await page.locator('#next-steps').waitFor();
+    await inView('#undo');
+    await inView('.rail-toggle');
+  });
+
   it.each([[390, 844], [1280, 560], [1280, 800]])('shows the note that has the focus above the line about more notes at %i x %i', async (width, height) => {
     const many = Object.fromEntries(Array.from({ length: 24 }, (_, i) => [`/page-${i}`, i % 2 ? 'it answered HTTP 404' : 'the crawl stops after 50 addresses']));
     await open([shot('/a', 390)], width, height, {

@@ -1003,6 +1003,20 @@ describe('a person with a browser', () => {
     await page.context().close();
   });
 
+  // R-1185: a page that is wider than its window can have a region outside of it.
+  it('draws an ignored region on its swatch, also one beyond the window', async () => {
+    const store = getMemoryStore();
+    await store.createUser({ id: 'wide', plan: 'pro', email: 'wide@example.com', createdAt: ago(9000) });
+    for (const [i, [x, width]] of [[2000, 300], [1300, 1440], [0, 1440]].entries()) {
+      await store.createMask({ id: `wide-${i}`, userId: 'wide', route: '/', viewport: 1440, x: x!, y: 9, width: width!, height: 9, createdAt: ago(9) });
+    }
+    const { page } = await open('/dashboard/settings/masks', { user: 'wide', width: 1280, scheme: 'light' });
+    const over = await page.locator('.swatch i').evaluateAll((all) => all.map((el) => el.getBoundingClientRect().right - el.parentElement!.getBoundingClientRect().right));
+    expect(over).toHaveLength(3);
+    for (const pixels of over) expect(pixels).toBeLessThanOrEqual(0);
+    await page.context().close();
+  });
+
   it('decides about a change without JavaScript, and sees no controls that do nothing', async () => {
     const { page } = await open('/dashboard/runs/many/diffs/many--diff', { width: 390, scheme: 'light', script: false });
     if (shots) await page.screenshot({ path: join(shots, 'change-no-script.png'), fullPage: true });
@@ -1237,8 +1251,14 @@ describe('a person with a browser', () => {
     await boxes.nth(1).check();
     await accept.click();
     await vi.waitFor(() => expect(sent).toHaveLength(2));
-    await page.getByRole('button', { name: 'Sign out' }).click();
+    // R-1184: every button shows that it is working, and again that it can be used.
+    const signOut = page.getByRole('button', { name: 'Sign out' });
+    expect(await signOut.getAttribute('aria-busy')).toBeNull();
+    await signOut.click();
     await vi.waitFor(() => expect(sent.at(-1)).toBe('/auth/logout'));
+    expect(await signOut.getAttribute('aria-busy')).toBe('true');
+    await page.evaluate(() => dispatchEvent(new PageTransitionEvent('pageshow', { persisted: false })));
+    expect(await signOut.getAttribute('aria-busy')).toBeNull();
     await page.context().close();
   });
 
