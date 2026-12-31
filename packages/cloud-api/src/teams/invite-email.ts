@@ -31,7 +31,7 @@ export function buildAcceptUrl(env: AlertEnv, token: string): string {
 export function buildInviteHtml(acceptUrl: string, teamName: string, role: string): string {
   return `<div style="${BREAK_ANYWHERE}">
 <h2>You've been invited to join ${escapeHtml(teamName)} on Frontguard</h2>
-<p>You've been invited as a <strong>${escapeHtml(role)}</strong>.</p>
+<p>Your role will be <strong>${escapeHtml(role)}</strong>.</p>
 <p><a href="${escapeHtml(acceptUrl)}">Accept your invitation</a></p>
 <p>Or paste this link into your browser:<br/>${escapeHtml(acceptUrl)}</p>
 </div>`;

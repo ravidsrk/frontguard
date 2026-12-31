@@ -10,7 +10,7 @@
  */
 
 import { settling, type Settling } from '../render/settling.js';
-import type { BrowserContext, Page, Response } from 'playwright';
+import type { Page, Response } from 'playwright';
 import type { FrontguardConfig, Route } from '../core/types.js';
 import type { Discovery } from '../core/pipeline-pages.js';
 import { isMissingBrowserError, MissingBrowserError, SetupError } from '../core/pipeline-errors.js';
@@ -18,7 +18,8 @@ import { certificateOptions, fetchFrom } from '../utils/local-https.js';
 import { logger } from '../utils/logger.js';
 import { withoutSecretParams } from '../utils/redact.js';
 import { canonicalize } from './canonical.js';
-import { isExcluded, isLeftOut, LOGIN, LOGS_OUT, NOTHING_LEFT } from './left-out.js';
+import { isExcluded, isLeftOut, LOGS_OUT, NOTHING_LEFT } from './left-out.js';
+import { LoginCheck, loginEnded } from './login-check.js';
 import { nameRoutes } from './page-names.js';
 import { assertHttpUrl, baseFolder, hashRoute, isHttpUrl, isInFolder, isOriginBoundPath, pageUrl, readableName, slashForms } from './story-url.js';
 import { plural } from '../utils/text.js';
@@ -128,57 +129,6 @@ export function deletesSomething(name: string, hasLogin: boolean): boolean {
   if (query.split(/[&=]/).some((part) => DELETES.test(part))) return true;
   const parts = [...path.split('/'), ...hash.split(/[#/?&=]/)];
   return parts.some((part) => DELETES.test(part)) && (hasLogin || parts.some((part) => ID.test(part)));
-}
-
-/** What tells a page for somebody with a login from the one for others: a field for a password, a link to a login or to its end, where it leads, and its links. */
-interface LoginSigns { password: boolean; loginLink: boolean; logoutLink: boolean; atLogin: boolean; links: number }
-
-const ENDS_LOOSELY = /(?:log|sign)[-_. ]?(?:out|off)/i;
-const nameIn = (url: string): string => (isHttpUrl(url) ? nameOf(url) : '');
-
-async function loginSigns(page: Page, links: readonly string[]): Promise<LoginSigns> {
-  const names = links.map(nameIn);
-  return {
-    password: (await page.locator('input[type="password"]').count()) > 0,
-    loginLink: names.some((name) => LOGIN.test(name)),
-    logoutLink: names.some((name) => LOGS_OUT.test(name) || ENDS_LOOSELY.test(name)),
-    atLogin: LOGIN.test(nameIn(page.url())),
-    links: names.filter(Boolean).length,
-  };
-}
-
-/** Whether the page looks three times as if the login has ended. An app can draw its links late, and one that fails says nothing. */
-async function isSignedOut(context: BrowserContext, address: string, before: LoginSigns, timeout: number): Promise<boolean> {
-  for (let tries = 0; tries < 3; tries++) {
-    const page = await context.newPage();
-    try {
-      const waits = settling(page, new Map());
-      const response = await page.goto(address, { waitUntil: 'domcontentloaded', timeout });
-      if ((response?.status() ?? 200) >= 500) return false;
-      const settled = (): Promise<string[]> => waits(tries === 0 ? 100 : 1000, timeout);
-      await settled();
-      const { links } = await readPage(page, settled);
-      const now = await loginSigns(page, links);
-      const isOut = (now.password && !before.password) || (now.loginLink && !before.loginLink) || (now.atLogin && !before.atLogin) || (before.logoutLink && !now.logoutLink) || (now.links === 0 && before.links > 1);
-      if (!isOut) return false;
-    } catch {
-      return false;
-    } finally {
-      await page.close();
-    }
-  }
-  return true;
-}
-
-function loginEnded(opened: readonly string[], file: string): string {
-  const link = opened.find((name) => ENDS_LOOSELY.test(name));
-  return (
-    'The saved login has ended during the search for pages, so the screenshots would show the login page. ' +
-    (link
-      ? `Most likely the link ${link} ended it. Put it in discover.exclude`
-      : `A link that was opened can end it (${opened.slice(0, 10).join(', ')}${opened.length > 10 ? ', …' : ''}): put that one in discover.exclude, or list your pages under routes. Or the app takes a login only once: then use one that stays valid`) +
-    `. Then save a new login to ${file} and run this again.`
-  );
 }
 
 /** The title and the links of a page. When it goes on to another page meanwhile, those of that one. */
@@ -313,9 +263,6 @@ export async function discoverRoutes(
   }
 
   const context = await browser.newContext(contextOptions);
-  /** What the first pages looked like with the saved login, and every page that was opened after them. */
-  const signedIn: Array<[string, LoginSigns]> = [];
-  const wasOpened: string[] = [];
   const deleting = new Set<string>();
   // As in the capture. A request that never ends would keep each page waiting here too.
   await blockAddresses(context, config.blockUrls ?? []);
@@ -344,6 +291,18 @@ export async function discoverRoutes(
 
   // Discovery timeout per page (10s — faster than full render, and never longer than that)
   const discoveryTimeout = Math.min(config.pageTimeout ?? 10_000, 10_000);
+  const loginCheck = login
+    ? new LoginCheck(
+        async (hasLogin) => {
+          // A new context has the login as it was saved, like that of each picture.
+          const another = await browser.newContext({ ...contextOptions, ...(hasLogin ? {} : { storageState: undefined }) });
+          await blockAddresses(another, config.blockUrls ?? []);
+          return another;
+        },
+        async (page) => (await readPage(page, async () => {})).links,
+        discoveryTimeout,
+      )
+    : undefined;
 
   try {
     // Verify the base URL is reachable before starting the crawl
@@ -418,6 +377,7 @@ export async function discoverRoutes(
 
         // Verify post-redirect URL stays http(s) and same-origin
         const finalUrl = page.url();
+        if (isHttpUrl(finalUrl)) loginCheck?.opened.push({ asked: currentUrl, landed: finalUrl });
         if (!isHttpUrl(finalUrl) || new URL(finalUrl).origin !== baseOrigin) {
           logger.debug(`Skipping off-origin redirect: ${currentUrl} -> ${finalUrl}`);
           await page.close();
@@ -482,16 +442,14 @@ export async function discoverRoutes(
           );
         }
         const { title, links } = await readPage(page, settled);
-        if (login) {
-          wasOpened.push(nameOf(currentUrl));
-          if (signedIn.length < 3) signedIn.push([currentUrl, await loginSigns(page, links)]);
-        }
         if (!isHttpUrl(page.url()) || new URL(page.url()).origin !== baseOrigin) {
           if (depth === 0) throw new Error(`Start URL redirected off-origin to "${page.url()}"`);
           logger.debug(`Skipping off-origin redirect: ${currentUrl} -> ${page.url()}`);
           await page.close();
           continue;
         }
+
+        await loginCheck?.remember(currentUrl, page, links);
 
         // Add to discovered routes (deduplicate by path)
         isRead = true;
@@ -585,22 +543,12 @@ export async function discoverRoutes(
         }
       }
     }
-    if (login) {
-      // A new context has the login as it was saved, like that of each picture.
-      const again = await browser.newContext(contextOptions);
-      await blockAddresses(again, config.blockUrls ?? []);
-      try {
-        for (const [address, before] of signedIn) {
-          if (await isSignedOut(again, address, before, discoveryTimeout)) throw new SetupError(loginEnded(wasOpened, login));
-        }
-      } finally {
-        await again.close();
-      }
-    }
+    const ended = await loginCheck?.endedAt();
+    if (ended && login) throw new SetupError(loginEnded(loginCheck!.opened, ended, login, nameOf));
     if (deleting.size > 0) {
       logger.note(
-        `Not opened, because the link could delete something: ${[...deleting].slice(0, 3).join(', ')}${deleting.size > 3 ? `, and ${deleting.size - 3} more` : ''}. ` +
-          'To check such a page, save its baseline with --routes',
+        `Links that could delete something are not followed: ${[...deleting].slice(0, 3).join(', ')}${deleting.size > 3 ? `, and ${deleting.size - 3} more` : ''}. ` +
+          'One that has a baseline is checked all the same. To check another, save its baseline with --routes',
       );
     }
     const limit = routes.length >= maxRoutes ? `discover.maxRoutes is ${maxRoutes}` : `the crawl stops after ${maxVisited} addresses`;

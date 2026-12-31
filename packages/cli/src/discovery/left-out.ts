@@ -72,7 +72,7 @@ export const NOTHING_LEFT = 'discover.exclude leaves out every page that was fou
 type Settings = Pick<FrontguardConfig, 'baseUrl' | 'discover' | 'noConfigFile' | 'auth'>;
 
 /** An address such as `/login`, `/auth/sign-in` or `https://login.example.com/`. */
-export const LOGIN = /(?:^|[/._-])(?:log-?[io]n|sign-?in|sso|oauth2?|auth)(?=$|[/._#])/i;
+export const LOGIN = /(?:^|[/._-])(?:log-?[io]n|sign-?in|sso|oauth2?|auth|anmelden|einloggen|connexion|iniciar-sesion|accedi|inloggen|logga-in)(?=$|[/._#])/i;
 
 /**
  * An address such as `/logout`, `/users/sign_out`, `/my-account/customer-logout/` or `/index.php?task=user.logout`. The server

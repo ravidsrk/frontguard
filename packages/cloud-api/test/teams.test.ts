@@ -439,6 +439,8 @@ describe('sendInviteEmail', () => {
     const url = buildAcceptUrl({ PUBLIC_BASE_URL: 'https://app.frontguard.dev' }, 'tok123');
     expect(url).toBe('https://app.frontguard.dev/dashboard/invite/tok123');
     const html = buildInviteHtml(url, 'Acme Corp', 'member');
+    // R-1194: it said "as a admin".
+    expect(html).toContain('<p>Your role will be <strong>member</strong>.</p>');
     expect(html).toContain('Acme Corp');
     expect(html).toContain(url);
   });

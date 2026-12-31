@@ -33,7 +33,7 @@ import { getLogLevel, setLogLevel } from '../utils/logger.js';
 import { GIT_TIMEOUT, gitEnv } from '../utils/git.js';
 import { PROVIDER_ENV, resolveApiKey, type AIProviderName } from '../diff/ai-provider.js';
 import type { AIConfig, BrowserEngine, FrontguardConfig } from '../core/types.js';
-import { CLI_COMMAND, oneLineError } from '../utils/text.js';
+import { CLI_COMMAND, oneLineError, rule } from '../utils/text.js';
 import { launchBrowser, sandboxOffReason } from '../render/launch.js';
 import { redact } from '../utils/redact.js';
 
@@ -462,7 +462,7 @@ export function formatReport(results: CheckResult[]): string {
   const lines: string[] = [];
   lines.push('');
   lines.push('Frontguard Doctor');
-  lines.push('─'.repeat(60));
+  lines.push(rule());
 
   for (const r of results) {
     lines.push(`${statusIcon(r.status)} ${r.name}: ${r.message}`);
@@ -471,7 +471,7 @@ export function formatReport(results: CheckResult[]): string {
     }
   }
 
-  lines.push('─'.repeat(60));
+  lines.push(rule());
 
   const criticalFailures = results.filter((r) => r.critical && r.status === 'fail');
   const warnings = results.filter((r) => r.status === 'warn');

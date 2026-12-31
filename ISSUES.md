@@ -1432,3 +1432,11 @@ Paths without a package are under packages/cli/src.
 | R-1186 | cli discovery/crawler.ts, docs | The docs say links that delete are never followed, but /delete-item/1, /deleteItem/2 and /items/1/delete.html are, and the items are gone (gap of R-1177) | Audit 53 docs | medium | Fixed: done with a test |
 | R-1187 | cloud-api billing/subscription.ts | A team with two subscriptions loses its plan when the linked one becomes unpaid, although the other one is paid | Audit 53 hosted | low | Fixed: done with a test |
 | R-1188 | cloud-api db/migrations/011 | After a rollback and the next upgrade, a monitor whose address was changed is compared with the picture of its old address | Audit 53 hosted | low | Fixed: done with a test |
+| R-1189 | cli discovery/crawler.ts | The login check misses an ended login when the page without a login has only a button, an e-mail field or another language, or comes after three public pages (gap of R-1175) | Audit 53 command line | high | Fixed: done with a test |
+| R-1190 | cli discovery/crawler.ts | The message names a link such as /blog-offers as the likely cause | Audit 53 command line | low | Fixed: done with a test |
+| R-1191 | cli discovery/crawler.ts | The login check stops good runs when opening pages changes the start page, such as a list of last visited pages, or after HTTP 429 (from my fix of R-1175) | Audit 53 command line | medium | Fixed: done with a test |
+| R-1192 | cli report/assets/report.css | A report printed while the list is open has no shots | Audit 53 design | medium | Fixed: done with a test |
+| R-1193 | cli report/assets/report.css | Low windows wider than 640 px leave a strip of the picture when there are notices (gap of R-1168) | Audit 53 design | low | Fixed: done with a test |
+| R-1194 | cloud-api teams/invite-email.ts | The invitation says as a admin | Audit 53 design | low | Fixed: done with a test |
+| R-1195 | cli cli/doctor.ts | The lines of doctor wrap in a narrow terminal | Audit 53 design | low | Fixed: done with a test |
+| R-1196 | cli discovery/crawler.ts | The note about links that delete says that a page is not opened although it has a baseline and is checked (from my fix of R-1177) | Audit 53 command line | low | Fixed: done with a test |

@@ -23,12 +23,21 @@ let changes = false;
 let current = 'good';
 let more = '';
 let deleted: string[] = [];
+/** Another app. It gives the page, or where it leads to. */
+let other: ((path: string, isIn: boolean) => string | { to: string } | { status: number }) | undefined;
 
 beforeEach(async () => {
   [isLive, logout, isInline, isPublic, changes, current, more, deleted] = [true, '/logout', false, false, false, 'good', '', []];
+  other = undefined;
   server = createServer((req, res) => {
     const to = (location: string): void => void res.writeHead(302, { location }).end();
     if (req.url === '/login') return void res.setHeader('content-type', 'text/html').end('<h1>Sign in</h1>');
+    if (other) {
+      if (req.url === '/favicon.ico') return void res.writeHead(404).end();
+      const page = other(req.url!, isLive && Boolean(req.headers.cookie?.includes('sid=good')));
+      if (typeof page !== 'string') return 'to' in page ? to(page.to) : void res.writeHead(page.status, { 'content-type': 'text/html' }).end('<h1>Too many requests</h1>');
+      return void res.setHeader('content-type', 'text/html').end(page);
+    }
     if (req.url === logout) {
       isLive = false;
       return to('/login');
@@ -111,7 +120,7 @@ it.each([
 it('names the link when it can, also where the pages are public', async () => {
   [isPublic, logout] = [true, '/logout-now'];
   setUp('crawl', settings());
-  await expect(save('crawl')).rejects.toThrow('Most likely the link /logout-now ended it. Put it in discover.exclude');
+  await expect(save('crawl')).rejects.toThrow('One of the links that were opened can end it (/, /team, /logout-now): put that one in discover.exclude');
   isLive = true;
   setUp('crawl', settings({ discover: { startUrl: '/', exclude: ['/logout-now'] } }));
   await save('crawl');
@@ -120,8 +129,54 @@ it('names the link when it can, also where the pages are public', async () => {
 it('says so when the app takes a login only once', async () => {
   changes = true;
   setUp('crawl', settings());
-  await expect(save('crawl')).rejects.toThrow('Or the app takes a login only once: then use one that stays valid');
+  await expect(save('crawl')).rejects.toThrow('If no link does, the app takes a login only once or for a short time: use one that stays valid');
 });
+
+const links = (...to: string[]): string => to.map((link) => `<p><a href="${link}">${link}</a></p>`).join('');
+const seen = new Set<string>();
+
+// R-1189
+it.each<[string, () => NonNullable<typeof other>, string]>([
+  ['a welcome page with a button', () => (path, isIn) => {
+    if (path === '/welcome') return `<h1>Welcome</h1><button>Continue</button>${links('/terms')}`;
+    if (path === '/terms') return '<h1>Terms</h1>';
+    if (path === '/session/end') isLive = false;
+    return isLive && isIn ? `<h1>Orders ${path}</h1>${links('/', '/orders', '/blog-offers', '/session/end')}` : { to: '/welcome' };
+  }, 'From /session/end on, the app led there. So that link, or /blog-offers before it, ended it'],
+  ['another link in the header of public pages', () => (path, isIn) => {
+    if (path === '/bye') isLive = false;
+    return `<h1>Shop ${path}</h1>${links(isIn && isLive ? '/account' : '/anmelden', '/', '/bye')}`;
+  }, '/bye'],
+  ['pages behind five public ones', () => (path, isIn) => {
+    if (!path.startsWith('/app')) return `<h1>${path}</h1>${links('/', '/a', '/b', '/c', '/d', '/app')}`;
+    if (path === '/app/bye') isLive = false;
+    return isLive && isIn ? `<h1>App ${path}</h1>${links('/app', '/app/orders', '/app/bye')}` : { to: '/enter' };
+  }, 'From /app/bye on, the app led there'],
+])('sees by %s that the login has ended', async (_, make, message) => {
+  other = make();
+  setUp('crawl', settings());
+  await expect(save('crawl')).rejects.toThrow(message);
+}, 60_000);
+
+// R-1191: opening pages changes these start pages, but the login works.
+it.each<[string, () => NonNullable<typeof other>]>([
+  ['shows the last pages', () => (path) => {
+    if (path !== '/') seen.add(path);
+    return `<h1>${path}</h1>${path === '/' ? links('/settings', ...seen) : links('/settings/sso')}`;
+  }],
+  ['has a list of what is not read yet', () => (path, isIn) => {
+    if (!isIn) return { to: '/login' };
+    if (path !== '/') seen.add(path);
+    return path === '/' ? `<h1>Inbox</h1>${links(...['/n/1', '/n/2'].filter((page) => !seen.has(page)))}` : `<h1>${path}</h1>`;
+  }],
+  ['has other news each time, for everybody', () => () => `<h1>News ${'abcdefghij'[seen.add(String(seen.size)).size % 10]}</h1>${links('/x')}`],
+  ['refuses many requests', () => () => ([7, 8, 9].includes(seen.add(String(seen.size)).size) ? { status: 429 } : `<h1>Start</h1>${links('/a', '/b')}`)],
+])('goes on when the start page %s', async (_, make) => {
+  seen.clear();
+  other = make();
+  setUp('crawl', settings());
+  await save('crawl');
+}, 60_000);
 
 // R-1177: older apps act on a link.
 it('does not follow links that delete, says so, and checks one that has a baseline', async () => {
@@ -131,7 +186,7 @@ it('does not follow links that delete, says so, and checks one that has a baseli
   await save('crawl');
   setLogLevel('warn');
   expect(deleted).toEqual([]);
-  expect(app.printed.join('\n')).toContain('Not opened, because the link could delete something: /delete/7, /items/8/delete');
+  expect(app.printed.join('\n')).toContain('Links that could delete something are not followed: /delete/7, /items/8/delete');
   await save('--routes', '/items/8/delete');
   const result = await run('crawl');
   expect(result.diffs.map(({ route }) => route.path).sort()).toEqual(['/', '/items/8/delete', '/team']);

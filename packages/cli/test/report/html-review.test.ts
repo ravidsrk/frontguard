@@ -982,6 +982,27 @@ describe('HTML report in a browser', () => {
     expect(await page.locator('#undo').isVisible()).toBe(false);
   });
 
+  // R-1193: the notices and the undo line left 17 px of the picture.
+  it.each([[1024, 450], [1024, 487], [900, 602], [641, 602], [1280, 800]])('has room for the picture at %i x %i, and shows the change above the question', async (width, height) => {
+    await open(['/a', '/b', '/c'].map((path) => shot(path, 390)), width, height, { accessibilityFailure: '3 violations: color-contrast, label, link-name' });
+    await page.getByRole('button', { name: 'Yes, keep it' }).click();
+    await page.waitForTimeout(500);
+    const [stage, dock, area] = await Promise.all(['.shot.is-active .stage', '#dock', '.shot.is-active .area'].map(async (part) => (await page.locator(part).first().boundingBox())!));
+    expect(Math.min(stage!.y + stage!.height, dock!.y) - stage!.y).toBeGreaterThan(160);
+    expect(dock!.y + dock!.height).toBeLessThanOrEqual(height + 1);
+    expect(area!.y).toBeGreaterThanOrEqual(0);
+    expect(area!.y).toBeLessThan(dock!.y);
+  });
+
+  // R-1192
+  it.each([390, 800])('prints the shots also while the list is open at %i px', async (width) => {
+    await open([shot('/a', 390), shot('/b', 390)], width, 844);
+    await page.locator('.rail-toggle').click();
+    expect(await page.locator('.main').isVisible()).toBe(false);
+    await page.emulateMedia({ media: 'print' });
+    expect(await page.locator('.main').isVisible()).toBe(true);
+  });
+
   // R-1181: narrow paper gets the rules for phones.
   it('prints no shot over the next one on narrow paper', async () => {
     await open([shot('/a', 390), shot('/b', 390)], 480, 700);

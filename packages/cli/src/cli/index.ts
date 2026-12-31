@@ -49,7 +49,7 @@ import { logger, setLogLevel, setVerbose } from '../utils/logger.js';
 import { knowLogins } from '../utils/known-logins.js';
 import { redact } from '../utils/redact.js';
 import { approveInCiUrl, fromAnotherSystem, isCi } from '../utils/approve.js';
-import { CLI_COMMAND, closest, plural, withoutLogs } from '../utils/text.js';
+import { CLI_COMMAND, closest, plural, withoutLogs, rule } from '../utils/text.js';
 import { arePushedByAction, beforePush, pushCommand } from '../storage/baseline-state.js';
 import { FixPatternDB } from '../storage/fix-patterns.js';
 import {
@@ -491,13 +491,13 @@ export async function main(argv?: string[]): Promise<number> {
           ).length;
           const skipped = judgements.filter((judgement) => judgement.skipped).length;
           logger.info('');
-          logger.info('─'.repeat(60));
+          logger.info(rule());
           logger.info(
             `Judge notes: ${js.total} reviewed, ${withoutNotes} without notes, ` +
               `${withNotes} with notes, ${js.errors} errors` +
               (skipped > 0 ? `, ${skipped} skipped (ai.maxCalls)` : ''),
           );
-          logger.info('─'.repeat(60));
+          logger.info(rule());
           exitCode = comparisonExitCode(js);
           if (exitCode === 2) {
             logger.error('Design evaluation could not complete');

@@ -492,11 +492,22 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
 
 /* The picture always has some room. When the notices and a long name take it, the page scrolls below them, and the question stays.
    Only around a shot: the list and the end page keep their bar in view. A lower window has the rules below. */
-@media screen and (max-width: 40em) and (min-height: 37.5625em) {
+@media screen and (max-width: 56.25em) and (min-height: 37.5625em) {
   .js:has(.shot.is-active):not(:has(.rail.is-open)) {
     scroll-padding-bottom: 11rem;
     body { height: auto; min-height: 100%; overflow: visible; }
     .layout, .main, .shot.is-active { min-height: auto; }
+    .shot-body { flex: 1 0 14rem; height: 14rem; }
+    .dock { position: sticky; z-index: 5; bottom: 0; }
+  }
+}
+
+/* The same beside the list. There only the shot scrolls. */
+@media screen and (min-width: 56.3125em) and (min-height: 27.5625em) {
+  .js .main:has(> .shot.is-active) {
+    overflow-y: auto;
+    scroll-padding-bottom: 6rem;
+    .shot.is-active { flex: 1 0 auto; }
     .shot-body { flex: 1 0 14rem; height: 14rem; }
     .dock { position: sticky; z-index: 5; bottom: 0; }
   }
@@ -554,7 +565,7 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
 @media print {
   :root { color-scheme: light; }
   .js, .js body, .js .shot.is-active, .js .page.is-active { height: auto; overflow: visible; }
-  .js body, .js .layout, .js .main { display: block; }
+  .js body, .js .layout, .js .main, .js .rail.is-open + .main { display: block; }
   .rail-list, .rail-filter, .rail-foot, .progress, .toolbar, .copy-fix-btn, .page .btn, .js .dock.is-open, .undo, .rail-toggle { display: none; }
   .rail { border: 0; }
   .js .notices { max-height: none; }

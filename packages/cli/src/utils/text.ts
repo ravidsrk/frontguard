@@ -114,3 +114,6 @@ export function causeOf(err: unknown): string {
   const cause = err instanceof Error ? (err.cause as { message?: string; code?: string; errors?: Error[] } | undefined) : undefined;
   return cause?.message || cause?.errors?.[0]?.message || cause?.code || '';
 }
+
+/** A line across, not wider than the terminal. */
+export const rule = (columns = process.stdout.columns || 60): string => '─'.repeat(Math.min(60, columns));

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { oneLineError, withoutLogs } from '../../src/utils/text.js';
+import { oneLineError, rule, withoutLogs } from '../../src/utils/text.js';
 
 describe('oneLineError', () => {
   it('keeps what Playwright was waiting for and drops the rest of its call log', () => {
@@ -22,4 +22,9 @@ it('withoutLogs leaves out what a browser printed and what Playwright did, and n
     'Failed to crawl /b: page.goto: Timeout 1ms exceeded (navigating to "/b")',
   );
   expect(withoutLogs('two\n  lines')).toBe('two\n  lines');
+});
+
+// R-1195
+it('draws a line that fits the terminal', () => {
+  expect([rule(40), rule(200)].map(({ length }) => length)).toEqual([40, 60]);
 });
