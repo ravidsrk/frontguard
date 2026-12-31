@@ -109,8 +109,10 @@ function hiddenInFrame(isFrame: boolean): number {
   return most > 20 ? most : 0;
 }
 
-/** How many pixels a part of the page that fills most of the window, and scrolls for itself, has below what shows. */
-export async function hiddenInside(page: Page): Promise<number> {
+/** How many pixels a part of the page that fills most of the window, and scrolls for itself, has below what shows. No picture fails because this does. */
+export const hiddenInside = (page: Page): Promise<number> => mostHidden(page).catch(() => 0);
+
+async function mostHidden(page: Page): Promise<number> {
   const window = page.viewportSize();
   const inFrames = page.frames().map(async (frame) => {
     const isFrame = frame !== page.mainFrame();
