@@ -470,6 +470,14 @@ const JOURNEYS = {
     await page.waitForFunction(() => document.querySelectorAll('.fg-frame-shot[data-pictures=failed]').length === 1);
     await page.locator('.fg-strip .fg-ring').first().waitFor();
     assert.equal(await page.locator('.fg-strip img:visible').count(), 7);
+    // R-1157: a script that never comes takes no marks with it.
+    await page.unroute(/frame-home-390/);
+    const isScript = (url) => url.pathname.endsWith('.js');
+    await page.route(isScript, (route) => route.abort('aborted'));
+    await page.reload();
+    assert.equal(await page.locator('.fg-split-seam').isVisible(), false);
+    for (const mark of ['.fg-split-seam', '.fg-split .fg-ring', '.fg-strip .fg-ring']) await page.locator(mark).first().waitFor({ timeout: 12_000 });
+    await page.unroute(isScript);
     await page.route(pictures, (route) => route.abort('aborted'));
     await page.reload();
     await page.getByText('The pictures did not load.').waitFor();

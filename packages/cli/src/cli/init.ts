@@ -83,6 +83,8 @@ interface CiWorkflowConfig {
   devScript: string;
   /** The port on which that script answers, when the script or a config names it. */
   scriptPort?: number;
+  /** The port that the script sets as Windows does, which Linux ignores. */
+  windowsPort?: number;
   /** A script to run first: the one that builds the stories or the app. */
   buildScript?: string;
   /** Built stories that nothing serves yet. */
@@ -142,7 +144,7 @@ function packageManagerIn(dir: string): PackageManager | undefined {
 }
 
 /** What a workflow has to run before the pages answer. */
-type Start = Pick<CiWorkflowConfig, 'devScript' | 'scriptPort' | 'buildScript' | 'serveFolder'>;
+type Start = Pick<CiWorkflowConfig, 'devScript' | 'scriptPort' | 'windowsPort' | 'buildScript' | 'serveFolder'>;
 
 /** Dev servers without a template of their own, with the port that they use when nobody names one. Their builds are no servers. */
 const OTHER_SERVERS: ReadonlyArray<[RegExp, number]> = [
@@ -247,9 +249,9 @@ function findStart(cwd: string, framework: string | null, { target, address, dir
         : undefined;
     if (other) {
       const needsBuild = SERVES_BUILD.test(commandOf(other)) && !/\bbuild\b/.test(commandOf(other));
-      return { devScript: other, scriptPort: wanted, ...(needsBuild && commandOf('build') ? { buildScript: 'build' } : {}) };
+      return { devScript: other, scriptPort: wanted, ...windowsPort(commandOf(other)), ...(needsBuild && commandOf('build') ? { buildScript: 'build' } : {}) };
     }
-    if (devScript) return { devScript, ...(devPort ? { scriptPort: devPort } : {}) };
+    if (devScript) return { devScript, ...(devPort ? { scriptPort: devPort } : {}), ...windowsPort(command!) };
     return {
       error:
         `Cannot generate CI workflow: package.json needs a non-empty ` +
@@ -279,7 +281,13 @@ function findStart(cwd: string, framework: string | null, { target, address, dir
         `Add one, for example "${usual[0]}": "${example}".`,
     };
   }
-  return { devScript, scriptPort: portOf(commandOf(devScript)) };
+  return { devScript, scriptPort: portOf(commandOf(devScript)), ...windowsPort(commandOf(devScript)) };
+}
+
+/** The workflow runs on Linux, where `set PORT=4000` does nothing. */
+function windowsPort(command: string): Pick<CiWorkflowConfig, 'windowsPort'> {
+  const port = /\bset "?PORT=(\d+)/i.exec(command);
+  return port ? { windowsPort: Number(port[1]) } : {};
 }
 
 /** True when git has files in `dir`, so a checkout brings them along. */

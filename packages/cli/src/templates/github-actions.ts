@@ -19,6 +19,8 @@ export interface GitHubActionsOptions {
   devCommand?: string;
   /** Existing package.json script that starts the dev server. */
   devScript?: string;
+  /** What the start command needs as `PORT`, because the script sets it as Windows does. */
+  windowsPort?: number;
   /** Script to run before that one, such as the one that builds the app or its stories. */
   buildScript?: string;
   /** Folder to serve instead of running a script, from the folder of the app. */
@@ -87,7 +89,7 @@ export function generateGitHubActionsWorkflow(options: GitHubActionsOptions = {}
     options.devCommand ??
     (serveFolder
       ? `python3 -m http.server ${new URL(address).port} --directory '${serveFolder.replaceAll("'", `'\\''`)}'`
-      : `${packageManager} run ${options.devScript ?? 'dev'}`);
+      : `${options.windowsPort ? `PORT=${options.windowsPort} ` : ''}${packageManager} run ${options.devScript ?? 'dev'}`);
   const lockfile = options.lockfile ?? managerConfig.defaultLockfile;
   const folder = options.folder ?? '';
   const lockfileFolder = options.lockfileFolder ?? folder;

@@ -1398,3 +1398,9 @@ Paths without a package are under packages/cli/src.
 | R-1152 | cli cli/init.ts | init misses the port when a Windows script has two quoted set commands | Audit 49 command line | cosmetic | Fixed: done with a test that fails without it |
 | R-1153 | cloud-api run-identity.ts, github-app run.ts | After a rename of a GitHub repository its baselines are lost, and a known regression passes a required check as a first run | Audit 50 hosted | medium | Fixed: done with a test (repository-names.test.ts) |
 | R-1154 | cloud-api migration 011 | A rollback forgets the name of the database that Stripe has, so later subscriptions made before it are not cancelled | Audit 50 hosted, suspicion | low | Fixed: done with a test (repository-names.test.ts) |
+| R-1155 | cli report.client.js, report.css | The red ring stays on every change that was visited, so it does not show the current one | Audit 50 design | low | Fixed: done with a test |
+| R-1156 | cli report.client.js | With one picture missing, the first change has no mark on the other picture | Audit 50 design | low | Fixed: done with a test |
+| R-1157 | web use-pictures.ts, styles.css | When the script of the homepage does not load, its line and rings never appear (from R-1148) | Audit 50 design | cosmetic | Fixed: done with a test |
+| R-1158 | cli action-run.sh | The comment says that the job pushes the baselines when the Action then ends without that (report folder outside the workspace, performance budget) | Audit 50 docs | low | Fixed: done with a test |
+| R-1159 | cli init.ts, templates/github-actions.ts | init --ci waits for the port of a Windows set command, which Linux ignores | Audit 50 docs | low | Fixed: done with a test |
+| R-1160 | openapi.json | The contract allows months such as 2026-13 | Audit 50 docs | cosmetic | Fixed: done with a test |

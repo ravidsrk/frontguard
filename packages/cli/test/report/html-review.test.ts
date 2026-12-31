@@ -527,6 +527,24 @@ describe('HTML report in a browser', () => {
     await context.close();
   });
 
+  // R-1155
+  it('rings only the change you are on', async () => {
+    const at = (id: number) => ({ id, bbox: { x: 30, y: id * 200, width: 100, height: 40 }, rawDiffPixels: 4000, area: 4000, density: 1, centroid: { x: 80, y: id * 200 + 20 } });
+    await open([shot('/checkout', 390, { clusters: [at(1), at(2), at(3)] })]);
+    const marks = () => page.locator('.shot.is-active .pane-current .area').evaluateAll((all) => all.map((el) =>
+      `${el.querySelector<SVGElement>('.ring')?.checkVisibility() ? 'ring' : ''}${getComputedStyle(el).outlineStyle === 'none' ? '' : 'line'}`));
+    await expect.poll(marks).toEqual(['ring', 'line', 'line']);
+    await page.keyboard.press('n');
+    await expect.poll(marks).toEqual(['line', 'ring', 'line']);
+    await page.keyboard.press('n');
+    await expect.poll(marks).toEqual(['line', 'line', 'ring']);
+    // R-1156: also when the other picture is not there.
+    await context.route(/images\/[^/]*baseline/, (route) => route.abort());
+    await page.reload();
+    await expect.poll(marks).toEqual(['ring', 'line', 'line']);
+    await context.close();
+  });
+
   // R-1150
   it('keeps the names of both pictures above the marks in Swipe', async () => {
     await open([shot('/checkout', 390)], 1280, 500);

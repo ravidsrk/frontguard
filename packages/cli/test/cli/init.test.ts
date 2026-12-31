@@ -604,6 +604,21 @@ describe('init --ci in a project that is already set up', () => {
     expect((await initWithOutput({ cwd: dir, ci: true })).output).toContain('Delete the workflow to write it again.');
   });
 
+  // R-1159
+  it('gives the port of a Windows script to the runner, which has Linux', async () => {
+    const start = async (dev: string) => {
+      writeFileSync(join(dir, 'package.json'), JSON.stringify({ scripts: { dev }, dependencies: { next: '16.0.0' } }));
+      await initWithOutput({ cwd: dir, ci: true });
+      const text = readFileSync(workflow(), 'utf-8');
+      rmSync(workflow());
+      rmSync(join(dir, 'frontguard.config.ts'));
+      return [/^ +(.*npm run dev) &$/m.exec(text)![1], /const u='([^']+)'/.exec(text)![1]];
+    };
+    expect(await start('set "NODE_ENV=dev"&& set "PORT=4321"&& next dev')).toEqual(['PORT=4321 npm run dev', 'http://localhost:4321']);
+    expect(await start('set PORT=4322&& next dev')).toEqual(['PORT=4322 npm run dev', 'http://localhost:4322']);
+    expect(await start('next dev -p 4323')).toEqual(['npm run dev', 'http://localhost:4323']);
+  });
+
   it('does the same for Storybook, unless --storybook-url says otherwise', async () => {
     writeFileSync(join(dir, 'package.json'), JSON.stringify({ scripts: { storybook: 'storybook dev -p 7007' } }));
     await initWithOutput({ cwd: dir, ci: true, storybook: true });

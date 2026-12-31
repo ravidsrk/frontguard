@@ -28,7 +28,7 @@ interface RunResult {
 
 function runAction(
   env: Record<string, string>,
-  stub: { exitCode?: number; regressions?: number; extra?: string } = {},
+  stub: { exitCode?: number; regressions?: number; extra?: string; outputDir?: string } = {},
 ): RunResult {
   const dir = mkdtempSync(join(tmpdir(), 'frontguard-action-guard-'));
   const binDir = join(dir, 'bin');
@@ -48,7 +48,7 @@ printf 'pushes=%s refused=%s\\n' "\${FRONTGUARD_PUSHES_BASELINES:-}" "\${FRONTGU
 printf '%s\\n' "\${FRONTGUARD_DIFF_BASE:-}" > "$CAPTURE_BASE"
 mkdir -p custom-report
 printf '<html></html>' > custom-report/report.html
-printf '%s\\n' '{${stub.extra ?? ''}"summary":{"total":1,"regressions":${regressions},"newPages":0,"errors":0},"config":{"outputDir":"./custom-report"}}'
+printf '%s\\n' '{${stub.extra ?? ''}"summary":{"total":1,"regressions":${regressions},"newPages":0,"errors":0},"config":{"outputDir":"${stub.outputDir ?? './custom-report'}"}}'
 exit ${exitCode}
 `,
   );
@@ -321,5 +321,13 @@ describe('action baseline write guard', () => {
     expect(failed.status).toBe(2);
     expect(failed.outputs).toMatch(/status<<.*\nerror/);
     expect(failed.calls).toMatch(/refused=Frontguard updated baselines locally but could not publish/);
+    // R-1158: also when it ends before the push.
+    const outside = runAction(env, { outputDir: '../elsewhere' });
+    expect([outside.status, outside.pushed]).toEqual([2, false]);
+    expect(outside.calls).toMatch(/refused=Frontguard updated baselines locally but did not publish them/);
+    const slow = runAction(env, { exitCode: 1, extra: '"perfBudgetFailed":true,' });
+    expect([slow.status, slow.pushed]).toEqual([1, false]);
+    expect(slow.outputs).toMatch(/status<<.*\nfail/);
+    expect(slow.calls).toMatch(/refused=A page is over its performance budget, so the new baselines were not published/);
   });
 });
