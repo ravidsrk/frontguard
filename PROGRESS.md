@@ -2,6 +2,14 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[19:17] Phase 7 of 7: Fix until done
+Done: full check of everything passed after audit 50
+Now: audit 51 with four reviewers
+Next: fix what it finds. Clean audits in a row: 0 of 2
+Issues: 1349 fixed / 0 open / 3 blocked / 1 on the roadmap / 1353 total
+Checks: build, types, lint, tests, browser: all pass (Lighthouse 98 to 100, 0 vulnerabilities)
+Commit: a8e3a75 Rebuild the sample report
+
 [18:58] Phase 7 of 7: Fix until done
 Done: audit 50 found 9 points (R-1153..R-1161), one of them medium: a renamed GitHub repository lost its baselines. All are fixed.
 Now: full check of everything
