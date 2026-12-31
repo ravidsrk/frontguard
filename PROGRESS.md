@@ -8,7 +8,7 @@ Now: the full check on everything together.
 Next: audit 48. Two rounds in a row have to find nothing; so far 0 of 2.
 Issues: 1312 fixed / 0 open / 3 blocked / 1 on the roadmap / 1316 total
 Checks: types, lint and tests of the changed parts pass; build, full tests and browser running
-Decisions or problems: 7 of the 20 came from the fixes of the last round
+Decisions or problems: 8 of the 20 came from the fixes of the last round
 
 [15:55] Phase 7 of 7: Fix until done
 Done: 11 findings of audit 47 (hosted, docs, command line), 2 medium, all fixed.
