@@ -499,6 +499,22 @@ describe('ConsoleReporter', () => {
     expect(columns[0]).toBeLessThan(120);
   });
 
+  // R-1120
+  it('fits the table into a narrow terminal', () => {
+    const real = { columns: process.stdout.columns, isTTY: process.stdout.isTTY };
+    Object.assign(process.stdout, { columns: 40, isTTY: true });
+    try {
+      const reporter = new ConsoleReporter();
+      reporter.onComplete(makeRunResult([375, 1440].map((viewport) => makeDiff({ route: { path: '/a-long-name/of-a-page/checkout', label: '', discoveredVia: 'config' }, viewport }))));
+      const lines = collectOutput(logSpy).replace(/\u001b\[[0-9;]*m/g, '').split('\n');
+      const at = lines.findIndex((line) => /^ {2}Route .*1440px/.test(line));
+      expect(lines[at + 2]).toMatch(/^ {2}\/a-.*…/);
+      for (const line of lines.slice(at, at + 3)) expect(line.trimEnd().length, line).toBeLessThanOrEqual(40);
+    } finally {
+      Object.assign(process.stdout, real);
+    }
+  });
+
   it('shows multiple viewport columns in route table', () => {
     const reporter = new ConsoleReporter();
     const result = makeRunResult([

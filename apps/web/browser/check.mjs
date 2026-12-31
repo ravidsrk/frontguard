@@ -443,6 +443,15 @@ const JOURNEYS = {
     assert.match(await page.title(), /^Where to find Frontguard/);
     assert.equal(await withDocs(), 1, 'the docs come in one file');
   },
+  // R-1121
+  'the printed brand page shows each color and its code': async (browser, base, faults) => {
+    const page = await open(browser, 'desktop', faults);
+    await page.goto(`${base}/brand`);
+    await page.emulateMedia({ media: 'print' });
+    const dark = await page.evaluate(() => [...document.querySelectorAll('.fg-colors li > span:first-child, .fg-lockups > .film')].filter((el) => getComputedStyle(el).printColorAdjust !== 'exact' || getComputedStyle(el).backgroundColor === 'rgba(0, 0, 0, 0)').length);
+    assert.equal(dark, 0);
+    assert.ok(await page.getByText('#e8862e').first().isVisible());
+  },
   'an address that does not exist says so and leads back': async (browser, base, faults) => {
     const page = await open(browser, 'phone', faults);
     const response = await page.goto(`${base}/no-such-page`);

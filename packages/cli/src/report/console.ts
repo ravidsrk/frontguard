@@ -337,12 +337,13 @@ export class ConsoleReporter implements Reporter {
     const browserColWidth = browsers.length > 1
       ? Math.max(10, ...browsers.map((browser) => browser.length + 2))
       : 0;
-    const room = Math.max(30, terminalWidth() - 2 - browserColWidth - viewports.length * 9);
+    const room = Math.max(14, terminalWidth() - 2 - browserColWidth - viewports.length * 9);
     const label = (route: string, mode: string): string => {
       const suffix = sanitizeConsoleText(mode && ` (${mode})`);
       return shortenMiddle(sanitizeConsoleText(route), Math.max(12, room - 2 - displayWidth(suffix))) + suffix;
     };
-    const routeColWidth = Math.max(30, ...routes.flatMap((route) => modeKeys.map((mode) => displayWidth(label(route, mode)) + 2)));
+    // As wide as the names need, and at least 30 where there is room for it.
+    const routeColWidth = Math.max(Math.min(30, room), ...routes.flatMap((route) => modeKeys.map((mode) => displayWidth(label(route, mode)) + 2)));
     const browserHeader = browserColWidth > 0 ? chalk.bold(padRight('Browser', browserColWidth)) : '';
     const header = `  ${chalk.bold(padRight('Route', routeColWidth))}${browserHeader}${vpHeaders.join(' ')}`;
     console.log(header);

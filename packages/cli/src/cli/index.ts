@@ -13,6 +13,7 @@
  * @module cli/index
  */
 
+import chalk from 'chalk';
 import { Command, CommanderError, Option } from 'commander';
 import { configError, configSchema, duplicateBaselineKeyMessage, loadConfig, loadConfigOr } from '../core/config.js';
 import { runPipeline, runJudgePipeline, updateBaselines } from '../core/pipeline.js';
@@ -334,6 +335,9 @@ export async function main(argv?: string[]): Promise<number> {
     return dockerExit;
   }
 
+  // See https://no-color.org. Chalk knows the option by itself, but not the variable.
+  if (process.env.NO_COLOR || argv?.includes('--no-color')) chalk.level = 0;
+
   // Set before the commands are added, because they copy it.
   const program = new Command().exitOverride();
 
@@ -341,7 +345,8 @@ export async function main(argv?: string[]): Promise<number> {
     .name('frontguard')
     .description('Local visual regression testing with reviewed git baselines and optional model-assisted analysis')
     .version(VERSION)
-    .option('--no-telemetry', 'Disable anonymous usage telemetry');
+    .option('--no-telemetry', 'Disable anonymous usage telemetry')
+    .option('--no-color', 'Print without colors, as NO_COLOR=1 does');
 
   /** Reads `telemetry` from config if present; fails closed to `false` on unreadable config. */
   const readTelemetryConfig = async (configPath?: string): Promise<boolean | undefined> => {
@@ -1132,6 +1137,7 @@ export async function main(argv?: string[]): Promise<number> {
   // `--url` can have several, with a comma between them. The preview of a deployment comes from the environment.
   knowLogins([...(argv ?? process.argv), ...Object.entries(process.env).flatMap(([name, value = '']) => (/^FRONTGUARD_|URL$/.test(name) ? [value] : []))]
     .flatMap((text) => [text.replace(/^--[\w-]+=/, ''), ...text.replace(/^--[\w-]+=/, '').split(',')]));
+  for (const command of program.commands) command.addOption(new Option('--no-color').hideHelp());
   const args = (argv ?? process.argv).slice(2);
   // Options in front belong to `run`. One with a value ends the search, because its value is not a command.
   const flags = [...program.options, ...program.commands[0]!.options].filter(({ required, optional }) => !required && !optional).map(({ long }) => long);

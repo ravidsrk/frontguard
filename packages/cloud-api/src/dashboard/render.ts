@@ -1211,7 +1211,7 @@ export function renderDiffViewer(data: DiffViewerData): string {
     </fieldset>
     <label class="slide"><span id="slider-name">Strength</span><input type="range" id="stage-slider" min="0" max="100" value="50"/></label>` : ''}
     <button type="button" id="paint" aria-expanded="false" aria-controls="region-form"${data.mayIgnore === false ? ' hidden' : ''}>Ignore a region <kbd>I</kbd></button>
-    <label class="switch"><input type="checkbox" id="keys-on" checked/>Letter keys</label>
+    <label class="switch"${data.mayAnswer === false && data.mayIgnore === false ? ' hidden' : ''}><input type="checkbox" id="keys-on" checked/>Letter keys</label>
   </div>
 
   <form id="region-form" class="sheet" tabindex="-1" aria-label="Ignore a region" hidden>

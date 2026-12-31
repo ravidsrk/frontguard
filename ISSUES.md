@@ -1359,3 +1359,12 @@ Paths without a package are under packages/cli/src.
 | R-1113 | cli utils/local-https.ts | Behind a proxy the pages open, but prune-baselines and Storybook say that nothing answers | Audit 47 command line: HTTP_PROXY | low | Fixed: done, with a test unless only words changed |
 | R-1114 | cli plugins/third-party-scripts.ts | Scripts of Partytown are missing from the list (gap of R-1089) | Audit 47 command line, suspicion | low | Fixed: done, with a test unless only words changed |
 | R-1115 | cli render/docker.ts | A comment says that shards split the pages of a run, which nothing does | Audit 47 command line, suspicion | cosmetic | Fixed: done, with a test unless only words changed |
+| R-1116 | cloud-api routes/dashboard.ts renderHtmlWithCsp | The guard against double clicks drops a click on another form, and a corrected form after Stop (gap of R-1099) | Audit 47 design | low | Fixed: done, with a test unless only words changed |
+| R-1117 | cli report.client.js | Steady clicks on Yes, keep it count only once (gap of R-1097) | Audit 47 design: 6 clicks 300 ms apart decide 1 | low | Fixed: done, with a test unless only words changed |
+| R-1118 | cli report.client.js | A double click on Undo takes back two answers | Audit 47 design | cosmetic | Fixed: done, with a test unless only words changed |
+| R-1119 | cli/index.ts | NO_COLOR is ignored and --no-color refused | Audit 47 design | low | Fixed: done, with a test unless only words changed |
+| R-1120 | cli report/console.ts | The table of results breaks in a narrow terminal | Audit 47 design: 40 and 56 columns | cosmetic | Fixed: done, with a test unless only words changed |
+| R-1121 | web brand page | Printed, the color boxes are empty and have no codes | Audit 47 design | cosmetic | Fixed: done, with a test unless only words changed |
+| R-1122 | cloud-api dashboard/render.ts | A viewer gets the Letter keys switch, which does nothing for them | Audit 47 design | cosmetic | Fixed: done, with a test unless only words changed |
+| R-1123 | cli report.client.js | The letter keys do nothing with Caps Lock on | Audit 47 design, suspicion | cosmetic | Fixed: done, with a test unless only words changed |
+| R-1124 | cloud-api alerts/index.ts | The 95% email says Upgrade your plan where nothing can be bought | Audit 47 design, suspicion; only the words changed | cosmetic | Fixed: done, with a test unless only words changed |

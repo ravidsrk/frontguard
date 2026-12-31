@@ -1040,6 +1040,10 @@ h1:focus { outline: none; }
   .fg-split, .fg-split-seam > span { color-scheme: dark; print-color-adjust: exact; }
   .fg-brand > span, .fg-btn, .fg-split-seam, .fg-ring, .fg-frame-shot { print-color-adjust: exact; }
   .fg-skip-link, .fg-nav-links, .fg-nav-toggle, .fg-nav-menu, .fg-nav .fg-btn, .fg-copy, .fg-theme, .fg-docs-nav, .fg-docs-bar, .fg-docs-toc, .fg-matrix-pick, .fg-split-seam i, .fg-split input { display: none; }
+  .fg-colors .fg-copy { display: block; }
+  .fg-lockups > div, .fg-colors li > span:first-child { print-color-adjust: exact; }
+  .fg-lockups > .film { color-scheme: dark; background: var(--film); }
+  .fg-colors li { break-inside: avoid; }
   .fg-nav { position: static; }
   .fg-strip { flex-wrap: wrap; }
   .fg-code pre { overflow: visible; white-space: pre-wrap; overflow-wrap: anywhere; }

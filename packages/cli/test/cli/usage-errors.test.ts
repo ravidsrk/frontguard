@@ -1,3 +1,4 @@
+import chalk from 'chalk';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
@@ -65,6 +66,24 @@ describe('the command line', () => {
     expect(await run('init', '--yes', '--format', 'yaml')).toBe(2);
     expect(readdirSync(dir)).toEqual([]);
   });
+
+  // R-1119
+  it.each([[['doctor'], { NO_COLOR: '1' }], [['doctor', '--no-color'], {}], [['--no-color', 'doctor'], {}]])('prints without colors: %j %j', async (args, env) => {
+    vi.stubEnv('NO_COLOR', '');
+    for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
+    const level = chalk.level;
+    chalk.level = 3;
+    const said = [vi.mocked(process.stdout.write), vi.mocked(process.stderr.write), ...(['log', 'info', 'warn', 'error'] as const).map((name) => vi.spyOn(console, name).mockImplementation(() => {}))];
+    try {
+      await run(...args);
+      const text = said.flatMap((spy) => spy.mock.calls.map(String)).join('\n');
+      expect(text).toContain('Node');
+      expect(text).not.toContain('\u001b[');
+    } finally {
+      chalk.level = level;
+      vi.unstubAllEnvs();
+    }
+  }, 30_000);
 
   it('prints only JSON with --output json, also when a plugin prints', async () => {
     server = createServer((_req, res) => res.setHeader('content-type', 'text/html').end('<h1>Hi</h1>'));

@@ -651,7 +651,7 @@ $ npx -p @frontguard/cli playwright install chromium`,
         ],
       ],
     )}${h2('Options for run')}${p(
-      `These replace the matching setting in your config for one run. A page that has a ${ic('viewport')}, ${ic('colorScheme')} or ${ic('modes')} of its own keeps it, and a color scheme in the ${ic('modes')} of your config wins over ${ic('--color-scheme')}. ${ic('frontguard run --help')} lists nearly all of them, and ${ic('frontguard --help')} has ${ic('--no-telemetry')}.`,
+      `These replace the matching setting in your config for one run. A page that has a ${ic('viewport')}, ${ic('colorScheme')} or ${ic('modes')} of its own keeps it, and a color scheme in the ${ic('modes')} of your config wins over ${ic('--color-scheme')}. ${ic('frontguard run --help')} lists nearly all of them, and ${ic('frontguard --help')} has ${ic('--no-telemetry')} and ${ic('--no-color')}.`,
     )}${reference(
       ['Option', 'Value', 'What it does'],
       [
@@ -699,6 +699,7 @@ $ npx -p @frontguard/cli playwright install chromium`,
           `${ic('judge')} asks a model about the design instead of comparing. It is experimental and needs ${ic('--experimental')} too.`,
         ],
         ['--no-telemetry', '', `Sends no ${a('/docs/cli/environment#usage-events', 'usage events')}, also when your config turns them on.`],
+        ['--no-color', '', `Prints without colors, as ${ic('NO_COLOR=1')} in your environment does.`],
         ['--verbose', '', 'Also prints what each stage is doing.'],
         ['--debug', '', 'Prints more, for a bug report.'],
         [

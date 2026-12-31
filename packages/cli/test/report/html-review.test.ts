@@ -225,8 +225,23 @@ describe('HTML report in a browser', () => {
     for (let i = 0; i < 4; i++) await page.keyboard.down('Enter');
     await page.keyboard.up('Enter');
     expect(await progress.textContent()).toBe('3 of 6 decided');
-    // R-1103: the letter of the dashboard.
-    await page.keyboard.press('r');
+    // R-1117: quick work counts every click.
+    const button = (await page.getByRole('button', { name: 'Yes, keep it' }).boundingBox())!;
+    const cdp = await page.context().newCDPSession(page);
+    for (let clickCount = 1; clickCount <= 2; clickCount++) {
+      for (const type of ['mousePressed', 'mouseReleased'] as const) await cdp.send('Input.dispatchMouseEvent', { type, x: button.x + 9, y: button.y + 9, button: 'left', clickCount });
+      await page.waitForTimeout(450);
+    }
+    expect(await progress.textContent()).toBe('5 of 6 decided');
+    // R-1118
+    await page.getByRole('button', { name: 'Undo' }).dblclick();
+    expect(await progress.textContent()).toBe('4 of 6 decided');
+    await page.getByRole('button', { name: 'Undo' }).focus();
+    for (let i = 0; i < 4; i++) await page.keyboard.down('Enter');
+    await page.keyboard.up('Enter');
+    expect(await progress.textContent()).toBe('3 of 6 decided');
+    // R-1103: the letter of the dashboard. R-1123: also with Caps Lock.
+    await page.keyboard.press('R');
     expect(await page.locator('#undo span').textContent()).toMatch(/^Bug: /);
   });
 

@@ -1174,6 +1174,20 @@ describe('a person with a browser', () => {
     await old.getByRole('button', { name: 'Resume' }).waitFor();
     expect((await store.getMonitor('twice'))!.enabled).toBe(false);
 
+    // R-1116: a click on another form counts, also while the server still works on the first.
+    for (const id of ['slow-a', 'slow-b']) await store.createMonitor({ ...monitor(id, id), userId: 'twice' });
+    await page.goto(`${origin}/dashboard`);
+    await page.route('**/toggle', async (route) => {
+      await new Promise((done) => setTimeout(done, 400));
+      await route.continue();
+    });
+    const first = page.waitForRequest(/slow-a\/toggle/);
+    await page.locator('form[action*="slow-a"] button').click({ noWaitAfter: true });
+    await first;
+    await page.locator('form[action*="slow-b"] button').click();
+    await vi.waitFor(async () => expect((await store.getMonitor('slow-b'))!.enabled).toBe(false));
+    await page.unroute('**/toggle');
+
     await store.createTeam({ id: 'joined', name: 'Joined', plan: 'business', createdAt: ago(9000) }, 'ann');
     await store.createInvitation({ id: 'i', teamId: 'joined', email: 'twice@example.com', role: 'viewer', token: 'tok-twice', createdAt: ago(9), expiresAt: ago(-900) });
     await page.goto(`${origin}/dashboard/invite/tok-twice`);
@@ -1206,6 +1220,8 @@ describe('a person with a browser', () => {
       expect(await page.getByRole('button', { name: 'Ignore a region' }).count()).toBe(user === 'looks' ? 0 : 1);
       await page.keyboard.press('i');
       expect(await page.locator('#region-form').isVisible()).toBe(user !== 'looks');
+      // R-1122
+      expect(await page.getByLabel('Letter keys').isVisible()).toBe(user !== 'looks');
       await page.goto(`${origin}/dashboard/settings/masks`);
       expect(await page.getByText('where you are a viewer, you cannot').count()).toBe(user === 'looks' ? 1 : 0);
       await page.context().close();

@@ -483,7 +483,7 @@ export async function sendUsageWarningEmail(
     ? 'You are about to hit your monthly limit. Additional runs will be rejected once you reach 100%.'
     : "You're approaching your monthly limit. Consider upgrading to avoid interruption."}
 </p>
-<p><a href="https://frontguard.dev/pricing">Upgrade your plan →</a></p>`;
+<p><a href="https://frontguard.dev/pricing">See the plans →</a></p>`;
   return postEmail(env, { to: recipients, subject, html, tags: [{ name: 'kind', value: `usage-${tone}` }] }, fetchImpl);
 }
 

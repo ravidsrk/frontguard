@@ -145,9 +145,10 @@ function renderHtmlWithCsp(
   const isOpened = c.req.method === 'GET';
   if (isOpened) c.header('Cache-Control', 'no-store');
   const nonce = cspNonce ?? (/<nav |<form [^>]*method="post"/.test(html) ? generateCspNonce() : undefined);
-  // A double click sends a form once. After ten seconds without an answer, somebody can try again.
+  // A double click sends a form once. Another form, or other values in it, is another request. After ten seconds
+  // without an answer, somebody can try again.
   const once = nonce
-    ? `<script nonce="${nonce}">(function(){ var sent = 0; addEventListener('submit', function(e){ if (e.defaultPrevented) return; if (Date.now() - sent < 10000) e.preventDefault(); else sent = Date.now(); }); addEventListener('pageshow', function(){ sent = 0; }); })();</script>`
+    ? `<script nonce="${nonce}">(function(){ var sent = {}; addEventListener('submit', function(e){ if (e.defaultPrevented) return; var what = [e.submitter && e.submitter.formAction || e.target.action, new URLSearchParams(new FormData(e.target))].join(' '); if (Date.now() - (sent[what] || 0) < 10000) e.preventDefault(); else sent[what] = Date.now(); }); addEventListener('pageshow', function(){ sent = {}; }); })();</script>`
     : '';
   const again = nonce && isOpened
     ? `<script nonce="${nonce}">(function(){ var shown = Date.now(); addEventListener('submit', function(){ try { sessionStorage.setItem('fg-sent', Date.now()); } catch (e) {} }, true); addEventListener('pageshow', function(e){ var sent = 0; try { sent = Number(sessionStorage.getItem('fg-sent')); } catch (e) {} if (e.persisted && sent >= shown) location.reload(); }); })();</script>`

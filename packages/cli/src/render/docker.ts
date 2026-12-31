@@ -79,6 +79,7 @@ export const FORWARDED_ENV_VARS: readonly string[] = [
   'DAYTONA_API_KEY',
   // A plugin or a config can read which part of the pages this job has.
   'FRONTGUARD_SHARD',
+  'NO_COLOR',
   'CI',
   'GITLAB_CI',
   'CIRCLECI',
