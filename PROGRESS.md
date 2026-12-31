@@ -2,6 +2,14 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[20:09] Phase 7 of 7: Fix until done
+Done: full check of everything passed after audit 51
+Now: audit 52 with four reviewers
+Next: fix what it finds. Clean audits in a row: 0 of 2
+Issues: 1358 fixed / 0 open / 3 blocked / 1 on the roadmap / 1362 total
+Checks: build, types, lint, tests, browser: all pass (Lighthouse 98 to 100, 0 vulnerabilities)
+Commit: 45a924c Rebuild the sample report
+
 [19:51] Phase 7 of 7: Fix until done
 Done: audit 51 found 9 points (R-1162..R-1170), one of them high: with a saved login the search for pages opened the "Log out" link, and login pages became the baselines. All are fixed.
 Now: full check of everything
