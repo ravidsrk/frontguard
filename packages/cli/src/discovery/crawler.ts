@@ -135,6 +135,8 @@ function isDeletingFile(part: string): boolean {
   const words = name?.toLowerCase().split(/[-_]+/) ?? [];
   return words[0] !== 'how' && (words.at(-1) === 'del' || words.some((word) => DELETING_WORD.test(word)));
 }
+/** Three or more words of which the last is no verb, such as `remove-old-paint.php`. */
+const ARTICLE_FILE = /^[a-z\d]+(?:-[a-z\d]+)+-(?!(?:del|delete|remove|destroy|unsubscribe)\.)[a-z\d]+\.\w+$/i;
 /** What tells one part of a list from another is no id. */
 const LIST_PART = /(?:^|&)(?:page|offset|limit|sort)=[^&]*/gi;
 
@@ -148,18 +150,18 @@ export function deletesSomething(name: string, hasLogin: boolean): boolean {
   if (query.split(/[&=]/).some((part) => DELETES.test(part) || part === 'del')) return true;
   const parts = [...path.split('/'), ...hash.split(/[#/?&=]/)].filter(Boolean);
   return parts.some((part, i) => {
-    if (isDeletingFile(part)) return true;
     const isBeforeId = [...parts.slice(i + 1), ...query.replace(LIST_PART, '').split(/[&=]/)].some(hasId);
     if (isBeforeId && /(?:[-_](?:delete|remove|destroy)|^del)$/i.test(part)) return true;
+    const before = parts.slice(0, i);
+    const isText = (it: string): boolean => (hasLogin ? READ_ONLY : ARTICLES).test(it) && !before.some((folder) => ADMIN.test(folder));
+    const isArticle = before.some(isText);
+    if (isDeletingFile(part) && !(isArticle && !isBeforeId && ARTICLE_FILE.test(part))) return true;
     const [verb] = DELETES.exec(part) ?? [];
     if (!verb) return false;
     if (/^trash[-_]?(?:can|bag|bin)s?(?![a-z])/i.test(part)) return false;
-    const before = parts.slice(0, i);
-    const isText = (it: string): boolean => (hasLogin ? READ_ONLY : ARTICLES).test(it) && !before.some((folder) => ADMIN.test(folder));
     const words = part.slice(verb.length).replace(/\.[a-z]+$/, '').split(/[-_.]|(?=[A-Z][a-z])/).filter(Boolean);
     const nouns = words.filter((word) => !/\d/.test(word)).length;
     if (isBeforeId || (nouns < 2 && words.length > nouns)) return true;
-    const isArticle = before.some(isText);
     // Its own id, such as in `delete-blog-post-12`, but not a year or a version in the name of an article.
     if (words.some((word, at) => hasId(word) && !(isArticle && (at < words.length - 1 || /^(?:19|20)\d\d$/.test(word))))) return true;
     if (nouns < 2 && before.some(hasId)) return true;

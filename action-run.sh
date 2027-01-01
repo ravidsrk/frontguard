@@ -28,9 +28,11 @@ IN_URL="${IN_URL:-}"
 IN_PREVIEW_URL="${IN_PREVIEW_URL:-}"
 IN_ROUTES="${IN_ROUTES:-}"
 IN_VIEWPORTS="${IN_VIEWPORTS:-}"
-IN_VIEWPORTS="${IN_VIEWPORTS// /}"
 IN_BROWSERS="${IN_BROWSERS:-}"
-IN_BROWSERS="${IN_BROWSERS// /}"
+# Not every space: `375 1440` would become one very wide screen.
+without_list_spaces() { sed -E 's/ *, */,/g; s/^ +//; s/ +$//' <<< "$1"; }
+IN_VIEWPORTS="$(without_list_spaces "$IN_VIEWPORTS")"
+IN_BROWSERS="$(without_list_spaces "$IN_BROWSERS")"
 IN_THRESHOLD="${IN_THRESHOLD:-}"
 IN_CONFIG="${IN_CONFIG:-}"
 IN_UPDATE_BASELINES="${IN_UPDATE_BASELINES:-}"

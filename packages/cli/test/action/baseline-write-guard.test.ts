@@ -133,6 +133,12 @@ describe('result output of the Action', () => {
     expect(args).toContain('--browsers\nchromium,firefox\n');
   });
 
+  // R-1278
+  it('refuses a list without a comma, which would be one very wide screen', () => {
+    expect(runAction({ IN_VIEWPORTS: '375 1440' }).status).toBe(1);
+    expect(runAction({ IN_VIEWPORTS: ' 375 ,  1440 ' }).args).toContain('--viewports\n375,1440\n');
+  });
+
   it('holds the whole result', () => {
     const { outputs, fullResult } = runAction({}, { extra: '"diffs":["a"],' });
     expect(outputs).toContain('"diffs":["a"]');

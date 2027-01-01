@@ -125,6 +125,8 @@ describe('CLI', () => {
     const { exitCode, stdout, stderr } = await runCliAsync(['update-baselines', '--confirm-baselines', '--undo', '--routes', '/pricing'], dir, process.env);
     expect(exitCode).toBe(2);
     expect(stdout + stderr).toContain('--undo takes back the whole last save. It does not work with --routes');
+    // R-1285: without its confirmation too, so that nobody confirms it in vain.
+    expect((await runCliAsync(['update-baselines', '--undo', '--routes', '/pricing'], dir, process.env)).stderr).toContain('It does not work with --routes');
   });
 
   it('--debug promises no traces, for there are none', () => {

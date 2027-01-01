@@ -663,7 +663,8 @@ export async function main(argv?: string[]): Promise<number> {
     .option('--verbose', 'Also print what each stage is doing')
     .option('--debug', 'Debug output')
     .action(async (opts) => {
-      const writeBlock = baselineWriteBlockReason({
+      const part = opts.undo && ['routes', 'viewports', 'browsers'].find((name) => opts[name]);
+      const writeBlock = !part && baselineWriteBlockReason({
         writing: true,
         confirmBaselines: opts.confirmBaselines === true,
         judgeMode: opts.mode === 'judge',
@@ -683,7 +684,6 @@ export async function main(argv?: string[]): Promise<number> {
         }
 
         if (opts.undo) {
-          const part = ['routes', 'viewports', 'browsers'].find((name) => opts[name]);
           if (part) throw new SetupError(`--undo takes back the whole last save. It does not work with --${part}`);
           await undoBaselines(opts.config);
           exitCode = 0;
