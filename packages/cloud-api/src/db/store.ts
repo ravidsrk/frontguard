@@ -238,7 +238,10 @@ export interface Store extends MonitorStore, TeamStore, MaskStore, AttachmentSto
   getStoredRun(id: string): Promise<StoredRun | null>;
   /** Moves a queued run to `running`. False when it was already started, so work is done once, and when it is hidden. */
   startRun(id: string, at: string): Promise<boolean>;
-  /** Ids of runs still queued since before `queuedBefore` or running since before `startedBefore`, and of queued ones that are hidden. */
+  /**
+   * Ids of runs still queued since before `queuedBefore` or running since before `startedBefore`, and of queued ones that are hidden.
+   * Not those that have ended and wait until their account is open again.
+   */
   listStaleRuns(queuedBefore: string, startedBefore: string, limit: number): Promise<string[]>;
   /** Fails a run that is still queued or running and gives back what its job reserved, both or neither. False when it finished meanwhile. */
   failUnfinishedRun(id: string, error: string, hasBaseline?: boolean): Promise<boolean>;
@@ -586,6 +589,11 @@ export class InMemoryStore implements Store {
     return false;
   }
 
+  private waitsToBeStored(runId: string): boolean {
+    const userId = this.pendingRunUpdates.get(runId)?.userId;
+    return userId !== undefined && this.closedWrites.has(userId);
+  }
+
   private async flushPendingRunUpdates(userId: string): Promise<void> {
     const pending = [...this.pendingRunUpdates.entries()].filter(([, item]) => item.userId === userId);
     for (const [runId, item] of pending) {
@@ -872,7 +880,7 @@ export class InMemoryStore implements Store {
       .filter(({ run, startedAt }) =>
         run.status === 'queued'
           ? run.createdAt < queuedBefore || this.isHidden(run)
-          : run.status === 'running' && (startedAt ?? run.createdAt) < startedBefore,
+          : run.status === 'running' && (startedAt ?? run.createdAt) < startedBefore && !this.waitsToBeStored(run.id),
       )
       .slice(0, limit)
       .map(({ run }) => run.id);

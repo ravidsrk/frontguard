@@ -882,6 +882,7 @@ export class D1Store implements Store {
            SELECT id FROM runs WHERE status = 'queued' AND (created_at < ? OR project_id IN (${DELETED_PROJECTS}))
            UNION ALL
            SELECT id FROM runs WHERE status = 'running' AND COALESCE(started_at, created_at) < ?
+             AND id NOT IN (SELECT run_id FROM pending_run_updates JOIN account_write_locks USING (user_id))
          ) ORDER BY random() LIMIT ?`,
       )
       .bind(queuedBefore, startedBefore, limit)

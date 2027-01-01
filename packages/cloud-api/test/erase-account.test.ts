@@ -628,4 +628,19 @@ describe.each(['sqlite', 'memory'] as const)('an erasure that ended without an a
     await reopenAbandonedErasures(store, new Date(Date.now() + 61 * 60_000));
     expect(await closed()).toEqual([false, true]);
   });
+
+  // R-1375
+  it('does not fail a run that ended while the account was closed', async () => {
+    const store = await openStore(kind);
+    await store.createUser({ id: 'stuck', plan: 'free', createdAt: '2026-01-01T00:00:00Z' });
+    await store.createRun({ ...makeRun('ended', 'late'), status: 'running' }, 'stuck');
+    await store.createRun({ ...makeRun('lost', 'late'), status: 'running' }, 'stuck');
+    await store.closeAccountWrites('stuck');
+    expect(await store.commitFinishedRun('stuck', { ...makeRun('ended', 'late'), status: 'completed' })).toBe('pending');
+    const later = '2099-01-01T00:00:00Z';
+    expect(await store.listStaleRuns(later, later, 9)).toEqual(['lost']);
+    await reopenAbandonedErasures(store, new Date(Date.now() + 61 * 60_000));
+    expect((await store.getRun('ended'))?.status).toBe('completed');
+    expect(await store.listStaleRuns(later, later, 9)).toEqual(['lost']);
+  });
 });
