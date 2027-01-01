@@ -28,7 +28,11 @@ export function getRouter() {
   router.subscribe('onBeforeLoad', ({ fromLocation, pathChanged }) => {
     if (fromLocation && pathChanged) document.documentElement.style.scrollBehavior = 'auto'
   })
+  // Between places of one page, Back and plain `#section` links stay with the browser.
+  let isBrowsersTurn = false
   router.subscribe('onRendered', ({ fromLocation, pathChanged, hrefChanged, toLocation }) => {
+    const isBrowsers = isBrowsersTurn
+    isBrowsersTurn = false
     requestAnimationFrame(() => {
       document.documentElement.style.removeProperty('scroll-behavior')
       // The router keeps the place only of a page on which it saw a scroll, and the reader can have scrolled before it was there.
@@ -39,7 +43,7 @@ export function getRouter() {
     if (!history.state?.__TSR_key) History.prototype.replaceState.call(history, toLocation.state, '')
     // A link inside the site loads no page, so put the reader at the top of the new one, as a browser would.
     // The first render of a page comes from itself to itself.
-    if (!fromLocation || fromLocation === toLocation || (!pathChanged && hrefChanged)) return
+    if (!fromLocation || fromLocation === toLocation || (isBrowsers && !pathChanged)) return
     // With a section in the link, at that section: the router scrolls to it and leaves the focus in the menu.
     const section = toLocation.hash ? document.getElementById(toLocation.hash) : null
     const heading = section ?? document.querySelector<HTMLElement>('#main-content h1, h1')
@@ -50,7 +54,13 @@ export function getRouter() {
     if (section) section.scrollIntoView()
     else window.scrollTo({ top: 0 })
   })
-  if (typeof document !== 'undefined') document.addEventListener('click', goThereAgain, true)
+  if (typeof document !== 'undefined') {
+    window.addEventListener('popstate', () => { isBrowsersTurn = true })
+    document.addEventListener('click', (event) => {
+      isBrowsersTurn = false
+      goThereAgain(event)
+    }, true)
+  }
   return router
 }
 

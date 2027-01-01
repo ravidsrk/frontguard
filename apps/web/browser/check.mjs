@@ -254,6 +254,22 @@ const JOURNEYS = {
       await away();
       await page.getByRole('contentinfo').getByRole('link', { name: 'Pricing' }).click();
       await page.waitForFunction(() => scrollY === 0);
+      // R-1408: the skip link leaves its `#` in the address, and the same link has to bring the keyboard along.
+      await openReady(page, `${base}/pricing`);
+      await page.keyboard.press('Tab');
+      await page.keyboard.press('Enter');
+      await page.waitForFunction(() => location.hash === '#main-content');
+      await page.getByRole('contentinfo').getByRole('link', { name: 'Pricing' }).focus();
+      await page.keyboard.press('Enter');
+      // The page may still be on its way to the footer, which leaves it a few pixels from the top.
+      await page.waitForFunction(() => scrollY < 20 && !location.hash && document.activeElement?.tagName === 'H1');
+      await openReady(page, `${base}/docs/quick-start`);
+      await away();
+      if (await contents.isVisible()) await contents.click();
+      await page.locator('a[href="#catch-a-change"]').last().click();
+      await page.waitForFunction(() => location.hash === '#catch-a-change');
+      await page.goBack();
+      await page.waitForFunction(() => !location.hash && scrollY > 2400 && document.activeElement?.tagName !== 'H1');
       await page.context().close();
     }
   },
