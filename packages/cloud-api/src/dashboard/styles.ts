@@ -87,7 +87,8 @@ export const FONT_PRELOAD = '<link rel="preload" href="/dashboard/archivo.woff2"
 const BASE = `
 *, *::before, *::after { box-sizing: border-box; }
 * { margin: 0; padding: 0; }
-body { background: var(--bg); color: var(--body); font: 400 var(--t-sm)/1.5 var(--sans); }
+/* Some computers round the width of every letter, and then rows that just fit would wrap. */
+body { background: var(--bg); color: var(--body); font: 400 var(--t-sm)/1.5 var(--sans); text-rendering: geometricPrecision; }
 h1, h2, h3 { color: var(--ink); text-wrap: balance; overflow-wrap: anywhere; }
 h1 { font-size: var(--t-2xl); font-weight: 700; font-stretch: 80%; line-height: 1; letter-spacing: -0.015em; }
 h1:focus { outline: none; }
@@ -191,7 +192,7 @@ export const DASHBOARD_STYLES = `${TOKENS}${BASE}
 }
 
 /* ---- Buttons and fields ------------------------------------------------ */
-button { font: inherit; cursor: pointer; }
+button { font: inherit; text-rendering: inherit; cursor: pointer; }
 button, .btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--s2); min-height: var(--target); padding: var(--s1) var(--s4); border: 1px solid var(--line-strong); border-radius: var(--radius); background: transparent; color: var(--ink); font-weight: 600; text-decoration: none; white-space: nowrap; transition: background-color var(--quick), border-color var(--quick); }
 @media (hover: hover) { :is(button, .btn):hover { border-color: var(--ink); background: var(--raised); } }
 :is(button, .btn):active { background: var(--line); }
