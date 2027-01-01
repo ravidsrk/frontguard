@@ -166,8 +166,13 @@ Then run `npm run db:migrate:local`, sign in at `http://localhost:8787/auth/gith
 gives each an account of its own, so its runs are not in your dashboard. A run also needs `DAYTONA_API_KEY`; without it, runs fail and everything else works.
 
 Each account starts on the Free plan, which has no monitors. Unless you set up Stripe, nobody can buy a plan on your own server, so
-give your account the Business plan. That plan belongs to a team, so first create one team in the dashboard. Then save this as `plan.sql`,
-with your GitHub name in both places:
+give your account the Business plan. That plan belongs to a team, so first create one team, with the key you made:
+
+```sh
+curl http://localhost:8787/v1/teams -H 'Authorization: Bearer fg_your-key' -H 'Content-Type: application/json' -d '{"name": "My team"}'
+```
+
+Then save this as `plan.sql`, with your GitHub name in both places:
 
 ```sql
 UPDATE users SET plan = 'business' WHERE github_login = 'your-github-name';
