@@ -93,6 +93,7 @@ runs:
       run: |
         set -euo pipefail
         BROWSERS="${IN_BROWSERS:-chromium,firefox,webkit}"
+        BROWSERS="${BROWSERS// /}"
         if ! echo "$BROWSERS" | grep -Eq '^(chromium|firefox|webkit)(,(chromium|firefox|webkit))*$'; then
           echo "Invalid browsers input: $BROWSERS. The step that compares refuses it."
           exit 0
