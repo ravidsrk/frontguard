@@ -153,6 +153,20 @@ describe('the S3 package of the project', () => {
     vi.restoreAllMocks();
   });
 
+  // R-1388
+  it('does not wait for ever for a server that says nothing', async () => {
+    vi.doMock('@aws-sdk/client-s3', () => ({
+      S3Client: class { send = (_: unknown, { abortSignal }: { abortSignal: AbortSignal }) => new Promise((_done, fail) => abortSignal.addEventListener('abort', () => fail(new Error('Request aborted')))); },
+      PutObjectCommand: class {}, DeleteObjectCommand: class {},
+    }));
+    const ofMs = AbortSignal.timeout;
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => ofMs.call(AbortSignal, 20));
+    vi.resetModules();
+    const { createUploader: create } = await import('../../src/storage/image-upload.js');
+    await expect(create({ provider: 's3', bucket: 'b', accessKeyId: 'AK', secretAccessKey: 'SK' }).upload('k.png', Buffer.from('a'), 'image/png')).rejects.toThrow('the server did not take it within 60 seconds');
+    expect(timeout).toHaveBeenCalledWith(60_000);
+  });
+
   it('is used when the CLI has none of its own', async () => {
     const dir = tmp();
     const place = join(dir, 'node_modules', '@aws-sdk', 'client-s3');

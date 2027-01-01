@@ -216,7 +216,7 @@ async function readPage(page: Page, settled: () => Promise<unknown>): Promise<{ 
  */
 export async function discoverRoutes(
   config: FrontguardConfig,
-  found: Pick<Discovery, 'leftOut' | 'failing' | 'scope' | 'beyond' | 'excluded' | 'idleLogin'> & { redirects?: Map<string, string> } = { leftOut: new Map(), failing: new Set() },
+  found: Pick<Discovery, 'leftOut' | 'failing' | 'scope' | 'beyond' | 'deeper' | 'excluded' | 'idleLogin'> & { redirects?: Map<string, string> } = { leftOut: new Map(), failing: new Set() },
 ): Promise<Route[]> {
   const { leftOut } = found;
   const excluded = (found.excluded ??= new Set());
@@ -624,13 +624,7 @@ export async function discoverRoutes(
     );
   }
 
-  const deeper = [...new Set([...tooDeep].filter((url) => !visited.has(url)).map(nameOf))];
-  if (deeper.length > 0) {
-    logger.note(
-      `Not opened, because more than ${plural(maxDepth, 'link')} from ${nameOf(startCanonical)}: ${deeper.slice(0, 3).join(', ')}${deeper.length > 3 ? `, and ${deeper.length - 3} more` : ''}. ` +
-        'One that has a baseline is checked all the same. To check them, raise discover.maxDepth, or list your pages under routes',
-    );
-  }
+  found.deeper = { pages: new Set([...tooDeep].filter((url) => !visited.has(url)).map(nameOf)), limit: maxDepth, start: nameOf(startCanonical) };
 
   if (routes.length === 1 && leftOut.size + excluded.size + outside.size === 0 && maxDepth > 0 && maxRoutes > 1) {
     const start = nameOf(startCanonical);

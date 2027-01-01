@@ -110,6 +110,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Playwright plugin: `targetSelector` names the right element on phones, sharp screens and with `fullPage: false` on a scrolled page. Before, it could name one further down.
+- Report: on a right-to-left page that is wider than the screen, the element named for a change is the right one.
+- A run no longer waits for ever for an S3 server that takes an image and does not answer. After 60 seconds it goes on without the images.
+- The note about pages that are too many links away leaves out those with a baseline, because they are checked.
 - Terminal: after a run with only new pages, the next step no longer speaks of changes to compare.
 - Dashboard: a monitor that needs a look keeps its place in the list when you pause it.
 - The email at 80% of the monthly runs says what happens at 100%, and no longer advises to upgrade where nothing can be bought.

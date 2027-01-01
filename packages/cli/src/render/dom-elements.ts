@@ -93,6 +93,10 @@ export async function extractDomElementBoxes(
         const SECRET = '[data-frontguard-redacted],[data-frontguard-redact],[data-sensitive]';
         const scrollX = typeof window !== 'undefined' ? window.scrollX || 0 : 0;
         const scrollY = typeof window !== 'undefined' ? window.scrollY || 0 : 0;
+        // A page that reads from right to left grows to the left, and its picture begins there.
+        const root = document.documentElement;
+        const isRtl = typeof window !== 'undefined' && typeof window.getComputedStyle === 'function' && root && window.getComputedStyle(document.body ?? root)?.direction === 'rtl';
+        const left = isRtl ? root.clientWidth - root.scrollWidth : 0;
         const elements = document.querySelectorAll('*');
         const results: DOMElementBox[] = [];
 
@@ -208,7 +212,7 @@ export async function extractDomElementBoxes(
             ...(testId ? { testId } : {}),
             ...(textPreview ? { textPreview } : {}),
             bbox: {
-              x: Math.round(rect.left + scrollX),
+              x: Math.round(rect.left + scrollX - left),
               y: Math.round(rect.top + scrollY),
               width: Math.round(rect.width),
               height: Math.round(rect.height),

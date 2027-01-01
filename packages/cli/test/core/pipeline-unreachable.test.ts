@@ -17,6 +17,7 @@ import {
   UnreachableBaseUrlError,
   runPipeline,
 } from '../../src/core/pipeline.js';
+import { Discovery } from '../../src/core/pipeline-pages.js';
 import { isOutOfMemoryError, MissingBaselinesError, MissingBrowserError, pagesNotFound, SetupError } from '../../src/core/pipeline-errors.js';
 import { discoverRoutes } from '../../src/discovery/crawler.js';
 import { renderPages } from '../../src/render/playwright.js';
@@ -223,7 +224,7 @@ it('has no color codes in the reason, which can go to a file', () => {
 // R-834, R-852 to R-854: a crawl that finds too few pages looks like a run that passes.
 describe('discoverRoutes: the links of the start page', () => {
   const NEXT = '<a href="/new">New</a>';
-  const crawl = async (pages: Record<string, string>, pageTimeout = 20_000, slow: Record<string, number> = {}, more: Partial<FrontguardConfig> = {}): Promise<string[]> => {
+  const crawl = async (pages: Record<string, string>, pageTimeout = 20_000, slow: Record<string, number> = {}, more: Partial<FrontguardConfig> = {}, found = new Discovery()): Promise<string[]> => {
     const app = createHttpServer((req, res) => {
       const address = req.url!.replace(/\?.*/, '');
       const body = pages[address];
@@ -231,7 +232,7 @@ describe('discoverRoutes: the links of the start page', () => {
     });
     await new Promise<void>((done) => app.listen(0, '127.0.0.1', done));
     try {
-      return (await discoverRoutes(testConfig({ baseUrl: `http://127.0.0.1:${(app.address() as AddressInfo).port}`, pageTimeout, discover: { startUrl: '/', maxDepth: 1, maxRoutes: 5, exclude: [] }, ...more }))).map(({ path }) => path);
+      return (await discoverRoutes(testConfig({ baseUrl: `http://127.0.0.1:${(app.address() as AddressInfo).port}`, pageTimeout, discover: { startUrl: '/', maxDepth: 1, maxRoutes: 5, exclude: [] }, ...more }), found)).map(({ path }) => path);
     } finally {
       app.closeAllConnections();
       app.close();
@@ -291,17 +292,12 @@ describe('discoverRoutes: the links of the start page', () => {
 
   // R-1371
   it('names the pages that are too many links away', async () => {
-    const note = vi.spyOn(logger, 'note').mockImplementation(() => {});
-    try {
-      const pages = { '/': '<a href="/a">A</a>', '/a': '<a href="/">Start</a><a href="/a/b">B</a><a href="/api/x">X</a><a href="/f.zip">F</a>', '/a/b': '<a href="/a/b/c">C</a>', '/a/b/c': 'C' };
-      expect(await crawl(pages)).toEqual(['/', '/a']);
-      expect(note.mock.calls.flat()).toEqual([expect.stringContaining('more than 1 link from /: /a/b. ')]);
-      note.mockClear();
-      expect(await crawl(pages, 20_000, {}, { discover: { startUrl: '/', maxDepth: 3, maxRoutes: 9, exclude: [] } })).toHaveLength(4);
-      expect(note).not.toHaveBeenCalled();
-    } finally {
-      note.mockRestore();
-    }
+    const pages = { '/': '<a href="/a">A</a>', '/a': '<a href="/">Start</a><a href="/a/b">B</a><a href="/api/x">X</a><a href="/f.zip">F</a>', '/a/b': '<a href="/a/b/c">C</a>', '/a/b/c': 'C' };
+    const found = new Discovery();
+    expect(await crawl(pages, 20_000, {}, {}, found)).toEqual(['/', '/a']);
+    expect(found.deeper).toEqual({ pages: new Set(['/a/b']), limit: 1, start: '/' });
+    expect(await crawl(pages, 20_000, {}, { discover: { startUrl: '/', maxDepth: 3, maxRoutes: 9, exclude: [] } }, found)).toHaveLength(4);
+    expect(found.deeper?.pages.size).toBe(0);
   }, 40_000);
 
   // R-899: Chrome can leave out the idle callback of a page that has painted.

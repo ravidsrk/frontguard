@@ -168,6 +168,13 @@ describe('the page of a test', () => {
     expect(await read()).toEqual(before);
   });
 
+  // R-1387
+  it('measures the boxes of a page that grows to the left from where its picture begins', async () => {
+    const { width } = page.viewportSize()!;
+    await page.setContent(`<html dir="rtl"><body style="margin:0"><div style="width:${width + 300}px;height:20px"></div><p id="right" style="width:100px;margin:0">a</p>`);
+    expect((await extractDomElementBoxes(page)).find(({ id }) => id === 'right')?.bbox.x).toBe(width + 200);
+  });
+
   it('has boxes whose words do not give a secret away', async () => {
     await page.setContent(`<main><p>Name</p><p class="own">${SECRET}</p></main>`);
     await coverPage(page, ['.own'], {});

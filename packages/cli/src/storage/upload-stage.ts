@@ -11,7 +11,7 @@
 
 import { createHash } from 'node:crypto';
 import type { FrontguardConfig, DiffResult } from '../core/types.js';
-import { createUploader, buildImageKey } from './image-upload.js';
+import { createUploader, buildImageKey, UploadTimeoutError } from './image-upload.js';
 import { cleanCommentKey } from '../utils/comment-key.js';
 import { logger } from '../utils/logger.js';
 
@@ -91,8 +91,9 @@ export async function uploadImages(
         logger.warn(
           `Image upload failed for ${diff.route.path} (${job.type}): ${
             err instanceof Error ? err.message : String(err)
-          }`,
+          }${err instanceof UploadTimeoutError ? '. The others are not tried' : ''}`,
         );
+        if (err instanceof UploadTimeoutError) return uploaded;
       }
     }
   }

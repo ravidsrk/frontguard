@@ -1,7 +1,10 @@
 /** A page with a baseline is checked until somebody prunes it. The answers it can give are in page-answers.test.ts. */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { runPruneBaselines } from '../../src/cli/prune-baselines.js';
+import { Discovery, lostPages } from '../../src/core/pipeline-pages.js';
 import { runPipeline } from '../../src/core/pipeline.js';
+import type { BaselineManifest } from '../../src/core/types.js';
+import { logger } from '../../src/utils/logger.js';
 import { app, errorOf, git, load, quiet, run, save, setUp, start, statusOf, type Source } from '../fixtures/page-app.js';
 import { writeFiles } from '../fixtures/helpers.js';
 
@@ -37,6 +40,23 @@ describe('a page with a baseline', () => {
     setUp('crawl', { discover: { startUrl: '/', maxRoutes: 1 } });
     await save('crawl');
     expect((await run('crawl')).notCheckedReasons).toEqual({ '/b': 'discover.maxRoutes is 1' });
+  });
+
+  // R-1389
+  it('is not named among the pages that are too many links away, because it is checked', async () => {
+    await saved('crawl');
+    const note = vi.spyOn(logger, 'note').mockImplementation(() => {});
+    try {
+      const manifest = JSON.parse(git('show', 'frontguard-baselines:manifest.json')) as BaselineManifest;
+      const config = await load('crawl');
+      for (const [pages, said] of [[['/b'], []], [['/b', '/c'], [expect.stringContaining('Not opened, because more than 1 link from /: /c. ')]]] as const) {
+        const found = Object.assign(new Discovery(), { via: 'crawl', deeper: { pages: new Set(pages), limit: 1, start: '/' } });
+        expect(lostPages([{ path: '/' }], manifest, config, found, () => undefined).map(({ path }) => path)).toEqual(['/b']);
+        expect(note.mock.calls.flat()).toEqual(said);
+      }
+    } finally {
+      note.mockRestore();
+    }
   });
 
   it('keeps the settings of a plugin that adds it', async () => {

@@ -574,9 +574,14 @@ async function compareVisual(
   // component's document-space origin so DOM boxes match component-local clusters.
   if (diff.clusters && diff.clusters.length > 0) {
     try {
-      const domBoxes = await page.evaluate((componentSelector: string | null) => {
-        let originX = 0;
-        let originY = 0;
+      const domBoxes = await page.evaluate(({ componentSelector, fullPage }: { componentSelector: string | null; fullPage: boolean }) => {
+        const root = document.documentElement;
+        // A page that reads from right to left grows to the left, and its picture begins there.
+        const isRtl = getComputedStyle(document.body ?? root).direction === 'rtl';
+        let originX = !fullPage ? window.scrollX : isRtl ? root.clientWidth - root.scrollWidth : 0;
+        let originY = !fullPage ? window.scrollY : 0;
+        // The picture is in pixels of the screen. A phone has two or three of them for each pixel of the page.
+        const scale = window.devicePixelRatio;
         let rootElements: Element[];
 
         if (componentSelector) {
@@ -624,14 +629,14 @@ async function compareVisual(
           }
           results.push({
             selector,
-            x: rect.left + window.scrollX - originX,
-            y: rect.top + window.scrollY - originY,
-            width: rect.width,
-            height: rect.height,
+            x: (rect.left + window.scrollX - originX) * scale,
+            y: (rect.top + window.scrollY - originY) * scale,
+            width: rect.width * scale,
+            height: rect.height * scale,
           });
         }
         return results;
-      }, opts.selector ?? null);
+      }, { componentSelector: opts.selector ?? null, fullPage: opts.fullPage !== false });
 
       if (Array.isArray(domBoxes) && domBoxes.length > 0) {
         for (const cluster of diff.clusters) {

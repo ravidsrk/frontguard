@@ -28,6 +28,8 @@ export class Discovery {
   scope?: string;
   /** Linked pages that the crawl had no room to look at. They can be many. */
   beyond?: { pages: Set<string>; limit: number };
+  /** Linked pages that are more than `limit` links from `start`. */
+  deeper?: { pages: Set<string>; limit: number; start: string };
   /** The first pages are the same for somebody without the saved login. */
   idleLogin?: boolean;
   /** Pages that were found and that `discover.exclude` leaves out. Absent when it does not apply. */
@@ -187,10 +189,24 @@ export function lostPages(...given: Parameters<typeof findLost>): Route[] {
   const lost = findLost(...given);
   warnAboutUselessExclude(found, config, manifest);
   const { pages = new Set<string>(), limit } = found.beyond ?? {};
-  for (const { path } of lost) for (const name of slashForms(path)) pages.delete(name);
+  for (const { path } of lost) for (const name of slashForms(path)) {
+    pages.delete(name);
+    found.deeper?.pages.delete(name);
+  }
+  nameDeeper(found.deeper);
   // Their names would fill the report, so only their number is in it.
   if (pages.size > 0) found.leftOut.set(plural(pages.size, 'more linked page'), `the crawl stops after ${limit} addresses`);
   return lost;
+}
+
+function nameDeeper(deeper: Discovery['deeper']): void {
+  if (!deeper?.pages.size) return;
+  const { limit, start } = deeper;
+  const names = [...deeper.pages];
+  logger.note(
+    `Not opened, because more than ${plural(limit, 'link')} from ${start}: ${names.slice(0, 3).join(', ')}${names.length > 3 ? `, and ${names.length - 3} more` : ''}. ` +
+      'To check them, raise discover.maxDepth, or list your pages under routes',
+  );
 }
 
 function findLost(
@@ -241,7 +257,7 @@ function findLost(
   return lost.map((path) => {
     const [, other] = slashForms(path);
     // The crawl can have seen the link and stopped before it.
-    const isLinked = (name: string): boolean => found.beyond?.pages.has(name) === true || found.leftOut.has(name);
+    const isLinked = (name: string): boolean => found.beyond?.pages.has(name) === true || found.deeper?.pages.has(name) === true || found.leftOut.has(name);
     const linked = other && isLinked(other) && !isLinked(path);
     for (const name of slashForms(path)) found.leftOut.delete(name);
     return { path, label: path, discoveredVia: via, ...(linked ? { lastSlash: other.length > path.length } : savedForm(path, manifest)) };

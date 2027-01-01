@@ -1,5 +1,7 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
+import { S3CompatibleUploader, UploadTimeoutError } from '../../src/storage/image-upload.js';
 import { uploadImages } from '../../src/storage/upload-stage.js';
+import { logger } from '../../src/utils/logger.js';
 import type { DiffResult, FrontguardConfig } from '../../src/core/types.js';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -89,6 +91,20 @@ describe('uploadImages', () => {
     const design = { ...page, design: { tolerance: 0.05 }, baselineImage: Buffer.from('design') };
     await uploadImages([page, design], baseConfig({ outputDir: dir, imageUpload: { provider: 'local' } }), 'run1');
     expect([page, design].map((d) => readFileSync(new URL((d as DiffResult).baselineImageUrl!), 'utf8'))).toEqual(['base', 'design']);
+  });
+
+  // R-1388
+  it('gives up after the first image that the server does not take in time', async () => {
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {});
+    const upload = vi.spyOn(S3CompatibleUploader.prototype, 'upload').mockRejectedValue(new UploadTimeoutError('the server did not take it within 60 seconds'));
+    const config = baseConfig({ imageUpload: { provider: 's3', bucket: 'b', accessKeyId: 'AK', secretAccessKey: 'SK' } });
+    try {
+      expect(await uploadImages([diff('regression'), diff('regression')], config, 'run1')).toBe(0);
+      expect(upload).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls).toEqual([['Image upload failed for /home (baseline): the server did not take it within 60 seconds. The others are not tried']]);
+    } finally {
+      vi.restoreAllMocks();
+    }
   });
 
   it('returns 0 when no imageUpload config', async () => {

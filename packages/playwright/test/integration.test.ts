@@ -400,6 +400,31 @@ describe.skipIf(skipBrowserTests)('visualTest real-browser integration', () => {
     }
   }, 60_000);
 
+  // R-1386, R-1387
+  it.each([
+    ['a phone', { deviceScaleFactor: 3, viewport: { width: 390, height: 664 }, isMobile: true }, '', {}],
+    ['a phone with a broken scale', { deviceScaleFactor: 2.625, viewport: { width: 412, height: 839 }, isMobile: true }, '', {}],
+    ['a sharp screen and a part of the page', { deviceScaleFactor: 2 }, '', { selector: 'main' }],
+    ['a page that grows to the left', {}, 'rtl', {}],
+    ['a window in the middle of the page', {}, '', { fullPage: false }],
+  ])('names the button that changed on %s', async (name, device, dir, options) => {
+    const context = await browser.newContext(device);
+    const page = await context.newPage();
+    const html = (color: string) => `<html dir="${dir}"><meta name="viewport" content="width=device-width"><body style="margin:0">
+      <main><div style="height:60px"></div><div style="display:flex"><button id="before" style="width:150px;height:40px;border:0"></button><button id="pay" style="width:150px;height:40px;border:0;background:${color}"></button></div>
+      <p id="news" style="height:1500px;margin:0"></p></main>${dir ? '<div style="width:2000px;height:20px"></div>' : ''}`;
+    try {
+      for (const [color, update] of [['#2563eb', true], ['#dc2626', false]] as const) {
+        await page.setContent(html(color));
+        if (name.startsWith('a window')) await page.evaluate(() => window.scrollTo(0, 50));
+        const result = await visualTest(page, `names-${name}`, { baselineDir, threshold: 0.0001, ...options, update });
+        if (!update) expect(result.clusters?.map((cluster) => cluster.targetSelector)).toEqual(['#pay']);
+      }
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   // R-1289, R-1293
   it('leaves what a mask hides out of the text, and stops at a mask that the browser cannot read', async () => {
     const options = { baselineDir, mask: ['.live'], textSnapshot: { markdown: '#notes' } };

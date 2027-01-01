@@ -26,6 +26,12 @@ import { pathToFileURL } from 'node:url';
 import type { ImageUploadConfig } from '../core/types.js';
 import { reachableUrl } from '../utils/docker-host.js';
 
+/** How long a server has to take one image. */
+const UPLOAD_SECONDS = 60;
+
+/** The server took the connection and did not answer, so it will not take the next image either. */
+export class UploadTimeoutError extends Error {}
+
 /** A package of the project. A CLI that is installed globally, as in the GitHub Action and the render image, does not see those. */
 const ofProject = (name: string) => createRequire(join(process.cwd(), 'package.json'))(name);
 
@@ -181,6 +187,8 @@ export class GitHubArtifactUploader implements ImageUploader {
 // S3-compatible uploader (AWS S3 + Cloudflare R2)
 // ---------------------------------------------------------------------------
 
+type S3Client = { send: (cmd: unknown, options?: { abortSignal: AbortSignal }) => Promise<unknown> };
+
 /**
  * S3-compatible uploader used by both AWS S3 (`s3`) and Cloudflare R2 (`r2`).
  * R2 differs only in `region: 'auto'` and a custom `endpoint`.
@@ -224,7 +232,7 @@ export class S3CompatibleUploader implements ImageUploader {
 
   /** Lazily constructs the S3 client via dynamic import. */
   private async getClient(): Promise<{
-    client: { send: (cmd: unknown) => Promise<unknown> };
+    client: S3Client;
     PutObjectCommand: new (input: unknown) => unknown;
     DeleteObjectCommand: new (input: unknown) => unknown;
   }> {
@@ -251,7 +259,7 @@ export class S3CompatibleUploader implements ImageUploader {
     }
 
     return {
-      client: this.client as { send: (cmd: unknown) => Promise<unknown> },
+      client: this.client as S3Client,
       PutObjectCommand: mod.PutObjectCommand as unknown as new (input: unknown) => unknown,
       DeleteObjectCommand: mod.DeleteObjectCommand as unknown as new (input: unknown) => unknown,
     };
@@ -259,14 +267,12 @@ export class S3CompatibleUploader implements ImageUploader {
 
   async upload(key: string, buffer: Buffer, contentType = 'image/png'): Promise<string> {
     const { client, PutObjectCommand } = await this.getClient();
-    await client.send(
-      new PutObjectCommand({
-        Bucket: this.bucket,
-        Key: key,
-        Body: buffer,
-        ContentType: contentType,
-      }),
-    );
+    const abortSignal = AbortSignal.timeout(UPLOAD_SECONDS * 1000);
+    try {
+      await client.send(new PutObjectCommand({ Bucket: this.bucket, Key: key, Body: buffer, ContentType: contentType }), { abortSignal });
+    } catch (err) {
+      throw abortSignal.aborted ? new UploadTimeoutError(`the server did not take it within ${UPLOAD_SECONDS} seconds`) : err;
+    }
     return this.getUrl(key);
   }
 
