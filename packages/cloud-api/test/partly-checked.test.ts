@@ -1,7 +1,8 @@
 /** R-1410: pages of which the screenshots show only a part. The CLI says so, and the service has to pass it on. */
 import { beforeEach, expect, it, vi } from 'vitest';
 import { parseSandboxCliOutput } from '../src/daytona-runner.js';
-import { onlyInPart, partlyChecked, runVerdict } from '../src/outcome.js';
+import { pagesCutOff } from '../src/dashboard/format.js';
+import { NO_COMPARISON_ERROR, onlyInPart, runVerdict } from '../src/outcome.js';
 import { executeRun } from '../src/run-pipeline.js';
 import { runMonitor } from '../src/scheduler.js';
 import { image, makeMonitor, makeRun, result, sandboxAnswer, setupApp } from './helpers/d1-app.js';
@@ -28,6 +29,9 @@ it('says it in the verdict, and the run still passes', () => {
   const run = { status: 'completed' as const, results: [{ ...result('/', 'pass'), truncatedHeight: 7278 }, { ...result('/', 'pass'), browser: 'firefox', truncatedHeight: 7278 }, { ...result('/', 'pass', 375), truncatedHeight: 9000 }] };
   expect(runVerdict(run)).toMatchObject({ conclusion: 'success', title: 'No visual regressions', partlyChecked: 1 });
   expect(runVerdict(run).summary.replace(/[\u2066-\u2069]/g, '')).toMatch(/: `\/` at 1440px \(7278 px tall\) and 375px \(9000 px tall\)\.$/);
+  // Also before there are baselines, when a person is asked to save the pictures (R-1430).
+  const first = runVerdict({ status: 'failed', error: NO_COMPARISON_ERROR, results: [{ ...result('/', 'new'), truncatedHeight: 9000 }] });
+  expect(first).toMatchObject({ firstRun: true, partlyChecked: 1, summary: expect.stringContaining('9000 px tall') });
   expect(onlyInPart(1)).toBe('Only a part of 1 page was checked, because it is taller than a screenshot or scrolls inside an element. The run names it.');
   expect(runVerdict({ status: 'completed', results: [result('/', 'pass')] })).not.toHaveProperty('partlyChecked');
 });
@@ -49,7 +53,16 @@ it.skipIf(!nodeSqliteAvailable)('says it on the page of a monitor', async () => 
   expect(page.indexOf('Only the top was checked')).toBeGreaterThan(page.indexOf('Run timeline'));
 });
 
-it('names three pages on request, each once', () => {
-  const results = ['/a', '/b', '/c', '/d', '/e'].flatMap((route) => [375, 1440].map((viewport) => ({ ...result(route, 'pass', viewport), truncatedHeight: 7000 })));
-  expect(partlyChecked(results, (route) => route, 3)).toEqual([expect.stringMatching(/\/c at 375px \(7000 px tall\) and 1440px \(7000 px tall\) and 2 more\.$/)]);
+it('names every page on the run, the rest on a click, and ten in the text of a check (R-1426, R-1427)', () => {
+  const many = Array.from({ length: 30 }, (_, i) => `/p${i}`);
+  // Browsers draw a page a little higher or lower.
+  const results = many.flatMap((route) => [375, 1440].flatMap((width) => [7278, 7311, 7290].map((truncatedHeight, i) => ({ ...result(route, 'pass', width), browser: ['chromium', 'firefox', 'webkit'][i]!, truncatedHeight }))));
+  const [notice, ...others] = pagesCutOff(results);
+  expect(others).toEqual([]);
+  expect(notice).toContain('<summary>and 27 more</summary>');
+  expect(notice!.match(/7311 px tall/g)).toHaveLength(60);
+  expect(notice).not.toContain('7278');
+  for (const route of many) expect(notice).toContain(`>${route}<`);
+  const { summary } = runVerdict({ status: 'completed', results });
+  expect(summary).toMatch(/`\/p9`\S* at 375px \(7311 px tall\) and 1440px \(7311 px tall\) and 20 more\.$/);
 });

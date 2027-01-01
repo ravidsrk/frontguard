@@ -137,7 +137,7 @@ function indexTs(spec: PluginSpec): string {
  * ${safeDesc}
  *
  * A Frontguard plugin. Implement one or more lifecycle hooks; only \`name\` is
- * required. See https://frontguard.dev/docs/guides/create-plugin for the full
+ * required. See https://frontguard.dev/docs/guides/custom-plugins for the full
  * hook reference.
  */
 ${template === 'reporter' ? "\nimport { mkdir, writeFile } from 'node:fs/promises';\nimport { dirname } from 'node:path';\n" : ''}
@@ -306,7 +306,7 @@ npm run build
 ## Hooks
 
 This plugin implements ${HOOKS[spec.template ?? 'basic']}. See the
-[plugin authoring guide](https://frontguard.dev/docs/guides/create-plugin) for
+[plugin authoring guide](https://frontguard.dev/docs/guides/custom-plugins) for
 the full lifecycle.
 `;
 }

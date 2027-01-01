@@ -288,6 +288,8 @@ describe('httpError', () => {
     );
     expect(httpError(404, '', ctx).message).toContain('Model "gpt-x" not found on openai (404). Check ai.model');
     expect(httpError(404, '', { ...ctx, firstParty: false }).message).toContain('and the custom base URL');
+    // R-1431: the address is the likelier cause there, also for a default model.
+    expect(httpError(404, '', { provider: 'anthropic', model: DEFAULT_AI_MODELS.anthropic, firstParty: false }).message).toContain('which ends in /v1 for most services');
   });
 
   it('summarizes HTML bodies and hints at unsupported request shapes on custom endpoints', () => {

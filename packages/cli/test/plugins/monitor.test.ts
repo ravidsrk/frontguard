@@ -164,6 +164,20 @@ describe('createMonitorPlugin', () => {
     });
   });
 
+  // R-1429
+  it('checks without a history when its folder cannot be made', () => {
+    const historyDir = join(tempDir, 'file');
+    writeFileSync(historyDir, '');
+    const told = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const plugin = createMonitorPlugin({ urls: ['https://example.com'], alertThreshold: 0.05, historyDir });
+    const context = makeContext();
+    plugin.setup!(context);
+    plugin.afterCompare!([makeDiff({ diffPercentage: 10 })], context);
+    expect(context.metadata.get('monitor:alerts')).toHaveLength(1);
+    expect(told.mock.calls.flat()).toEqual([expect.stringContaining('was not saved. EEXIST')]);
+    told.mockRestore();
+  });
+
   // R-1420
   it('alerts about every page also when the history of one cannot be saved', () => {
     const historyDir = join(tempDir, 'history');

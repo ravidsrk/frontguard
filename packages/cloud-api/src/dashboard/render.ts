@@ -17,7 +17,7 @@ import { CHECK_NOT_FINISHED, countResults, isChange, isNewPage, isResultError, N
 import { answerByShot, answerTo } from '../page-answers.js';
 import { askedAbout, isSaved, nameOfResult, pictureName, pictureOf, picturesOfRun, resultsWithoutPictures, type PagePictures } from '../run-pictures.js';
 import type { Run, RunResult } from '../types.js';
-import { cell, count, dateTime, describeResult, escapeHtml, pageHtml, pagesCutOff, pagesInError, pagesNotChecked, pagesWithoutPicture, runTitle, table, titleHtml } from './format.js';
+import { cell, count, dateTime, describeResult, escapeHtml, foldedNames, pageHtml, pagesCutOff, pagesInError, pagesNotChecked, pagesWithoutPicture, runTitle, table, titleHtml } from './format.js';
 import { flakeScore, renderFlakeBadge } from './flake.js';
 import { actionLink, MARK, renderDocument, renderNotice } from './page.js';
 import { breakable, isolate } from '../page-text.js';
@@ -257,9 +257,7 @@ function monitorResult(state: MonitorState, notCompared: number): string {
 }
 
 function renderPages(routes: Monitor['routes']): string {
-  const names = routes.map(pageHtml);
-  if (names.length <= PAGES_AT_ONCE + 1) return names.join(', ');
-  return `${names.slice(0, PAGES_AT_ONCE).join(', ')}<details><summary>and ${names.length - PAGES_AT_ONCE} more</summary>${names.slice(PAGES_AT_ONCE).join(', ')}</details>`;
+  return foldedNames(routes.map(pageHtml), PAGES_AT_ONCE);
 }
 
 /** How many frames the strip has. The table has the other ones. */
@@ -633,7 +631,7 @@ export function renderMonitorDetail(
   ${renderStrip(ofThisAddress, nowDate)}
 
   <section class="section"><h2>Run timeline</h2>
-  ${pagesCutOff(lastResults, 3).map((note) => `<p class="notice">${note}</p>`).join('')}
+  ${pagesCutOff(lastResults).join('')}
   ${timeline.length ? table(['When', 'Result', 'Regressions', 'Attempts', '<span class="sr">Screenshots</span>'], timeline) : `<p class="empty">${waiting}</p>`}
   ${runs.length ? `<p><a class="back" style="margin-top:0" href="/dashboard/monitors/${id}/history">All checks, with filters</a></p>` : ''}</section>
 
@@ -898,7 +896,8 @@ export function renderScreenshotComparison(
     ...(opts.notCompared?.length
       ? [`<p class="notice">${pagesNotCompared(opts.notCompared, opts.mayAnswer === false ? 'a reviewer saves' : undefined)}${firstRun || (opts.mayAnswer === false && opts.toSave === runId) ? '' : ` ${opts.toSave === runId ? 'Select the pictures below that look right and save them.' : howToSave(opts.toSave, !!opts.paused)}`}</p>`]
       : []),
-    ...[...pagesInError(errors.filter((result) => !isDone(result))), ...pagesNotChecked(opts.run ?? {}), ...pagesCutOff(opts.run?.results ?? null)].map((note) => `<p class="notice">${note}</p>`),
+    ...[...pagesInError(errors.filter((result) => !isDone(result))), ...pagesNotChecked(opts.run ?? {})].map((note) => `<p class="notice">${note}</p>`),
+    ...pagesCutOff(opts.run?.results ?? null),
     ...(alike > 0 && !missing
       ? [`<p class="same">${alike < results.length ? `${count(alike, 'page')} look${alike === 1 ? 's' : ''} the same. ` : ''}Pages without a difference keep no screenshots.</p>`]
       : []),

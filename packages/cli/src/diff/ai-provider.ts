@@ -1023,9 +1023,9 @@ export function httpError(
   }
   if (status === 404) {
     const message =
-      model === DEFAULT_AI_MODELS[provider]
+      ctx.firstParty && model === DEFAULT_AI_MODELS[provider]
         ? `Frontguard's default ${provider} model "${model}" is not available to this key (404). Set ai.model in frontguard.config.ts to a model your account can use.`
-        : `Model "${model}" not found on ${provider} (404). Check ai.model in your Frontguard config${ctx.firstParty ? '' : ' and the custom base URL'}.`;
+        : `Model "${model}" not found on ${provider} (404). Check ai.model in your Frontguard config${ctx.firstParty ? '' : ` and the custom base URL, which ends in /${provider === 'gemini' ? 'v1beta' : 'v1'} for most services`}.`;
     return new AIAnalysisError(message, status, provider, details);
   }
   if (status === 429) {

@@ -64,7 +64,12 @@ export function generateReportHtml(run: Run): string {
 .facts { display: grid; grid-template-columns: auto 1fr; gap: var(--s2) var(--s5); margin: var(--s6) 0; overflow-wrap: anywhere; }
 .facts dt { color: var(--mute); }
 .facts dd { color: var(--ink); }
-.note { margin-bottom: var(--s5); padding: var(--s3) var(--s4); border-left: 4px solid var(--warn); background: var(--warn-tint); color: var(--ink); overflow-wrap: anywhere; }
+.notice { margin-bottom: var(--s5); padding: var(--s3) var(--s4); border-left: 4px solid var(--warn); background: var(--warn-tint); color: var(--ink); overflow-wrap: anywhere; }
+.notice summary { width: fit-content; min-height: var(--target); align-content: center; text-decoration: underline; cursor: pointer; }
+@media print {
+  .notice details::details-content { height: auto; content-visibility: visible; }
+  .notice summary { display: none; }
+}
 @media (min-width: 56.3125em) { td:first-child { min-width: 12rem; } }
 footer { margin-top: var(--s6); color: var(--mute); font-size: var(--t-xs); }
   </style>
@@ -74,7 +79,7 @@ footer { margin-top: var(--s6); color: var(--mute); font-size: var(--t-xs); }
     <a class="back" href="/dashboard/runs/${escapeHtml(encodeURIComponent(run.id))}">Back to the run</a>
     <h1>${titleHtml(title)}</h1>
     <dl class="facts">${facts.map(([name, value]) => `<dt>${name}</dt><dd>${escapeHtml(value)}</dd>`).join('')}</dl>
-    ${[...pagesNotChecked(run), ...pagesCutOff(run.results)].map((note) => `<p class="note">${note}</p>`).join('')}
+    ${pagesNotChecked(run).map((note) => `<p class="notice">${note}</p>`).join('')}${pagesCutOff(run.results).join('')}
     ${rows.length ? table(['Page', 'Result', 'Width', 'Differs', 'AI answer'], rows) : ''}
     <footer>Run <code>${escapeHtml(run.id)}</code></footer>
   </main>

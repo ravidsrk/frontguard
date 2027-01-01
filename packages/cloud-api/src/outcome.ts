@@ -98,9 +98,12 @@ export function runVerdict(run: Judged): RunVerdict {
   const failed = run.status === 'failed';
   const conclusion = regressions + errors > 0 || (failed && run.hasBaseline) ? 'failure' : failed ? 'neutral' : 'success';
   const title = verdictTitle({ ...counts, firstRun, conclusion });
+  const inPart = new Set((run.results ?? []).filter((r) => (r.truncatedHeight || r.hiddenBelow) && !isResultError(r)).map((r) => r.route)).size;
+  const partly = inPart > 0 ? { partlyChecked: inPart } : {};
+  const notes = partlyChecked(run.results, (route) => isolate(code(route)));
   if (firstRun) {
-    const summary = 'Open the run and save the screenshots as baselines. Later runs are compared with them.';
-    return { ...counts, conclusion, firstRun, title, summary };
+    const summary = ['Open the run and save the screenshots as baselines. Later runs are compared with them.', ...notes].join('\n\n');
+    return { ...counts, conclusion, firstRun, title, summary, ...partly };
   }
   if (failed && (run.error === DELETED_RUN_ERROR || run.error === DELETED_RUNNING_ERROR)) {
     const summary = 'Somebody deleted this run before it had a result. Start another one.';
@@ -121,29 +124,31 @@ export function runVerdict(run: Judged): RunVerdict {
     run.error === NO_COMPARISON_ERROR && total > errors
       ? 'The other screenshots are new. Open the run to save them as baselines.'
       : '';
-  const summary = [[found, notCompared].filter(Boolean).join(' '), failedPages(run), others, ...partlyChecked(run.results, (route) => isolate(code(route)))].filter(Boolean).join('\n\n');
-  const inPart = new Set((run.results ?? []).filter((r) => (r.truncatedHeight || r.hiddenBelow) && !isResultError(r)).map((r) => r.route)).size;
-  return { ...counts, conclusion, firstRun, title, summary, ...(inPart > 0 ? { partlyChecked: inPart } : {}) };
+  const summary = [[found, notCompared].filter(Boolean).join(' '), failedPages(run), others, ...notes].filter(Boolean).join('\n\n');
+  return { ...counts, conclusion, firstRun, title, summary, ...partly };
 }
 
 /** The same without the names, for a message. */
 export const onlyInPart = (pages: number): string =>
   `Only a part of ${count(pages, 'page')} was checked, because ${pages === 1 ? 'it is' : 'they are'} taller than a screenshot or ${pages === 1 ? 'scrolls' : 'scroll'} inside an element. The run names ${pages === 1 ? 'it' : 'them'}.`;
 
-/** Names the pages of which the screenshots show only a part. No picture fails because of that. `name` writes a page. */
-export function partlyChecked(results: Judged['results'], name: (route: string) => string, maxNamed = MAX_NAMED): string[] {
-  const list = (height: 'truncatedHeight' | 'hiddenBelow', unit: string) => {
-    // Each page with its widths, whatever the browser.
-    const pages = new Map<string, Set<string>>();
+/** The first {@link MAX_NAMED}, and how many there are more. */
+const firstFew = (names: string[]): string => names.slice(0, MAX_NAMED).join(', ') + (names.length > MAX_NAMED ? ` and ${names.length - MAX_NAMED} more` : '');
+
+/** Names the pages of which the screenshots show only a part. No picture fails because of that. `name` writes a page, `list` all of them. */
+export function partlyChecked(results: Judged['results'], name: (route: string) => string, list: (names: string[]) => string = firstFew): string[] {
+  const pagesWith = (height: 'truncatedHeight' | 'hiddenBelow', unit: string): string => {
+    // Each page with its widths. Browsers can draw it a little higher or lower, and the highest counts.
+    const pages = new Map<string, Map<number | undefined, number>>();
     for (const r of results ?? []) {
-      if (!r[height] || isResultError(r)) continue;
-      const route = r.route ?? '';
-      pages.set(route, (pages.get(route) ?? new Set()).add(`${r.viewport}px (${r[height]} px ${unit})`));
+      const pixels = r[height];
+      if (!pixels || isResultError(r)) continue;
+      const widths = pages.get(r.route ?? '') ?? new Map<number | undefined, number>();
+      pages.set(r.route ?? '', widths.set(r.viewport, Math.max(pixels, widths.get(r.viewport) ?? 0)));
     }
-    const named = [...pages].slice(0, maxNamed).map(([route, widths]) => `${name(route)} at ${[...widths].join(' and ')}`);
-    return named.join(', ') + (pages.size > maxNamed ? ` and ${pages.size - maxNamed} more` : '');
+    return list([...pages].map(([route, widths]) => `${name(route)} at ${[...widths].map(([width, pixels]) => `${width}px (${pixels} px ${unit})`).join(' and ')}`));
   };
-  const [cutOff, inside] = [list('truncatedHeight', 'tall'), list('hiddenBelow', 'more')];
+  const [cutOff, inside] = [pagesWith('truncatedHeight', 'tall'), pagesWith('hiddenBelow', 'more')];
   return [
     ...(cutOff ? [`Only the top was checked of what is taller than a screenshot: ${cutOff}.`] : []),
     ...(inside ? [`Only what shows without scrolling was checked where a part of the page scrolls by itself: ${inside}.`] : []),

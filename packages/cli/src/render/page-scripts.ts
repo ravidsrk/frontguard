@@ -210,9 +210,12 @@ export function raiseCoversInPage(): void {
     return; // A browser without popovers.
   }
   for (const box of document.querySelectorAll<HTMLElement>('[data-frontguard-mask-region]')) {
-    box.style.cssText += 'right:auto;bottom:auto;border:0;padding:0;transition:none;';
-    box.popover = 'manual';
-    box.showPopover();
+    // Inside a shadow root, where the page's own styles for popovers cannot make it smaller or see-through.
+    const cover = document.createElement('div');
+    cover.style.cssText = `all:initial;display:block;${box.style.cssText}`;
+    cover.popover = 'manual';
+    box.attachShadow({ mode: 'open' }).append(cover);
+    cover.showPopover();
   }
 }
 

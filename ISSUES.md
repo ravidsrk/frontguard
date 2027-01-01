@@ -1669,3 +1669,10 @@ Paths without a package are under packages/cli/src.
 | R-1423 | create-frontguard-plugin | Half a project is left when a file exists | Audit 69: folder with a README.md | Low | Fixed: test/scaffold.test.ts |
 | R-1424 | dashboard monitor page | The notice about partly checked pages pushes the name of the monitor off the first screen and repeats a page for each width | Audit 69, new with R-1410 | Low | Fixed: test/partly-checked.test.ts |
 | R-1425 | cli report | A sentence starts with a small letter for a change under 0.01% | Audit 69 | Cosmetic | Fixed: test/report/html.test.ts |
+| R-1426 | cloud-api outcome | A width is listed once per browser when browsers draw the page at different heights | Audit 70, new with R-1424 | Low | Fixed: packages/cloud-api/test/partly-checked.test.ts |
+| R-1427 | cloud-api run page, report | Messages say that the run names the partly checked pages, but it names ten | Audit 70, new with R-1410 | Low | Fixed: packages/cloud-api/test/partly-checked.test.ts |
+| R-1428 | cli ignore rect, plugin maskRegions | Styles of the page for popovers shrink or hide the cover, so private parts show | Audit 70, new with R-1421: `[popover]{max-width:240px}` | High | Fixed: packages/cli/test/render/page-scripts.test.ts |
+| R-1429 | cli monitor | A history folder that cannot be made stops the check before any alert | Audit 70: rest of R-1420 | Medium | Fixed: packages/cli/test/plugins/monitor.test.ts |
+| R-1430 | cloud-api outcome | The first run does not say that pages are checked only in part, where people save the pictures | Audit 70, against openapi.json | Low | Fixed: packages/cloud-api/test/partly-checked.test.ts |
+| R-1431 | cli AI, docs | No document says that a custom base URL needs its version, and a 404 there blames the model | Audit 70 | Low | Fixed: packages/cli/test/diff/ai-provider.test.ts |
+| R-1432 | skill, create-frontguard-plugin | The lists of redacted fields miss password names, and the scaffold links to the wrong guide | Audit 70 | Low | Fixed: skills/frontguard/references, templates.ts |

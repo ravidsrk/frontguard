@@ -514,10 +514,10 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
 
 ### What audit 69 changed
 
-- The covers of `ignore` rectangles and `maskRegions` become popovers when a dialog or popover is open. Only the browser's top layer is above a dialog. On other pages they stay plain boxes, so their pictures do not change.
+- The covers of `ignore` rectangles and `maskRegions` become popovers when a dialog or popover is open. Only the browser's top layer is above a dialog. On other pages they stay plain boxes, so their pictures do not change. The popover is in a shadow root, because a page's own styles for `[popover]` made it smaller or see-through.
 - The plugin waits up to 5 seconds for web fonts before it measures an element it cuts out itself. Playwright waits for them too, but after the measuring.
 - A history that cannot be written is a warning of `frontguard monitor`, not an error: the alert matters more than the record.
-- The monitor page names three partly checked pages and shows them under its heading. The run page names ten.
+- The monitor page shows the partly checked pages under its heading. There, on the run page and in the short report three are named and the others open on a click. A check on GitHub names ten.
 
 ### What audit 68 changed in the hosted service
 

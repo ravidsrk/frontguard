@@ -110,8 +110,13 @@ export function pagesNotChecked({ notChecked = [], notCheckedReasons = {} }: Pic
   });
 }
 
+/** Names that fill more than a line or two open on a click. Not for a `<p>`, which cannot hold that. */
+export const foldedNames = (names: string[], atOnce: number): string =>
+  names.length <= atOnce + 1 ? names.join(', ') : `${names.slice(0, atOnce).join(', ')}<details><summary>and ${names.length - atOnce} more</summary>${names.slice(atOnce).join(', ')}</details>`;
+
 /** The pages of which the screenshots show only a part, as HTML. */
-export const pagesCutOff = (results: Run['results'], maxNamed?: number): string[] => partlyChecked(results, pageHtml, maxNamed);
+export const pagesCutOff = (results: Run['results']): string[] =>
+  partlyChecked(results, pageHtml, (names) => foldedNames(names, 3)).map((note) => `<div class="notice">${note.replace(/<\/details>\.$/, '</details>')}</div>`);
 
 /** The badge of one screenshot, and how much of it differs if it was compared. */
 export function describeResult(result: RunResult): { badge: string; differs?: string } {

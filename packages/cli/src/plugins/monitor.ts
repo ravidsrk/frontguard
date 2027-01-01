@@ -213,6 +213,11 @@ function saveHistoryEntry(
   }
 }
 
+/** The checks and the alerts go on all the same. */
+function warnNotSaved(what: string, err: unknown): void {
+  console.warn(`[frontguard-monitor] The history of ${what} was not saved. ${(err as Error).message}`);
+}
+
 /**
  * Load recent history entries for a URL.
  */
@@ -309,7 +314,12 @@ export function createMonitorPlugin(config: MonitorConfig): FrontguardPlugin {
       }
 
       if (config.historyDir) {
-        mkdirSync(config.historyDir, { recursive: true });
+        try {
+          mkdirSync(config.historyDir, { recursive: true });
+        } catch (err) {
+          warnNotSaved(config.historyDir, err);
+          config = { ...config, historyDir: undefined };
+        }
       }
 
       // Store monitor URLs in shared metadata so other stages can use them
@@ -379,8 +389,7 @@ export function createMonitorPlugin(config: MonitorConfig): FrontguardPlugin {
               ctx.metadata.set(`monitor:trend:${urlToSlug(url)}`, avgDrift);
             }
           } catch (err) {
-            // The alerts go out all the same.
-            console.warn(`[frontguard-monitor] The history of ${redactDeep(url)} was not saved. ${(err as Error).message}`);
+            warnNotSaved(redactDeep(url), err);
           }
         }
       }
@@ -430,7 +439,11 @@ export function createMonitorPlugin(config: MonitorConfig): FrontguardPlugin {
           ...counts,
           alerts: [...alerts],
         };
-        writeFileSync(summaryPath, JSON.stringify(redactDeep(summary), null, 2));
+        try {
+          writeFileSync(summaryPath, JSON.stringify(redactDeep(summary), null, 2));
+        } catch (err) {
+          warnNotSaved('this check', err);
+        }
       }
 
       // Store summary in metadata for reporters

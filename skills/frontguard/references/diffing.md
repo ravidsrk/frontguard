@@ -28,6 +28,7 @@ When `redactSensitive: true` (or `--redact-sensitive`) is enabled:
 
 - Automatically masks:
   - `input[type="password"]`
+  - `input[name*="passw" i]`, also while the password shows (not checkboxes, radios or buttons)
   - `input[autocomplete="current-password"]` and `input[autocomplete="new-password"]`
   - Credit card inputs (`input[autocomplete^="cc-"]`)
   - `input[autocomplete="one-time-code"]`
