@@ -97,7 +97,9 @@ export function showHiddenPartsInPage({ name, isFrame, css }: { name: string; is
   const isLayer = (el: Element): boolean => /^(absolute|fixed)$/.test(positionOf(el));
   const isFixed = (el: Element): boolean => positionOf(el) === 'fixed';
 
-  /** Selectors of what the page shows when the pointer or the focus is on something around it or before it. */
+  /** What the page shows with the pointer, the focus or a state such as ticked, selected or open. */
+  const STATE = /:(hover|focus-within|focus-visible|focus|active|checked|user-invalid|invalid)\b|\[aria-(selected|checked|pressed|expanded|current|invalid)\b[^\]]*\]|\[data-(checked|selected|state=["']?(checked|open|active|on)\b)[^\]]*\]/g;
+  /** Selectors of what such a state of something around it or before it shows. */
   const onDemand = (sheets: CSSStyleSheet[]): string[] => {
     const found: string[] = [];
     const read = (rules: CSSRuleList, parent: string): void => {
@@ -105,7 +107,7 @@ export function showHiddenPartsInPage({ name, isFrame, css }: { name: string; is
         const { selectorText: own, style, cssRules, styleSheet } = rule as CSSStyleRule & { selectorText?: string; styleSheet?: CSSStyleSheet };
         const selector = own === undefined ? parent : !parent ? own : own.includes('&') ? own.replaceAll('&', `:is(${parent})`) : `:is(${parent}) ${own}`;
         // In `matches`, the scope is the element itself: `a:hover` only dims a link, and hides nothing.
-        if (/^(1|100%)$/.test(style?.opacity ?? '') && /:(hover|focus|active)/.test(selector)) found.push(selector.replace(/:(hover|focus-within|focus-visible|focus|active)\b/g, ':not(:scope)'));
+        if (/^(1|100%)$/.test(style?.opacity ?? '') && selector.search(STATE) >= 0) found.push(selector.replace(STATE, ':not(:scope)'));
         if (cssRules?.length) read(cssRules, selector);
         if (styleSheet) readSheet(styleSheet);
       }
@@ -127,39 +129,53 @@ export function showHiddenPartsInPage({ name, isFrame, css }: { name: string; is
   });
 
   // 1. All that could be one. Nothing is changed yet, because each change makes the browser work out the page again.
-  const found: { el: Part['el']; isLayer: boolean; isWow: boolean }[] = [];
+  const CONTROLS = 'label, button, [role=option], [role=checkbox], [role=radio], [role=switch], [role=tab], [role=menuitemcheckbox], [role=menuitemradio]';
+  const choices = new Map<Element | null, boolean>();
+  const hasChoice = (around: Element | null): boolean => {
+    if (!choices.has(around)) choices.set(around, Boolean(around?.querySelector(':scope > input:is([type=checkbox], [type=radio])')));
+    return choices.get(around)!;
+  };
+  /** Such as the tick of a checkbox. Shown, it would say what is not so. A large part beside one is no tick. */
+  const isMark = (el: Element, height: number): boolean => closest(parentOf(el), (one) => one.matches(CONTROLS)) !== undefined || (height <= 64 && hasChoice(parentOf(el)));
+  const found: { el: Part['el']; isLayer: boolean; isInvisible: boolean }[] = [];
+  const all = new Set<Element>();
   const roots: (Document | ShadowRoot)[] = [document];
   for (const root of roots) {
     let selectors: string[] | undefined;
     for (const el of root.querySelectorAll('*')) {
       if (el.shadowRoot) roots.push(el.shadowRoot);
       const style = getComputedStyle(el);
-      // WOW.js hides its parts in another way.
-      const isWow = style.visibility === 'hidden' && el.matches('.wow');
-      if (Number(style.opacity) > 0.01 && !isWow) continue;
+      const isInvisible = style.visibility === 'hidden';
+      // WOW.js and Elementor hide their parts in this way only, and AOS turns some away. A wipe begins with nothing.
+      const isAway = (isInvisible && el.matches('.wow, .elementor-invisible')) || (style.backfaceVisibility === 'hidden' && el.matches('[data-aos^=flip]:not(.aos-animate)')) || /^inset\((.* )?100%|^circle\(0(px|%)/.test(style.clipPath);
+      if (Number(style.opacity) > 0.01 && !isAway) continue;
       // The browser draws an own control over a hidden field.
       if (!(el instanceof HTMLElement || el instanceof SVGSVGElement) || el.matches('input, select, [inert]')) continue;
       // The size without a transform: some grow from nothing. A single letter can be a part.
       const box = el.getBoundingClientRect();
       const [width, height] = el instanceof HTMLElement ? [el.offsetWidth, el.offsetHeight] : [box.width, box.height];
-      if (width < 3 || height < 3) continue;
+      if (width < 3 || height < 3 || isMark(el, height)) continue;
       if (closest(el, isFixed)) continue;
       // The parts on the first screen had their chance. So had a menu that begins in its upper half. A frame can stand further down itself.
       const inLayer = closest(el, isLayer) !== undefined;
       if (!isFrame && (inLayer ? box.top + innerHeight / 2 : Math.max(box.bottom, box.top + height)) + scrollY <= innerHeight) continue;
       selectors ??= onDemand([...root.styleSheets, ...root.adoptedStyleSheets, ...foreign]);
       if (selectors.some((selector) => el.matches(selector))) continue;
-      found.push({ el, isLayer: inLayer, isWow });
+      const around = parentOf(el);
+      // In something invisible that is no part, it stays as it is.
+      if (isInvisible && around && getComputedStyle(around).visibility === 'hidden' && !closest(around, (one) => all.has(one))) continue;
+      all.add(el);
+      found.push({ el, isLayer: inLayer, isInvisible });
     }
   }
   if (found.length === 0) return;
 
   // 2. An animation changes neither the page nor its styles, and no transition begins when it goes away.
   const parts = new Map<Element, Part>();
-  for (const { el, isLayer, isWow } of found) {
+  for (const { el, isLayer, isInvisible } of found) {
     // What has a position of its own often needs its transform to be there.
     const place = isLayer && /^(absolute|fixed)$/.test(getComputedStyle(el).position) ? {} : { transform: 'none', translate: 'none', scale: 'none', rotate: 'none' };
-    const animation = el.animate([{ opacity: 1, filter: 'none', ...place, ...(isWow ? { visibility: 'visible' } : {}) }], { duration: 0, fill: 'both', id: name });
+    const animation = el.animate([{ opacity: 1, filter: 'none', clipPath: 'none', ...place, ...(isInvisible ? { visibility: 'visible' } : {}) }], { duration: 0, fill: 'both', id: name });
     parts.set(el, { el, animation, isLayer, hasPicture: isPicture(el) || [...el.children].some(isPicture) || el.querySelector(PICTURES) !== null });
   }
 

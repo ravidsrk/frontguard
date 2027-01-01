@@ -308,7 +308,8 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
   says which parts a scroll shows. Guesses from their styles left cards with a hover style and texts over a picture blank. So
   it is measured: a part is shown unless it would cover more than half of a text or picture that a visitor sees, or of a part
   before it. That leaves out menus, dialogs and other slides. Also not shown: what is in something `fixed`, and what a style
-  shows under the pointer or with the focus. Hidden texts that keep their room, such as an empty error line, can show. They
+  shows under the pointer, with the focus or in a state such as ticked, selected or open, nor a mark in a control: a shown tick
+  would say what is not so. Hidden texts that keep their room, such as an empty error line, can show. They
   do in every picture, so nothing changes at random.
 - **The answer of the cloud sandbox is judged in one place, `expected-pages.ts`, against what was asked for.** Code before it may
   fail without reporting it. A lost baseline is never replaced by itself, because the page can be broken by then.

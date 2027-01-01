@@ -104,6 +104,12 @@ it.each([
   ['content over a layer', '', '<div style="position:relative"><div style="position:absolute;inset:0;background:#00f"></div><div class="reveal card" style="position:relative">Text</div></div>'],
   ['content over a picture', '', `<div style="position:relative"><img style="position:absolute;width:300px;height:200px" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'/%3E"><div class="reveal card" style="position:relative">Text</div></div>`],
   ['a card with a position of its own', '', '<div style="position:relative;height:200px"><div class="reveal card" style="position:absolute;inset:0;transform:none">Text</div></div>'],
+  // R-1342 to R-1345
+  ['a part with autoAlpha of GSAP', '', '<div class="card" style="opacity:0;visibility:hidden;transform:translate(0,50px)">Text</div>'],
+  ['a part in such a part', '', '<div style="opacity:0;visibility:hidden"><div class="card" style="opacity:0;visibility:hidden">Text</div></div>'],
+  ['a part of Elementor', '<style>.elementor-invisible{visibility:hidden}</style>', '<div class="elementor-invisible card">Text</div>'],
+  ['a flip of AOS', '<style>[data-aos^=flip]{backface-visibility:hidden;transform:perspective(2500px) rotateY(-100deg)}</style>', '<div data-aos="flip-left" class="card">Text</div>'],
+  ['a wipe', '', '<div class="card" style="clip-path:inset(0 100% 0 0)">Text</div>'],
   ['a part that a style hides with !important', '<style>.card{opacity:0!important}</style>', '<div class="reveal card">Text</div>'],
 ])('shows %s', async (_name, style, part) => {
   const { colorAt, warnings } = await capture(`${RED}${style}<section></section>${part}<section></section>`);
@@ -126,6 +132,10 @@ it.each([
   ['a label of Material UI', '', `<section></section><div style="position:relative;height:56px"><label style="position:absolute;top:-9px;left:14px;line-height:23px">Name</label><fieldset style="position:absolute;inset:-5px 0 0;margin:0"><legend style="visibility:hidden;height:11px;padding:0"><span class="no" style="opacity:0;visibility:visible;display:inline-block">Name</span></legend></fieldset></div>`],
   ['a longer quote in the same cell', '<style>.stack{display:grid;align-items:start}.stack>*{grid-area:1/1;margin:0}</style>', `<section></section><div class="stack"><p>Short</p><p class="no" style="opacity:0">${'Much longer than the other one. '.repeat(9)}</p></div>`],
   ['another slide with a picture', "<style>.stack{display:grid}.stack>*{grid-area:1/1;height:200px;background:url('data:image/svg+xml,%3Csvg/%3E')}</style>", '<section></section><div class="stack"><div></div><div class="no" style="opacity:0"></div></div>'],
+  ['the tick of a checkbox', '<style>.chk{opacity:0} .peer:checked ~ .chk{opacity:1}</style>', '<section></section><div><div class="peer">Box</div><i class="chk no">on</i></div>'],
+  ['the tick of a checkbox of Tailwind', '<style>.grid{display:grid} svg{opacity:0;width:20px;height:20px} .group:has(:checked) svg{opacity:1}</style>', '<section></section><div class="group grid"><input type="checkbox"><svg class="no"></svg></div>'],
+  ['the tick of an option', '', '<section></section><ul><li role="option" aria-selected="false">Small <b class="no" style="opacity:0;display:inline-block">on</b></li></ul>'],
+  ['the closed part of an accordion', '<style>.body{opacity:0} [aria-expanded=true] + .body{opacity:1}</style>', '<section></section><div aria-expanded="false">Question</div><div class="body no">Answer</div>'],
   ['a tip over the text', '', `<section></section><div style="position:relative">${text(3)}<div class="no" style="opacity:0;position:absolute;inset:0;background:#000">Tip</div></div>`],
 ])('does not show %s', async (_name, style, part) => {
   const page = await open(style + part);
