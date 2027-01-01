@@ -89,9 +89,11 @@ function whyNoPlugin(plugin: unknown): string | undefined {
   // `isCi && createX()` leaves a plugin out on purpose.
   if (plugin === false) return undefined;
   if (typeof plugin === "function") return `is a function, not a plugin. Call it: ${plugin.name || "createMyPlugin"}()`;
-  if (typeof plugin === "string") return `is the text "${plugin}", not a plugin. Import the plugin in frontguard.config.ts and call it, such as createA11yPlugin()`;
-  if (typeof (plugin as { then?: unknown } | null | undefined)?.then === "function") return "is a promise, not a plugin. Write await before the call";
-  const name = (plugin as { name?: unknown } | null | undefined)?.name;
+  // An unset variable: `process.env.CI && createX()`.
+  if (plugin == null || plugin === "") return "is empty. To leave a plugin out, write false, such as Boolean(process.env.CI) && createMyPlugin()";
+  if (typeof plugin === "string") return `is the text "${plugin}", not a plugin. Import the plugin in frontguard.config.ts and call it, such as createAccessibilityPlugin()`;
+  if (typeof (plugin as { then?: unknown }).then === "function") return "is a promise, not a plugin. Write await before the call";
+  const name = (plugin as { name?: unknown }).name;
   return typeof name === "string" && name.trim() ? undefined : "is not a plugin: it has no name";
 }
 
@@ -177,7 +179,7 @@ const ignoreRuleSchema = z
 
 /** Zod schema for auth configuration. */
 const authConfigSchema = z.object({
-  storageState: z.string().optional(),
+  storageState: z.string().min(1, "auth.storageState is empty, so pages would be checked signed out. Leave auth out if that is what you want").optional(),
 });
 
 /** Zod schema for image-upload configuration. */

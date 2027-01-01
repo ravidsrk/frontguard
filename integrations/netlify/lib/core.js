@@ -496,6 +496,12 @@ export function runPageUrl(run, apiUrl) {
     : sanitizeMarkdownUrl(run.reportUrl, apiUrl);
 }
 
+/** Where to look, for a log line. Nothing when there is no address to show, as for an API on this computer. */
+export const seeRun = (run, apiUrl) => {
+  const page = runPageUrl(run, apiUrl);
+  return page ? ` See ${page}` : '';
+};
+
 /**
  * An address for logs and comments. Netlify gives none with a query, but one that was set by hand can have a token there.
  *

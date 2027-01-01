@@ -36,6 +36,7 @@ import {
   postCommitStatus,
   resolveStatusContext,
   runPageUrl,
+  seeRun,
   renderSummary,
   isFailingRun,
   failureText,
@@ -160,7 +161,7 @@ export const onSuccess = async ({ inputs = {}, utils, constants }) => {
     // Already now, because Netlify can stop the build while the plugin waits.
     await setStatus('pending', 'Frontguard is comparing screenshots.', runPageUrl(triggered, apiUrl));
     run = await pollRun({ apiUrl, apiKey, runId: triggered.id, timeoutMs: wait.minutes * 60_000 });
-    if (run.status === 'timeout') log(`The run is not finished after ${wait.minutes} minutes. See ${runPageUrl(run, apiUrl)}`);
+    if (run.status === 'timeout') log(`The run is not finished after ${wait.minutes} minutes.${seeRun(run, apiUrl)}`);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     log(`Run error: ${message}`);
@@ -190,7 +191,7 @@ export const onSuccess = async ({ inputs = {}, utils, constants }) => {
   const page = runPageUrl(run, apiUrl);
   /** Also into the log: without a token and `failBuild` nothing else says it. */
   const say = async (state, message) => {
-    log(`Result: ${message.replace(/[^.]$/, '$&.')} See ${page}`);
+    log(`Result: ${message.replace(/[^.]$/, '$&.')}${seeRun(run, apiUrl)}`);
     await conclude(state, message, page);
   };
   if (run.status === 'timeout') {

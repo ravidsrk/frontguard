@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import {
+  seeRun,
   decideRun,
   normalizeApiUrl,
   resolveWait,
@@ -511,4 +512,10 @@ describe('resolveWait', () => {
   it.each([0, -1, 61, 'soon'])('says when %s cannot be used', (waitMinutes) => {
     expect(resolveWait(/** @type {any} */ ({ waitMinutes }), {})).toEqual({ minutes: 10, warning: expect.stringContaining('waitMinutes') });
   });
+});
+
+// R-1404
+it('names a page for the run only when there is one', () => {
+  expect(seeRun({ id: 'run_1' }, 'https://api.example.com')).toBe(' See https://api.example.com/dashboard/runs/run_1');
+  expect(seeRun({ id: 'run_1' }, 'http://127.0.0.1:8787')).toBe('');
 });

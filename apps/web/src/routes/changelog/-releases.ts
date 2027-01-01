@@ -96,7 +96,7 @@ export const RELEASES: Release[] = [
           ],
           [
             'Clearer errors.',
-            'A missing browser or an app that is not running gives one message with a way to fix it, not one for every page and width.',
+            'No installed browser, or an app that is not running, gives one message with a way to fix it, not one for every page and width.',
           ],
         ],
       },

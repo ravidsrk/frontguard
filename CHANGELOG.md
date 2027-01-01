@@ -110,6 +110,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- An empty `auth.storageState` in the config stops the run. Before, the pages were checked signed out without a word.
 - Hosted teams: joining, a new role and being removed close the other open invitations of that person. Before, somebody who was invited twice could come back, or get the old role again, for up to 7 days.
 - Playwright plugin: on a right-to-left page that is wider than the window, `selector` and `fullPage: false` take the right part of the page. Before, the picture could miss the element, and a broken one passed. Look at such baselines and save them again.
 - `ignore` with a `rect`, and `maskRegions` of the Playwright plugin, cover the right place on a right-to-left page that is wider than the window. Before, they covered another one.
@@ -514,7 +515,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The pull request comment names the right report artifact when a job has a `comment-key`.
 - Routes that end in a slash (`/about/`) or contain a double slash find the baseline they saved. They used to be reported as new on every run, however often they were approved.
 - `frontguard monitor` writes the HTML report, so a monitored page can be looked at and approved with `frontguard review`, in CI and without a config too. It had no way to get a first baseline, so it always failed. The report goes by the alert limit of `monitor`.
-- A missing browser, or an app that is not running, stops `run` and `update-baselines` with one message and the command to run. It used to print the same browser error for every page and width. The suggested install command now fetches the browser version Frontguard uses; plain `npx playwright install` could fetch another. Scripts, pull request comments and alerts still get a full result, with that message on every page. With `--output json` this now also works for a config without routes, where nothing was printed before.
+- Having none of the browsers installed, or an app that is not running, stops `run` and `update-baselines` with one message and the command to run. It used to print the same browser error for every page and width. The suggested install command now fetches the browser version Frontguard uses; plain `npx playwright install` could fetch another. Scripts, pull request comments and alerts still get a full result, with that message on every page. With `--output json` this now also works for a config without routes, where nothing was printed before.
 - Config mistakes print one line per setting, and fatal errors no longer come in a box.
 - `frontguard update-baselines` no longer shows overlapping progress lines and a warning about them.
 - `frontguard init` lists the steps to a first comparison in order, including installing the browser, and no longer asks for a commit first. Each command is on a line of its own, so it can be copied, and `init` points to `init --ci` when the GitHub workflow is missing.
