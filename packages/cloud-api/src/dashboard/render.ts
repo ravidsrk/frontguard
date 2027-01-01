@@ -63,13 +63,16 @@ const renderDone = (done: string | undefined): string =>
   doneText(done) && `<p class="notice done" role="status">${doneText(done)}</p>`;
 
 /** What a form did that worked only in part. It takes the focus, so it is read out. */
+/** A role in a sentence, such as "an admin". */
+export const withArticle = (role: string): string => `${/^[aeiou]/.test(role) ? 'an' : 'a'} ${role}`;
+
 const renderPartly = (notice: string | undefined): string =>
   notice ? `<div class="notice" role="status" tabindex="-1" autofocus>${escapeHtml(notice)}</div>` : '';
 
 /** The message on top of a page whose form was not accepted. It takes the focus, so it is read out. */
 function renderProblem(problem: FormProblem | undefined): string {
   if (!problem || problem.field) return '';
-  const upgrade = problem.upgradeUrl ? ` <a href="${escapeHtml(problem.upgradeUrl)}">Compare plans</a>` : '';
+  const upgrade = problem.upgradeUrl ? ` <a href="${escapeHtml(problem.upgradeUrl)}">About paid plans</a>` : '';
   return `<div class="form-error" role="alert" tabindex="-1" autofocus>${escapeHtml(problem.error)}${upgrade}</div>`;
 }
 
@@ -120,7 +123,7 @@ export function renderInvitation(
 ): string {
   return page(`Join ${invite.teamName}`, `<main class="wrap ask" id="main-content">
   <h1>Join ${escapeHtml(invite.teamName)}?</h1>
-  <p>You have been invited as ${escapeHtml(invite.role)}.</p>
+  <p>You have been invited as ${withArticle(escapeHtml(invite.role))}.</p>
   <div class="actions">
     <form class="inline" method="post" action="/dashboard/invite/${encodePathSegment(invite.token)}">${csrfInput(security?.csrfToken)}<button type="submit" class="primary">Join the team</button></form>
     <a class="btn" href="/dashboard">Not now</a>
@@ -355,7 +358,8 @@ export function renderDashboard(
   const stopped = monitors.filter((m) => notChecked[m.id]);
   const paused = monitors.filter((m) => !m.enabled && !notChecked[m.id]).length;
   const watched = monitors.filter((m) => m.enabled && !notChecked[m.id]);
-  const failing = watched.filter((m) => isFailing(states.get(m.id)!) || (notCompared[m.id] ?? 0) > 0).length;
+  const isToLook = (m: Monitor): boolean => !notChecked[m.id] && m.enabled && (isFailing(states.get(m.id)!) || (notCompared[m.id] ?? 0) > 0);
+  const failing = monitors.filter(isToLook).length;
   const waiting = watched.filter((m) => states.get(m.id) === 'waiting').length;
   const sites = count(monitors.length, 'site');
   const verdict =
@@ -391,7 +395,8 @@ export function renderDashboard(
       : `${notes.length > 0 ? `${notes.join(', ')}. ` : ''}Each site is compared with what you last accepted, or else with ${fixedBaseline ? 'the oldest screenshots it still has' : 'the last check that passed'}.`;
 
   const hiddenCsrf = csrfInput(security?.csrfToken);
-  const rows = monitors.map((m) => {
+  // Those of the title first. In a long list nobody would find them.
+  const rows = [...monitors.filter(isToLook), ...monitors.filter((m) => !isToLook(m))].map((m) => {
     const mid = encodePathSegment(m.id);
     const name = escapeHtml(m.name);
     const actions = sessioned
@@ -430,7 +435,7 @@ export function renderDashboard(
     : spend?.monitorsBlocked && reasons.includes(spend.monitorsBlocked)
       ? ''
     : spend?.monitorsBlocked
-      ? `<p class="notice">${escapeHtml(spend.monitorsBlocked)} <a href="https://frontguard.dev/pricing">Compare plans</a></p>`
+      ? `<p class="notice">${escapeHtml(spend.monitorsBlocked)} <a href="https://frontguard.dev/pricing">About paid plans</a></p>`
       : `<details class="add section"${monitors.length === 0 || problem ? ' open' : ''}><summary>Add a monitor</summary>${renderCreateForm(security?.csrfToken, problem)}</details>`;
 
   return page(
@@ -439,9 +444,9 @@ export function renderDashboard(
   ${renderProblem(problem)}
   <div class="head"><div><h1 id="title" tabindex="-1">${verdict}</h1><p>${lead}</p></div></div>
   ${renderDone(done)}
-  ${reasons.map((reason) => `<p class="notice">Not checked. ${escapeHtml(reason)} <a href="https://frontguard.dev/pricing">Compare plans</a></p>`).join('')}
-  ${list}
+  ${reasons.map((reason) => `<p class="notice">Not checked. ${escapeHtml(reason)} <a href="https://frontguard.dev/pricing">About paid plans</a></p>`).join('')}
   ${add}
+  ${list}
   <section class="section"><h2>Recent runs</h2>
   ${activity.length ? `<ul class="lines">${activity.join('\n')}</ul>` : '<p class="empty">Nothing has run yet.</p>'}</section>
 </main>`,
@@ -605,9 +610,9 @@ export function renderMonitorDetail(
     `<main class="wrap" id="main-content">
   <a class="back" href="/dashboard">All monitors</a>
   ${renderProblem(problem)}
-  ${notChecked && !stop ? `<p class="notice">Not checked. ${escapeHtml(notChecked)} <a href="https://frontguard.dev/pricing">Compare plans</a></p>` : ''}
+  ${notChecked && !stop ? `<p class="notice">Not checked. ${escapeHtml(notChecked)} <a href="https://frontguard.dev/pricing">About paid plans</a></p>` : ''}
   ${notCompared.length ? `<p class="notice">${pagesNotCompared(notCompared, mayAnswer ? undefined : 'a reviewer saves')} ${howToSave(toSave, !monitor.enabled)}</p>` : ''}
-  ${stop ? `<p class="form-error">${escapeHtml(stopNotice(stop.reason, noMonitoring))}${noMonitoring ? ' <a href="https://frontguard.dev/pricing">Compare plans</a>' : ''}</p>` : ''}
+  ${stop ? `<p class="form-error">${escapeHtml(stopNotice(stop.reason, noMonitoring))}${noMonitoring ? ' <a href="https://frontguard.dev/pricing">About paid plans</a>' : ''}</p>` : ''}
   ${lastError ? `<p class="form-error">The last check failed. ${escapeHtml(lastError)}${triedAgain}${lastCheck!.runId ? ` <a href="/dashboard/runs/${encodePathSegment(lastCheck!.runId)}">Look at that run</a>` : ''}</p>` : ''}
   ${snoozeBanner}
   ${hasChannel(monitor) ? '' : '<p class="notice">Nobody is alerted about this monitor. <a href="#alerts">Add an email address or a Slack webhook</a></p>'}
@@ -1570,7 +1575,8 @@ ${scriptOpen(data.cspNonce)}
 
   document.addEventListener('keydown', function(e){
     if (e.metaKey || e.ctrlKey || e.altKey) return;
-    if (keysSwitch.checked && /^[arxi]$/i.test(e.key)) {
+    // A phone hides the switch, and then speech input could answer a change with nothing to stop it.
+    if (keysSwitch.checked && keysSwitch.getClientRects().length && /^[arxi]$/i.test(e.key)) {
       // A key that is held would answer the next change too, which nobody has seen.
       if (e.repeat) return;
       // After a click on a view, the slider or a box that has the focus. Only a field for text or numbers needs the letters.

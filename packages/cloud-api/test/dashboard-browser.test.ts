@@ -1314,6 +1314,13 @@ describe('a person with a browser', () => {
       expect(await page.getByText('where you are a viewer, you cannot').count()).toBe(user === 'looks' ? 1 : 0);
       await page.context().close();
     }
+    // R-1369
+    const phone = (await open('/dashboard/runs/held/diffs/held-a-diff', { user: 'decides', width: 375, scheme: 'light', touch: true })).page;
+    expect(await phone.getByLabel('Letter keys').isVisible()).toBe(false);
+    await phone.keyboard.press('a');
+    await phone.waitForTimeout(300);
+    expect(await store.listScreenshotDecisions('held')).toHaveLength(0);
+    await phone.context().close();
     const { page } = await open('/dashboard/runs/held/diffs/held-a-diff', { user: 'decides', width: 1280, scheme: 'light' });
     await page.keyboard.down('a');
     for (let i = 0; i < 40; i++) {

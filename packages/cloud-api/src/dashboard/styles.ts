@@ -385,6 +385,8 @@ label.switch { display: inline-flex; align-items: center; gap: var(--s2); min-he
   .dock .actions button { flex: 1; }
   kbd { display: none; }
 }
+/* Nothing here says which letters, and a phone has none. */
+@media (max-width: 47.5em) and (pointer: coarse) { .switch:has(#keys-on) { display: none; } }
 /* The logo and the button share a line, and the pages get the next one. */
 @media (max-width: 35em) {
   .bar nav { flex: 1 0 100%; order: 1; }

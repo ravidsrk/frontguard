@@ -37,6 +37,7 @@ import {
   renderInvitation,
   renderLogin,
   renderMessage,
+  withArticle,
   renderMonitorDetail,
   HISTORY_PAGE,
   renderMonitorHistory,
@@ -571,7 +572,7 @@ sessionDashboardRoutes.post('/invite/:token', async (c) => {
   if (csrfRejection) return csrfRejection;
   const result = await acceptInvitation(session.store, session.userId, c.req.param('token'));
   if (!result.ok) return invitationRefused(c, result);
-  return renderHtmlWithCsp(c, renderMessage(`You joined ${result.team.name}`, `Your role is ${result.role}.`));
+  return renderHtmlWithCsp(c, renderMessage(`You joined ${result.team.name}`, `You are ${withArticle(result.role)} of this team.`));
 });
 
 function invitationRefused(
@@ -579,7 +580,7 @@ function invitationRefused(
   { status, error, isIn }: { status: ContentfulStatusCode; error: string; isIn?: { team: string; role: string } },
 ): Response {
   // A second click, or the link once more.
-  if (isIn) return renderHtmlWithCsp(c, renderMessage(`You are in ${isIn.team}`, `You have accepted this invitation. Your role is ${isIn.role}.`));
+  if (isIn) return renderHtmlWithCsp(c, renderMessage(`You are in ${isIn.team}`, `You have accepted this invitation. You are ${withArticle(isIn.role)} of this team.`));
   const help =
     status === 403
       ? 'This invitation is for another GitHub account or email address. Of an account, only the primary email address at GitHub counts. If you got it at another address, ask for an invitation to your GitHub login.'

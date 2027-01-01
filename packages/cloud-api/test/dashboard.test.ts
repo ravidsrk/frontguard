@@ -70,6 +70,14 @@ describe('renderDashboard', () => {
     expect(html).toContain('30m ago');
   });
 
+  // R-1367
+  it('lists the sites that need a look first, and the form above the list', () => {
+    const monitors = ['Fine', 'New page', 'Also fine'].map((name, i) => makeMonitor({ id: `m${i}`, name }));
+    const html = renderDashboard(monitors, [], now, true, {}, undefined, undefined, undefined, { m1: 1 });
+    expect([...html.matchAll(/class="mname">([^<]+)/g)].map((row) => row[1])).toEqual(['New page', 'Fine', 'Also fine']);
+    expect(html.indexOf('Add a monitor</summary>')).toBeLessThan(html.indexOf('class="mname"'));
+  });
+
   it('shows an empty state with no monitors', () => {
     const html = renderDashboard([], [], now);
     expect(html).toContain('No monitors yet');
