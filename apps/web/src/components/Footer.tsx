@@ -53,7 +53,7 @@ export function Footer() {
             frontguard
           </Link>
           <p>Visual regression testing that runs on your machine and in your CI.</p>
-          <p className="fg-small">© 2026 Frontguard · MIT License</p>
+          <p className="fg-small">© Frontguard · MIT License</p>
           <ThemeSwitch />
         </div>
         {COLUMNS.map((column) => (

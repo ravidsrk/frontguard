@@ -201,10 +201,25 @@ const JOURNEYS = {
   },
   'a link inside the site takes the focus to the new page': async (browser, base, faults) => {
     const page = await open(browser, 'desktop', faults);
-    await page.goto(base);
+    await openReady(page, base);
     await page.getByRole('contentinfo').getByRole('link', { name: 'Terms' }).click();
     await page.waitForURL(/\/terms/);
     await page.waitForFunction(() => document.activeElement === document.querySelector('h1'));
+  },
+  'a search result takes the focus to its section': async (browser, base, faults) => {
+    for (const device of ['desktop', 'phone']) {
+      const page = await open(browser, device, faults);
+      await openReady(page, `${base}/docs/quick-start`);
+      const all = page.getByRole('button', { name: /^All \d+ articles/ });
+      if (await all.isVisible()) await all.click();
+      await page.getByLabel('Search the docs').fill('baseline');
+      await page.keyboard.press('Enter');
+      await page.waitForURL(/#/);
+      await page.waitForFunction(() => document.activeElement?.id === location.hash.slice(1));
+      const { top } = await page.evaluate(() => document.activeElement.getBoundingClientRect().toJSON());
+      assert.ok(top >= 0 && top < 400, `the section is at ${top} px on the ${device}`);
+      await page.context().close();
+    }
   },
   'another page does not scroll into place': async (browser, base, faults) => {
     const page = await open(browser, 'desktop', faults, { reducedMotion: 'no-preference' });

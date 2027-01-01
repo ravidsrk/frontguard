@@ -38,8 +38,10 @@ export function getRouter() {
     // Past the router, which would take it for a visit.
     if (!history.state?.__TSR_key) History.prototype.replaceState.call(history, toLocation.state, '')
     // A link inside the site loads no page, so put the reader at the top of the new one, as a browser would.
-    if (!fromLocation || !pathChanged || (hashChanged && toLocation.hash)) return
-    const heading = document.querySelector<HTMLElement>('#main-content h1, h1')
+    if (!fromLocation || !pathChanged) return
+    // With a section in the link, at that section: the router scrolls to it and leaves the focus in the menu.
+    const section = hashChanged && toLocation.hash ? document.getElementById(toLocation.hash) : null
+    const heading = section ?? document.querySelector<HTMLElement>('#main-content h1, h1')
     if (!heading) return
     heading.tabIndex = -1
     heading.focus({ preventScroll: true })

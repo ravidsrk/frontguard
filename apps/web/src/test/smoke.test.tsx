@@ -41,7 +41,7 @@ describe('apps/web smoke', () => {
         '/docs/quick-start',
       )
       expect(
-        within(screen.getByRole('contentinfo')).getByText('© 2026 Frontguard · MIT License'),
+        within(screen.getByRole('contentinfo')).getByText('© Frontguard · MIT License'),
         path,
       ).toBeInTheDocument()
       unmount()
