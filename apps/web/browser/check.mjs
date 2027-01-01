@@ -32,6 +32,12 @@ async function open(browser, size, faults, options = {}) {
   return page;
 }
 
+/** Opens a page and waits until its buttons do something, which takes longer than the page itself on a slow computer. */
+async function openReady(page, address) {
+  await page.goto(address);
+  await page.waitForFunction(() => [...document.querySelectorAll('button')].some((button) => Object.keys(button).some((key) => key.startsWith('__reactProps'))));
+}
+
 /** Every page with text of twice the size, set in the browser as a person does it: only then do media queries in em follow. */
 async function checkLargeText(base) {
   const browser = await chromium.launch({ args: ['--blink-settings=defaultFontSize=32,defaultFixedFontSize=26'] });
@@ -468,6 +474,8 @@ const JOURNEYS = {
     const page = await open(browser, 'narrow', faults);
     for (const path of ['/', '/docs/quick-start']) {
       await page.goto(base + path);
+      // Until the typeface is there, another one is a little wider.
+      await page.evaluate(() => document.fonts.ready.then(() => null));
       assert.deepEqual(await page.locator('.fg-term-row').evaluateAll((rows) =>
         rows.filter((row) => row.scrollWidth > row.clientWidth).map((row) => row.textContent)), [], path);
     }
@@ -499,10 +507,10 @@ const JOURNEYS = {
   },
   'the first command can be copied': async (browser, base, faults) => {
     const page = await open(browser, 'desktop', faults, { permissions: ['clipboard-read', 'clipboard-write'] });
-    await page.goto(base);
+    await openReady(page, base);
     await page.getByRole('button', { name: /^Copy/ }).first().click();
     assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'npx -p @frontguard/cli frontguard init --ci');
-    await page.goto(`${base}/docs/quick-start`);
+    await openReady(page, `${base}/docs/quick-start`);
     await page.getByRole('button', { name: 'Copy article content' }).click();
     await page.getByText('Copied').first().waitFor();
     const article = await page.evaluate(() => navigator.clipboard.readText());

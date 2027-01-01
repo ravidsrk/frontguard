@@ -278,7 +278,8 @@ summary { cursor: pointer; }
 .fg-term { color-scheme: dark; border-color: var(--film); background: var(--film); }
 .fg-term .fg-code-head { border-color: var(--film-line); }
 .fg-term pre { color: var(--body); white-space: pre-wrap; overflow-wrap: break-word; }
-.fg-term-row { display: block; white-space: pre; }
+/* Some computers round the width of a letter to whole pixels, which made the rows wider than the smallest phone. */
+.fg-term-row { display: block; white-space: pre; text-rendering: geometricPrecision; }
 .fg-term-line { display: block; padding-left: var(--indent); text-indent: calc(-1 * var(--indent)); }
 /* While "Copy article" reads it. */
 .is-read pre span { display: inline; position: static !important; }
