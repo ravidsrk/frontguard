@@ -47,6 +47,7 @@ import {
   DEFAULT_POLL_MAX_WAIT_MS,
   DEFAULT_SUBMIT_TIMEOUT_MS,
   PermanentApiError,
+  RETRY_DNS_TIMEOUT_MS,
   RETRY_POLL_MAX_WAIT_MS,
   RETRY_SUBMIT_TIMEOUT_MS,
   type CloudRunStatus,
@@ -459,15 +460,18 @@ export function createSlackApp() {
           text: `🔍 Queued visual check \`${escapeSlackCodeSpan(run.id)}\` for \`${escapeSlackCodeSpan(url)}\`. ${promise}`,
         });
       } catch (err) {
-        if (err instanceof SafeRenderTargetError || err instanceof PermanentApiError) {
+        const isUnknown = err instanceof SafeRenderTargetError && err.isTemporary;
+        if (!isUnknown && (err instanceof SafeRenderTargetError || err instanceof PermanentApiError)) {
           return c.json({
             response_type: 'ephemeral',
             text: `:warning: Could not submit the run: ${escapeSlackMrkdwn(err.message)}`,
           });
         }
         // No answer in time. The API may have the run already, so ask again with the same key.
+        // Nor was the address looked up, if that is what took long.
+        const lookedUp = isUnknown ? assertSafeRunUrl(address, { dnsTimeoutMs: RETRY_DNS_TIMEOUT_MS }) : Promise.resolve();
         inBackground(
-          submitCloudRun({ ...submission, timeoutMs: RETRY_SUBMIT_TIMEOUT_MS }).then(
+          lookedUp.then(() => submitCloudRun({ ...submission, timeoutMs: RETRY_SUBMIT_TIMEOUT_MS })).then(
             (run) => follow(run.id, RETRY_POLL_MAX_WAIT_MS),
             (reason) => reply(target, buildErrorResponse(url, reason)),
           ),

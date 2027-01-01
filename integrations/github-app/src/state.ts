@@ -228,8 +228,15 @@ export async function listPending(env: GitHubAppEnv, commit?: Pick<RunRequest, '
   return [...found].filter(([id]) => !takenCache.get(id)).map(([, pending]) => pending).sort((a, b) => (isOlder(a, b) ? 1 : -1));
 }
 
-/** Moves the runs that wait for a commit to the name that their repository has now. False when there are none under another name. */
-export async function renamePending(env: GitHubAppEnv, commit: Pick<RunRequest, 'owner' | 'repo' | 'commitSha'>, repositoryId: number): Promise<boolean> {
+/**
+ * Moves the runs that wait for a commit to the name that their repository has now, and to its installation: with another
+ * owner it is another one, with an API key of its own. False when there are none under another name.
+ */
+export async function renamePending(
+  env: GitHubAppEnv,
+  commit: Pick<RunRequest, 'owner' | 'repo' | 'commitSha'>,
+  { repositoryId, installationId }: { repositoryId: number; installationId: number },
+): Promise<boolean> {
   const at = `@${commit.commitSha}:`;
   const waiting = pendingCache.values().filter((pending) => pendingId(pending).includes(at));
   // Only the keys are listed, because most commits with a preview have no run that waits.
@@ -239,7 +246,7 @@ export async function renamePending(env: GitHubAppEnv, commit: Pick<RunRequest, 
   }
   const own = waiting.filter((pending) => pending.repositoryId === repositoryId);
   for (const { key, ...pending } of own) {
-    await rememberPending(env, { ...pending, ...commit });
+    await rememberPending(env, { ...pending, ...commit, installationId });
     await forgetPending(env, { ...pending, key });
   }
   return own.length > 0;

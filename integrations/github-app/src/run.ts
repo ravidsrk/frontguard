@@ -860,11 +860,14 @@ export async function startPending(
   repo: string,
   sha: string,
   preview: ObservedPreview,
-  repository?: number,
+  now: { repositoryId?: number; installationId?: number } = {},
 ): Promise<RunAttempt | null> {
   const commit = { owner, repo, commitSha: sha };
   let waiting = await listPending(env, commit);
-  if (waiting.length === 0 && repository != null && (await renamePending(env, commit, repository))) waiting = await listPending(env, commit);
+  const { repositoryId: id, installationId: installed } = now;
+  if (waiting.length === 0 && id != null && installed != null && (await renamePending(env, commit, { repositoryId: id, installationId: installed }))) {
+    waiting = await listPending(env, commit);
+  }
   const [pending, ...older] = waiting;
   if (!pending) {
     await tellOfOtherPreview(env, owner, repo, sha);

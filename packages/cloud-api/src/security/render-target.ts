@@ -300,7 +300,8 @@ export type SafeRenderTargetErrorCode =
 export class SafeRenderTargetError extends Error {
   readonly code: SafeRenderTargetErrorCode;
 
-  constructor(code: SafeRenderTargetErrorCode, message: string) {
+  /** `isTemporary` when the address could not be looked up, which says nothing about it. */
+  constructor(code: SafeRenderTargetErrorCode, message: string, readonly isTemporary = false) {
     super(message);
     this.name = 'SafeRenderTargetError';
     this.code = code;
@@ -322,16 +323,10 @@ async function queryDoh(hostname: string, type: 'A' | 'AAAA'): Promise<string[]>
       signal: AbortSignal.timeout(DOH_TIMEOUT_MS),
     });
   } catch {
-    throw new SafeRenderTargetError(
-      'dns_resolution_failed',
-      `could not resolve host: ${hostname}`,
-    );
+    throw new SafeRenderTargetError('dns_resolution_failed', `could not resolve host: ${hostname}`, true);
   }
   if (!res.ok) {
-    throw new SafeRenderTargetError(
-      'dns_resolution_failed',
-      `could not resolve host: ${hostname}`,
-    );
+    throw new SafeRenderTargetError('dns_resolution_failed', `could not resolve host: ${hostname}`, true);
   }
   const body = (await res.json()) as { Answer?: DohAnswer[] };
   const addresses: string[] = [];

@@ -224,6 +224,49 @@ it('asks for the scope that the app_mention event needs, everywhere', async () =
   expect(new URL(res.headers.get('location')!).searchParams.get('scope')).toContain('app_mentions:read');
 });
 
+// R-1277
+describe('an address that cannot be looked up in time', () => {
+  const withDns = (dns: (attempt: number) => Response | Promise<Response>) => {
+    const inner = globalThis.fetch;
+    let attempt = 0;
+    vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => (String(input).includes('dns-query') ? dns(++attempt) : inner(input, init)));
+  };
+  const found = () => Response.json({ Status: 0, Answer: [{ type: 1, data: '93.184.216.34' }] });
+  beforeEach(() => {
+    run = () => Response.json({ id: 'run_1', status: 'completed', results: [{ status: 'passed' }] });
+  });
+  const late = async (): Promise<Response> => {
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+    return found();
+  };
+
+  it.each([
+    ['the look-up takes long', (attempt: number) => (attempt <= 2 ? late() : found())],
+    ['the service for it is down for a moment', (attempt: number) => (attempt <= 2 ? new Response('', { status: 503 }) : found())],
+  ])('is checked all the same when %s', async (_name, dns) => {
+    withDns(dns);
+    const { text, background } = await command(pinned);
+    expect(text).toContain('takes a moment to start');
+    await Promise.all(background);
+    expect(submitted).toHaveLength(1);
+  });
+
+  it('is never sent on when it turns out to be private', async () => {
+    withDns((attempt) => (attempt <= 2 ? new Response('', { status: 503 }) : Response.json({ Status: 0, Answer: [{ type: 1, data: '10.0.0.1' }] })));
+    const { background } = await command(pinned);
+    await Promise.all(background);
+    expect(submitted).toEqual([]);
+    expect(replies.map((r) => r.text)).toEqual([expect.stringContaining('private')]);
+  });
+
+  it('is refused at once when it does not exist', async () => {
+    withDns(() => Response.json({ Status: 3 }));
+    const { text, background } = await command(pinned);
+    expect(text).toContain('could not resolve host');
+    expect(background).toEqual([]);
+  });
+});
+
 describe('a Cloud API that does not answer in time', () => {
   const timeout = () => Promise.reject(new DOMException('The operation timed out', 'TimeoutError'));
 

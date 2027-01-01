@@ -30,7 +30,7 @@ interface Check {
   details_url?: string;
 }
 let checks: Check[];
-let runs: Array<{ url: string; body: Record<string, unknown>; key: string | null }>;
+let runs: Array<{ url: string; body: Record<string, unknown>; key: string | null; auth: string | null }>;
 let files: Record<string, string>;
 let repos: string[];
 let bootstrapped: string[];
@@ -53,7 +53,7 @@ beforeEach(() => {
       return json(url.searchParams.get('type') === 'AAAA' ? { Answer: [] } : { Answer: [{ type: 1, data: '93.184.216.34' }] });
     }
     if (url.pathname === '/v1/run') {
-      runs.push({ url: String(input), body, key: new Headers(init?.headers).get('Idempotency-Key') });
+      runs.push({ url: String(input), body, key: new Headers(init?.headers).get('Idempotency-Key'), auth: new Headers(init?.headers).get('Authorization') });
       return answerRun(body);
     }
     if (url.pathname === '/v1/run/validate') return answerValidate(body);
@@ -109,6 +109,7 @@ const deployed = {
   deployment: { sha: SHA, environment: 'Deploy Preview' },
   deployment_status: { state: 'success', environment_url: PREVIEW },
   repository,
+  installation: { id: 123 },
 };
 const vercelStatus = {
   context: 'Vercel', state: 'success', target_url: 'https://app-1.vercel.app', sha: SHA, repository,
@@ -1110,6 +1111,18 @@ it.each([['KV', memoryKv()], ['memory', undefined]])('starts the run that waits 
   expect(checks).toMatchObject([{ status: 'in_progress' }]);
   await send('deployment_status', at(55), bindings);
   expect(runs).toHaveLength(1);
+});
+
+// R-1276
+it('moves the run that waits to the installation of the new owner', async () => {
+  const bindings = { ...env, KV: memoryKv(), FRONTGUARD_INSTALLATION_KEYS: JSON.stringify({ 123: 'fg_key', 456: 'fg_new' }) };
+  await send('pull_request', pullRequest, bindings);
+  const moved = { ...deployed, repository: { id: 55, name: 'web', owner: { login: 'newco' }, full_name: 'newco/web' } };
+  // Without an installation nobody knows whose key to use.
+  await send('deployment_status', { ...moved, installation: undefined }, bindings);
+  expect(runs).toHaveLength(0);
+  expect((await send('deployment_status', { ...moved, installation: { id: 456 } }, bindings)).body).toMatchObject({ triggered: true });
+  expect(runs).toMatchObject([{ auth: 'Bearer fg_new', body: { github: { owner: 'newco', repo: 'web' } } }]);
 });
 
 describe('re-running a check', () => {

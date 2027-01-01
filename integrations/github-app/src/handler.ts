@@ -252,7 +252,7 @@ export function createGitHubApp() {
         // A pull request that waits for it can still be tested, and GitHub does not send this again.
         console.error(`[github-app] The preview URL of ${owner}/${repo}@${sha} was not kept`, err);
       }
-      const attempt = await keepAlive(c, startPending(env, owner, repo, sha, preview, payload.repository.id)).work;
+      const attempt = await keepAlive(c, startPending(env, owner, repo, sha, preview, { repositoryId: payload.repository.id, installationId: payload.installation?.id })).work;
       const seen = { handled: true, cached: true, source: preview.source, url: withoutSecretParams(preview.url) };
       return attempt ? c.json({ ...seen, ...attempt.body }, attempt.status) : c.json(seen);
     }
