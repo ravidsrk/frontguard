@@ -2,6 +2,15 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[01:01] Phase 7 of 7: Fix until done
+Done: audit 56, all 13 problems fixed; the full check after it
+Now: audit 57 with four fresh reviewers
+Next: fix what they find (clean audits in a row: 0 of 2)
+Issues: 1431 fixed / 0 open / 3 blocked / 1 on the roadmap / 1435 total
+Checks: build, types, lint, links, browser pass; tests: 2 of 8,031 failed because they expected the old wording of two messages that were changed on purpose, pass now on their own; Lighthouse 99-100, npm audit 0
+Decisions or problems: a first try of the check stopped in the build, because a reviewer had left a website server running in the build folder; only that server was stopped
+Commit: the one of this entry
+
 [00:25] Phase 7 of 7: Fix until done
 Done: audit 56: docs (5), hosted service (1) and command line (4) fixed
 Now: waiting for the design reviewer

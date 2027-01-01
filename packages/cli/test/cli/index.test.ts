@@ -140,7 +140,7 @@ describe('CLI', () => {
     const { exitCode, stdout, stderr } = runCli(['monitor', '--url', 'not-a-valid-url']);
     // Bad input → a message about it, exit 2 (not an unhandled crash).
     expect(exitCode).toBe(2);
-    expect(stdout + stderr).toContain('baseUrl: expected a valid URL');
+    expect(stdout + stderr).toContain('Invalid --url value "not-a-valid-url": expected a full address');
   });
 
   it('monitor --history prints history summary and exits 0 without running checks', () => {

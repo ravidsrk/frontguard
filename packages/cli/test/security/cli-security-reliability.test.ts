@@ -727,7 +727,7 @@ describe('#408: diff invariants, PNG bounds, perf budgets, smartFilter aliases/b
     expect(cfg.explicitBaseUrl).toBe(true);
     await expect(
       buildConfig({ url: 'http://localhost:3000', browsers: 'chromium,<script>alert(1)</script>' }),
-    ).rejects.toThrow(/Invalid Frontguard config/);
+    ).rejects.toThrow(/Invalid --browsers value/);
   });
 });
 
