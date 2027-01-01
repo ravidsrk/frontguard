@@ -496,7 +496,13 @@ export function runPageUrl(run, apiUrl) {
     : sanitizeMarkdownUrl(run.reportUrl, apiUrl);
 }
 
-/** Where to look, for a log line. Nothing when there is no address to show, as for an API on this computer. */
+/**
+ * Where to look, for a log line. Nothing when there is no address to show, as for an API on this computer.
+ *
+ * @param {{ id?: string, reportUrl?: string | null }} run
+ * @param {string | null | undefined} [apiUrl]
+ * @returns {string}
+ */
 export const seeRun = (run, apiUrl) => {
   const page = runPageUrl(run, apiUrl);
   return page ? ` See ${page}` : '';
