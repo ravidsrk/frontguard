@@ -37,6 +37,10 @@ export const RELEASES: Release[] = [
             'Before, they were only listed as new, and the run passed. In CI, the Playwright plugin now fails without a baseline too.',
           ],
           [
+            'The Playwright plugin needs new baselines.',
+            'They have new names, with the test file, the test and the operating system in them. Before you upgrade, check that your tests pass. Then run them once with `FRONTGUARD_UPDATE=1` on each system, and delete the old files. Until then those tests fail and say so.',
+          ],
+          [
             'Saving baselines needs a flag.',
             'Run `frontguard update-baselines --confirm-baselines`. Without the flag nothing is saved.',
           ],

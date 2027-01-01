@@ -2,6 +2,12 @@
 
 ## 0.3.0
 
+### Breaking Changes
+
+- `update-baselines` and `run --update-baselines` need `--confirm-baselines`. Without it they end with exit code 2 and save nothing.
+- `--threshold` is a ratio and no percentage: write `--threshold 0.01` for 1%. `--threshold 1` allows a page to change completely, and a run warns from 0.5 on.
+- A page without a baseline fails the run with exit code 1. Save the baselines before the first run in CI.
+
 ### Minor Changes
 
 - Raise minimum supported Node.js from 20 to 22 (`engines.node: ">=22"`).

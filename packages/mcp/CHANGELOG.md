@@ -2,6 +2,10 @@
 
 ## 0.3.0
 
+### Breaking Changes
+
+- `promote_baseline` and `accept_baseline` exist only with `FRONTGUARD_MCP_WRITES=1`.
+
 ### Minor Changes
 
 - Raise minimum supported Node.js from 20 to 22 (`engines.node: ">=22"`).

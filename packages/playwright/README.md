@@ -13,6 +13,8 @@ npm install --save-dev @frontguard/playwright @playwright/test
 
 This page describes 0.3.0. npm still has 0.2.2, which knows only `threshold`, `fullPage`, `mask`, `maskRegions`, `freezeTime`, `ai` (OpenAI, Anthropic), `baselineDir` and `update`, and passes in CI when a baseline is missing.
 
+**Coming from 0.2.2:** baselines have new names, with the test file, the test and the operating system in them. Before you upgrade, check that your tests pass. Then run them once with `FRONTGUARD_UPDATE=1` on each system that runs them, and delete the old files. Until then a test that finds only an old file fails and says so.
+
 ## Usage
 
 ```typescript

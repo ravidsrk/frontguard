@@ -1474,3 +1474,8 @@ Paths without a package are under packages/cli/src.
 | R-1228 | cli report.client.js | On a phone held sideways the change can be below the window after an answer | Audit 55 design | low | Fixed: with a test |
 | R-1229 | mcp verify-css-patch.ts | It refuses the target that inspect_diff_cluster_dom names, when the model named none | Audit 55 command line | low | Fixed: with a test |
 | R-1230 | cli login-check.ts | The warning that the login makes no difference sounds wrong for saved settings such as a theme | Audit 55 command line | cosmetic | Fixed: with a test |
+| R-1231 | cli crawler.ts | With a login, links such as /posts/delete-blog-post-12 are opened (from R-1225) | Audit 56 docs | high | Fixed: with a test, or text only |
+| R-1232 | cli crawler.ts | Without a login, /remove-cart-item-12 and /delete-api-key-7 are opened, against the docs | Audit 56 docs | medium | Fixed: with a test, or text only |
+| R-1233 | playwright | After an upgrade from 0.2.2 the baselines do not count, and a changed page becomes the new one without a word | Audit 56 docs | high | Fixed: with a test, or text only |
+| R-1234 | CHANGELOG.md and those of the packages | The breaking changes for people who come from 0.2.2 are missing: --confirm-baselines, --threshold, new pages, MCP write tools | Audit 56 docs | medium | Fixed: with a test, or text only |
+| R-1235 | cloud-api README.md | It says that a team cannot be deleted without the permission for invoices, but that is the one for subscriptions (from R-1219) | Audit 56 docs | low | Fixed: with a test, or text only |

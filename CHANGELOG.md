@@ -550,6 +550,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Breaking Changes
 
 - Raise minimum supported Node.js from 20 to 22 (`engines.node: ">=22"`) across all five published npm packages (`@frontguard/cli`, `@frontguard/playwright`, `@frontguard/mcp`, `create-frontguard-plugin`, `@frontguard/netlify-plugin`). Node.js 20 is EOL.
+- Coming from 0.2.2, `@frontguard/cli`:
+  - `update-baselines` and `run --update-baselines` need `--confirm-baselines`. Without it they end with exit code 2 and save nothing.
+  - `--threshold` is a ratio and no percentage: write `--threshold 0.01` for 1%. `--threshold 1` allows a page to change completely, and a run warns from 0.5 on.
+  - A page without a baseline fails the run with exit code 1. Save the baselines before the first run in CI.
+- Coming from 0.2.2, `@frontguard/playwright`: baselines have new names, with the test file, the test and the operating system in them, and those from 0.2.2 do not count. Before you upgrade, check that your tests pass. Then run them once with `FRONTGUARD_UPDATE=1` on each system that runs them, and delete the old files. A test that finds only an old file fails and says so. A missing baseline fails in CI.
+- Coming from 0.2.2, `@frontguard/mcp`: `promote_baseline` and `accept_baseline` exist only with `FRONTGUARD_MCP_WRITES=1`.
 - `@frontguard/mcp` structured output updates:
   - `list_regressions` moves run fields (`runId`, `reportUrl`, `prNumber`, `repo`, `commitSha`) to the top level, adds `clusterCount` per row, adds pagination (`limit` default 25 / max 200, `cursor`, `total`, `count`, `nextCursor`), accepts `pr_id: "latest"`, and drops the ignored `branch` input.
   - `list_horizontal_overflow` adds pagination (`limit`, `cursor`, `total`, `count`, `nextCursor`) and returns flagged rows only unless `flagged_only: false`, largest overflow first.

@@ -48,6 +48,12 @@ export class BaselineStorage {
     }
   }
 
+  /** The baseline that version 0.2.2 saved for a name and a size. */
+  findOld(key: string): string | undefined {
+    const file = path.join(this.dir, `${key.replace(/[^a-zA-Z0-9_-]/g, '_')}.png`);
+    return fs.existsSync(file) ? file : undefined;
+  }
+
   /**
    * Write a baseline image.
    */

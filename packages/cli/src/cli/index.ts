@@ -182,6 +182,9 @@ export async function buildConfig(
       logger.warn(
         `Threshold percentage syntax (${opts.threshold}) is deprecated; use the ratio ${parsed.ratio}.`,
       );
+    } else if (parsed.ratio >= 0.5) {
+      // Version 0.2.2 took a percentage here.
+      logger.warn(`--threshold ${opts.threshold} lets ${parsed.ratio * 100}% of a page change. For ${parsed.ratio}%, write ${parsed.ratio / 100}.`);
     }
   }
 

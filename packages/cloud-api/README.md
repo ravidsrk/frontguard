@@ -198,7 +198,7 @@ All of these are optional, and what they switch on stays off without them:
   checkout sessions and portal sessions. Without it the log says so, and the events count in the order of their times.
   Let it read invoices too: only they say that Stripe has given up on a subscription that stays `past_due`. Without that, a
   team with two subscriptions can get the plan of such a one when the other one ends.
-  A team that has paid can then not be deleted either, because the Worker first cancels every subscription it finds for it.
+  Without the permission to read subscriptions, a team that has paid cannot be deleted either, because the Worker first cancels every subscription it finds for it.
   A team that was paid for with another key, for example in test mode, can only be deleted with that key: set it, delete
   the team, then change the key back. If the subscription is gone there too, because the test data was deleted at Stripe,
   no key can cancel it. Look for its id (`sub_…`) in the Stripe dashboard first, in every mode and account that you ever used

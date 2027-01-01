@@ -144,6 +144,9 @@ export function deletesSomething(name: string, hasLogin: boolean): boolean {
     const words = part.slice(verb.length).replace(/\.[a-z]+$/, '').split(/[-_.]|(?=[A-Z][a-z])/).filter(Boolean);
     const nouns = words.filter((word) => !/\d/.test(word)).length;
     if (parts.slice(i + 1).some(hasId) || (nouns < 2 && words.length > nouns)) return true;
+    const isArticle = before.some((it) => ARTICLES.test(it));
+    // Its own id, such as in `delete-blog-post-12`, but not the year of an article.
+    if (words.some((word) => hasId(word) && !(isArticle && /^(?:19|20)\d\d$/.test(word)))) return true;
     if (nouns < 2 && before.some(hasId)) return true;
     // The usual page of what is in the trash, such as `/mail/trash`.
     if (/^trash$/i.test(part) && parts.length < 3) return false;
@@ -151,7 +154,7 @@ export function deletesSomething(name: string, hasLogin: boolean): boolean {
     const year = before.findIndex((it) => /^(?:19|20)\d\d$/.test(it));
     const isPost = year === 0 || ARTICLES.test(before[year - 1] ?? '');
     const isDate = (it: string, at: number): boolean => isPost && at >= year && at < year + 3 && (at === year || /^\d\d?$/.test(it));
-    return before.some((it, at) => hasId(it) && !isDate(it, at)) || (hasLogin && !isPost && !before.some((it) => ARTICLES.test(it)));
+    return before.some((it, at) => hasId(it) && !isDate(it, at)) || (hasLogin && !isPost && !isArticle);
   });
 }
 

@@ -490,7 +490,10 @@ async function compareVisual(
 
   // Load or create baseline (fail closed in CI when baseline is missing and update is off)
   const baseline = storage.readBaseline(baselineKey);
-  const missingInCI = baseline === null && opts.update !== true && isCIEnv();
+  // Version 0.2.2 named them so. Without a word, a page that has changed since would become the new baseline.
+  const { width, height } = page.viewportSize() ?? {};
+  const before = baseline === null ? storage.findOld(`${name}-${width ? `${width}x${height}` : 'default'}`) : undefined;
+  const missingInCI = baseline === null && opts.update !== true && (before !== undefined || isCIEnv());
   const writing = !missingInCI && (baseline === null || opts.update === true);
   const textFailure = textErrors[0];
   if (writing && textFailure) throw new Error(textFailure.message);
@@ -525,7 +528,9 @@ async function compareVisual(
     ].join('\n');
     return {
       passed: false,
-      message: `Missing visual baseline for "${name}" in CI.\n${why}\nIt belongs at ${storage.getPath(baselineKey)}`,
+      message: before
+        ? `The baseline for "${name}" is from version 0.2.2, which named it otherwise.\nCheck that the page is as it should be, save it with FRONTGUARD_UPDATE=1,\nand delete the old file: ${before}`
+        : `Missing visual baseline for "${name}" in CI.\n${why}\nIt belongs at ${storage.getPath(baselineKey)}`,
       diffPercentage: 1,
       baselinePath: storage.getPath(baselineKey),
       currentPath: storage.getPath(baselineKey, 'current'),

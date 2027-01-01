@@ -817,6 +817,20 @@ describe('visualTest', () => {
     expect(warn).toHaveBeenCalledWith(`[frontguard] ${changed.message}`);
   });
 
+  // R-1233
+  it('does not take a changed page for the baseline when there is one from version 0.2.2', async () => {
+    delete process.env.CI;
+    const page = createMockPage(createPNG(40, 40, [100, 150, 200, 255]));
+    const { width, height } = page.viewportSize()!;
+    fs.mkdirSync(TEST_BASELINE_DIR, { recursive: true });
+    fs.writeFileSync(path.join(TEST_BASELINE_DIR, `my_home-${width}x${height}.png`), createPNG(40, 40, [0, 0, 0, 255]));
+    const res = await visualTest(page, 'my home', { baselineDir: TEST_BASELINE_DIR });
+    expect(res).toMatchObject({ passed: false, missingBaseline: true, message: expect.stringContaining('from version 0.2.2') });
+    expect(fs.existsSync(res.baselinePath)).toBe(false);
+    expect((await visualTest(page, 'my home', { baselineDir: TEST_BASELINE_DIR, update: true })).isNewBaseline).toBe(true);
+    expect((await visualTest(page, 'my home', { baselineDir: TEST_BASELINE_DIR })).passed).toBe(true);
+  });
+
   it('fails closed in CI when baseline is missing unless update: true or FRONTGUARD_UPDATE=1', async () => {
     process.env.CI = 'true';
     const img = createPNG(40, 40, [100, 150, 200, 255]);

@@ -2,6 +2,10 @@
 
 ## 0.3.0
 
+### Breaking Changes
+
+- Baselines have new names, with the test file, the test and the operating system in them, and those from 0.2.2 do not count. Before you upgrade, check that your tests pass. Then run them once with `FRONTGUARD_UPDATE=1` on each system that runs them, and delete the old files. A test that finds only an old file fails and says so. A missing baseline fails in CI.
+
 ### Minor Changes
 
 - Raise minimum supported Node.js from 20 to 22 (`engines.node: ">=22"`).
