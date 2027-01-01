@@ -167,7 +167,7 @@ export function compareImages(
         extractDiffClusters(diffMask, width, height, { minPixels: 1, maxClusters: Infinity }).map((c) => c.bbox),
       ) && markHiddenEdits(baselinePng, currentPng, diff) === 0;
 
-    const isSmall = (): boolean => windowMax <= 64 || (windowMaxOfGrayEdges(baselinePng, currentPng, diffMask) ?? Infinity) <= 64;
+    const isSmall = (): boolean => windowMax <= 64 || (windowMaxOfGrayEdges(baselinePng, currentPng, diffMask, colorOptions) ?? Infinity) <= 64;
 
     if (isBorderline && ssim > 0.98 && isSmall() && allLookTheSame()) {
       passed = true;

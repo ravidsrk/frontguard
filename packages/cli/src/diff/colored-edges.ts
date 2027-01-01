@@ -10,7 +10,6 @@
  */
 
 import pixelmatch from 'pixelmatch';
-import { PIXELMATCH_OPTIONS } from '../core/fingerprint.js';
 import { markThinRecolored } from './recolor.js';
 
 interface Picture {
@@ -29,8 +28,9 @@ const MIN_SHARE = 0.1;
  * Undefined when something else than the edges of letters differs.
  *
  * @param mask - 1 for every pixel that differs
+ * @param options - Of the comparison. The caller has them, because the Playwright plugin cannot load the CLI's.
  */
-export function windowMaxOfGrayEdges(a: Picture, b: Picture, mask: Uint8Array): number | undefined {
+export function windowMaxOfGrayEdges(a: Picture, b: Picture, mask: Uint8Array, options: Parameters<typeof pixelmatch>[5]): number | undefined {
   let changed = 0;
   let redder = 0;
   let bluer = 0;
@@ -45,7 +45,7 @@ export function windowMaxOfGrayEdges(a: Picture, b: Picture, mask: Uint8Array): 
   if (Math.min(redder, bluer) < changed * MIN_SHARE) return undefined;
   const { width, height } = a;
   if (markThinRecolored(a, b, { width, height, data: new Uint8Array(a.data.length) }) > 0) return undefined;
-  return pixelmatch(grayOf(a), grayOf(b), null, width, height, { ...PIXELMATCH_OPTIONS, windowSize: 16 });
+  return pixelmatch(grayOf(a), grayOf(b), null, width, height, { ...options, windowSize: 16 });
 }
 
 /** The brightness of every pixel, as a picture. */

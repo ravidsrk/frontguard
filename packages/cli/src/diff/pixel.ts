@@ -278,7 +278,7 @@ export function compareScreenshot(
       ssim > ssimThreshold &&
       !hiddenEdit &&
       recolored === 0 &&
-      (wmax <= 64 || (windowMaxOfGrayEdges(bp, cp, diffMask) ?? Infinity) <= 64) &&
+      (wmax <= 64 || (windowMaxOfGrayEdges(bp, cp, diffMask, PIXELMATCH_OPTIONS) ?? Infinity) <= 64) &&
       // Every changed spot, also the specks and the ones past the limit of `clusters`.
       looksUnchanged(bp, cp, extractDiffClusters(diffMask, width, height, { minPixels: 1, maxClusters: Infinity }).map((spot) => spot.bbox)) &&
       markHiddenEdits(bp, cp, diffPng) === 0

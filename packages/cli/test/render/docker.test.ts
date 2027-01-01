@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { resolveBaseUrl } from '../../src/diff/ai-provider.js';
-import { createCliTrace } from '../../src/utils/otel.js';
+import { createCliTrace } from '../../src/utils/trace-export.js';
 import { sendTelemetry } from '../../src/utils/telemetry.js';
 import {
   buildDockerArgs,
