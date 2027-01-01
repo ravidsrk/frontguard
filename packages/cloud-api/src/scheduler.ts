@@ -127,6 +127,8 @@ interface CheckAttempt {
   seen: string[];
   /** No page can be compared until somebody saves a picture, so a second try would end the same. */
   mustWait: boolean;
+  /** For each page the run whose picture it was compared with. */
+  runOf?: ReadonlyMap<string, string>;
 }
 
 
@@ -184,13 +186,14 @@ function buildErrorAlert(monitor: Monitor, message: string, problem?: string): M
  * One alert per regression, plus one for all pages that could not be compared.
  * Those pages were not checked, so the monitor must not report them as passing.
  */
-function alertsFromResults(monitor: Monitor, results: RunResult[]): MonitorAlert[] {
+function alertsFromResults(monitor: Monitor, results: RunResult[], runOf?: ReadonlyMap<string, string>): MonitorAlert[] {
   const alerts: MonitorAlert[] = results.filter(isRegression).map((r) => ({
     url: monitor.url,
     route: r.route,
     viewport: r.viewport,
     diffPercentage: r.diffPercentage,
     threshold: monitor.alertThreshold,
+    ...(runOf?.has(pageOf(r)) ? { baseline: runOf.get(pageOf(r)) } : {}),
   }));
   const failed = results.filter(isResultError);
   if (failed.length > 0) {
@@ -374,7 +377,7 @@ async function attemptCheck(
   const reasons = new Map(baseline?.restore.missing.map((page) => [pageOf(page), page.reason]));
   const mustWait = run.results?.every((r) => r.error !== undefined && (r.error === reasons.get(pageOf(r)) || isElsewhere(r.error))) ?? false;
   const seen = [...(baseline?.restore.baselines ?? []), ...screenshotRefs.filter((ref) => ref.first)].map(shotKey);
-  return { run, screenshotRefs, hasPriorBaseline, mustWait, seen };
+  return { run, screenshotRefs, hasPriorBaseline, mustWait, seen, runOf: baseline?.runOf };
 }
 
 /** Counts a check against the pool that pays for it, unless the user's account has been closed for erasure. */
@@ -570,7 +573,7 @@ export async function runMonitor(
         throw new Error(notCompared?.message ?? run.error ?? 'check failed');
       }
 
-      alerts = alertsFromResults(monitor, run.results ?? []);
+      alerts = alertsFromResults(monitor, run.results ?? [], attempt.runOf);
       const regressed = alerts.some((a) => a.kind !== 'error');
       status = regressed ? 'regression' : alerts.length > 0 ? 'error' : 'passed';
       lastError = regressed ? undefined : alerts[0]?.message;

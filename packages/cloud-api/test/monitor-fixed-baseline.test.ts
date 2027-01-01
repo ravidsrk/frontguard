@@ -187,3 +187,24 @@ describeBase.each(stores.flatMap((kind) => [undefined, '', '0'].map((setting) =>
       .toContain('Each site is compared with what you last accepted, or else with the last check that passed.');
   });
 });
+
+// R-1273: both differ by 5 %, so only the baseline tells one from the other.
+it('tells of a change after a yes to another change, although it is as large', async () => {
+  await setup('memory', undefined);
+  const said = vi.fn();
+  vi.stubGlobal('fetch', async (input: string) => {
+    if (String(input).startsWith('https://hooks.slack.com')) said();
+    return Response.json({ Status: 0, Answer: [{ type: 1, data: '93.184.216.34' }] });
+  });
+  await store.updateMonitor('m', { alerts: { slack: 'https://hooks.slack.com/services/T/B/x' } });
+  await check(1);
+  site['/'] = 40;
+  const { runId } = await check(2);
+  await check(3);
+  expect(said).toHaveBeenCalledTimes(1);
+  await approve(runId);
+  site['/'] = 80;
+  expect(await check(4)).toMatchObject({ status: 'regression', comparedWith: { '/': 40 } });
+  await check(5);
+  expect(said).toHaveBeenCalledTimes(2);
+});

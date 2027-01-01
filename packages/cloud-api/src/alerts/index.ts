@@ -28,8 +28,10 @@ export interface MonitorAlert {
   viewport: number;
   /** Changed pixels in percentage points (0-100). */
   diffPercentage: number;
-  /** The largest difference that the page had since this problem began, if it is not the one of now. */
-  peak?: number;
+  /** The difference that the channel was told of, when this one is the same problem to it. */
+  toldSize?: number;
+  /** The run with the picture that the page was compared with. */
+  baseline?: string;
   /** Alert threshold as a ratio (0-1). */
   threshold: number;
   /** Regression (default) or a hard check failure (target down / sandbox error). */
@@ -82,7 +84,7 @@ export function diffBucket(diffPercentage: number): number {
  * Bucketing (not the raw percentage) means tiny fluctuations still dedup:
  * 6.1% → 6.4% stays in bucket 3, no re-alert. 6% → 12% crosses to bucket 4
  * and *does* re-alert. Then 9.9% and 10.1% in turn are still one problem, because
- * the largest difference counts, see {@link withPeaks}.
+ * the difference that was told counts, see {@link withTold}.
  * Order-independent: alerts are sorted before joining.
  */
 export function alertFingerprint(alerts: MonitorAlert[]): string {
@@ -92,26 +94,30 @@ export function alertFingerprint(alerts: MonitorAlert[]): string {
         // The reason in brackets can differ from one check to the next while the same pages fail.
         return `error:${a.problem ?? (a.message ?? 'check-failed').replace(/( could not be compared: .*?) \(.*$/s, '$1')}`;
       }
-      const size = a.peak ?? a.diffPercentage;
+      const size = a.toldSize ?? a.diffPercentage;
       return `${pageOf(a)}:${alertSeverity(size, a.threshold)}:${diffBucket(size)}`;
     })
     .sort()
     .join('|');
 }
 
-const pageOf = ({ route, viewport }: MonitorAlert): string => `${route}@${viewport}`;
+/** A page and the picture that it is compared with. With another one, such as after a yes, a difference is another problem. */
+const pageOf = ({ route, viewport, baseline }: MonitorAlert): string => `${route}@${viewport}${baseline ? ` ${baseline}` : ''}`;
 
 /**
- * The alerts with the largest difference that each page had since the problem began. A page with a picture that changes
- * can differ a little more and less from check to check, and would be a new problem each time that it passes a limit.
- * Once it has less than half of its largest difference it counts as another problem.
+ * The alerts as somebody knows them who was told these sizes. A page with a picture that changes can differ a little more
+ * and less from check to check, and would be a new problem each time that it passes a limit. So one that differs less than
+ * what was told is the same problem, until it has less than half of that.
  */
-function withPeaks(alerts: MonitorAlert[], peaks: Record<string, number> = {}): MonitorAlert[] {
+function withTold(alerts: MonitorAlert[], sizes: Record<string, number> = {}): MonitorAlert[] {
   return alerts.map((alert) => {
-    const peak = Object.hasOwn(peaks, pageOf(alert)) ? peaks[pageOf(alert)]! : 0;
-    return alert.kind !== 'error' && peak > alert.diffPercentage && alert.diffPercentage >= peak / 2 ? { ...alert, peak } : alert;
+    const size = Object.hasOwn(sizes, pageOf(alert)) ? sizes[pageOf(alert)]! : 0;
+    return alert.kind !== 'error' && size > alert.diffPercentage && alert.diffPercentage >= size / 2 ? { ...alert, toldSize: size } : alert;
   });
 }
+
+const sizesOf = (alerts: MonitorAlert[]): Record<string, number> =>
+  Object.fromEntries(alerts.filter(({ kind }) => kind !== 'error').map((alert) => [pageOf(alert), alert.toldSize ?? alert.diffPercentage]));
 
 /** Why a dispatch was (or wasn't) attempted — returned for logging/tests. */
 export type AlertDispatchReason = 'sent' | 'snoozed' | 'duplicate' | 'no-channel' | 'no-alerts';
@@ -377,8 +383,9 @@ export async function sendPagerDutyAlert(
   alerts: MonitorAlert[],
   fetchImpl: typeof fetch = fetch,
   link?: AlertLink,
+  key?: string,
 ): Promise<AlertDeliveryResult> {
-  const dedupKey = await problemKey(monitor, alertFingerprint(alerts));
+  const dedupKey = key ?? (await problemKey(monitor, alertFingerprint(alerts)));
   return sendPagerDutyEvent(buildPagerDutyPayload(routingKey, monitor, alerts, dedupKey, link), fetchImpl);
 }
 
@@ -693,21 +700,35 @@ async function tellChannels(
   let news = state.news!;
   const { isAboutStop, id: about } = news;
   if (isAboutStop && !state.stop) return { reason: 'duplicate', deliveries: [] };
-  const told = await readTold(monitor, state);
-  const alerts = isAboutStop ? [stopAlert(monitor, state.stop!)] : withPeaks(news.alerts, told.peaks);
+  const alerts = isAboutStop ? [stopAlert(monitor, state.stop!)] : news.alerts;
   const link = linkOfAlerts(env, monitor, alerts, news.runId);
   const isSnoozed = !isAboutStop && !!state.snoozedUntil && new Date(state.snoozedUntil).getTime() > now.getTime();
   const isOver = alerts.length === 0;
   const fingerprint = isOver ? undefined : alertFingerprint(alerts);
-  const problem = fingerprint === undefined ? undefined : await problemKey(monitor, fingerprint);
 
-  told.peaks = Object.fromEntries(alerts.filter(({ kind }) => kind !== 'error').map((alert) => [pageOf(alert), alert.peak ?? alert.diffPercentage]));
+  const told = await readTold(monitor, state);
+  const problems = { ...told.problems };
+  /** The problem to somebody who was told of the one with this key. */
+  const problemAfter = async (before?: string): Promise<{ key?: string; alerts: MonitorAlert[] }> => {
+    if (isOver) return { alerts };
+    const old = before ? problems[before] : undefined;
+    const isHere = old?.addressSince === monitor.addressSince;
+    const known = withTold(alerts, isHere ? old?.sizes : undefined);
+    const problem = { fingerprint: alertFingerprint(known), sizes: sizesOf(known), addressSince: monitor.addressSince };
+    // One from before the upgrade says nothing about the baseline.
+    const isOld = before && !old && before === (await problemKey(monitor, alertFingerprint(alerts.map(({ baseline: _, ...alert }) => alert))));
+    const key = before && (isOld || (old && isHere && old.fingerprint === problem.fingerprint)) ? before : await problemKey(monitor, problem.fingerprint);
+    problems[key] ??= problem;
+    return { key, alerts: known };
+  };
   const channels = await messageChannels(monitor);
   const deliveries: AlertDeliveryResult[] = [];
   let lastFingerprint = isOver ? undefined : state.lastFingerprint;
   const save = async (isLast = false): Promise<void> => {
     const isTold = !isOver && deliveries.some((delivery) => delivery.ok);
     if (isTold) lastFingerprint = fingerprint;
+    const open = new Set([...Object.values(told.channels), ...told.incidents.map(({ key }) => key)]);
+    told.problems = Object.fromEntries(Object.entries(problems).filter(([key]) => open.has(key)));
     await saveTold({ told, lastFingerprint, ...(isTold ? { lastAlertAt: now.toISOString() } : {}), news }, isLast);
   };
 
@@ -715,12 +736,16 @@ async function tellChannels(
   const ids = new Set(channels.map(({ id }) => id));
   told.channels = Object.fromEntries(Object.entries(told.channels).filter(([id]) => ids.has(id)));
 
+  const toTell = new Map(await Promise.all(channels.map(async ({ id }) => [id, (await problemAfter(told.channels[id])).key] as const)));
+
   const routingKey = monitor.alerts?.pagerduty;
-  const isThis = (incident: PagerDutyIncident) => incident.routingKey === routingKey && incident.key === problem;
+  const mine = told.incidents.filter((incident) => incident.routingKey === routingKey);
+  const page = await problemAfter((mine.filter(({ isUnsure }) => !isUnsure).at(-1) ?? mine.at(-1))?.key);
+  const isThis = (incident: PagerDutyIncident) => incident.routingKey === routingKey && incident.key === page.key;
   let isPaged = told.incidents.some((incident) => isThis(incident) && !incident.isUnsure);
   const isDone = (incident: PagerDutyIncident) => isOver || incident.routingKey !== routingKey || (isPaged && !isThis(incident));
-  const notTold = channels.filter(({ id }) => (isOver ? told.channels[id] : told.channels[id] !== problem));
-  const opens = problem && routingKey && !isPaged ? { routingKey, key: problem, ...(isAboutStop ? { isAboutStop } : {}) } : undefined;
+  const notTold = channels.filter(({ id }) => (isOver ? told.channels[id] : told.channels[id] !== toTell.get(id)));
+  const opens = page.key && routingKey && !isPaged ? { routingKey, key: page.key, ...(isAboutStop ? { isAboutStop } : {}) } : undefined;
   const due = isSnoozed ? [] : notTold;
   const pages = opens && !isSnoozed;
 
@@ -742,8 +767,9 @@ async function tellChannels(
   const settle = (to: MessageChannel[], delivery: AlertDeliveryResult): void => {
     deliveries.push(note(delivery));
     for (const { id } of to) {
-      if (problem && delivery.ok) told.channels[id] = problem;
-      if (!problem && (delivery.ok || isRefused(delivery))) delete told.channels[id];
+      const key = toTell.get(id);
+      if (key && delivery.ok) told.channels[id] = key;
+      if (!key && (delivery.ok || isRefused(delivery))) delete told.channels[id];
     }
   };
   const slack = due.filter(({ email }) => !email);
@@ -762,7 +788,7 @@ async function tellChannels(
   }
 
   if (pages) {
-    const delivery = note(await sendPagerDutyAlert(opens.routingKey, monitor, alerts, fetchImpl, link));
+    const delivery = note(await sendPagerDutyAlert(opens.routingKey, monitor, page.alerts, fetchImpl, link, opens.key));
     deliveries.push(delivery);
     isPaged = delivery.ok;
     if (delivery.ok || isRefused(delivery)) {

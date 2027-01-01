@@ -412,6 +412,68 @@ describe('tellNews (dedup + snooze)', () => {
     expect(reasons.slice(6)).toEqual(['sent', 'duplicate', 'sent']);
   });
 
+  // R-1273, R-1274, R-1275
+  describe('a page that differs by another size', () => {
+    const at = (hour: number) => new Date(Date.UTC(2026, 0, 1, hour));
+    const setup = () => {
+      const store = new InMemoryStore();
+      const said: string[] = [];
+      let down = false;
+      const fetchImpl = (async (address: string, init: RequestInit) => {
+        const channel = String(address).includes('pagerduty') ? `PagerDuty ${JSON.parse(String(init.body)).event_action}` : 'Slack';
+        if (!down) said.push(channel);
+        return new Response('{}', { status: down ? 500 : 200 });
+      }) as unknown as typeof fetch;
+      const monitor = { ...mon, alerts: { slack: mon.alerts!.slack!, pagerduty: 'key' } };
+      const check = async (diffPercentage: number, hour: number, more: Partial<MonitorAlert> & { isDown?: boolean } = {}) => {
+        const { isDown = false, ...alert } = more;
+        down = isDown;
+        said.length = 0;
+        await tellAfterCheck({}, store, monitor, [{ ...sample[0]!, diffPercentage, ...alert }], at(hour), fetchImpl, publicDns);
+        return [...said];
+      };
+      return { store, check };
+    };
+    const SAID = ['Slack', 'PagerDuty trigger', 'PagerDuty resolve'];
+
+    it('is another problem once it is compared with another baseline', async () => {
+      const { check } = setup();
+      expect(await check(30, 1, { baseline: 'run_1' })).toEqual(SAID.slice(0, 2));
+      expect(await check(30, 2, { baseline: 'run_1' })).toEqual([]);
+      expect(await check(16, 3, { baseline: 'run_2' })).toEqual(SAID);
+      expect(await check(16, 4, { baseline: 'run_2' })).toEqual([]);
+      expect(await check(17, 5, { baseline: 'run_3' })).toEqual(SAID);
+    });
+
+    it('is measured by what was told, not by what nobody heard of', async () => {
+      const { store, check } = setup();
+      await check(6, 1);
+      await store.setAlertState({ monitorId: 'm1', snoozedUntil: at(3).toISOString() });
+      expect(await check(30, 2)).toEqual([]);
+      expect(await check(16, 4)).toEqual(SAID);
+      expect(await check(30, 5)).toEqual(SAID);
+    });
+
+    it('is not told again when nothing else was heard of meanwhile', async () => {
+      const { store, check } = setup();
+      await check(9.9, 1);
+      await store.setAlertState({ monitorId: 'm1', snoozedUntil: at(3).toISOString() });
+      await check(10.1, 2);
+      expect(await check(9.9, 4)).toEqual([]);
+      await check(12, 5, { isDown: true });
+      // It may have been opened all the same.
+      expect(await check(9.8, 9)).toEqual(['PagerDuty resolve']);
+    });
+
+    it('is the same problem as before the upgrade, when nothing said what it was compared with', async () => {
+      const { store, check } = setup();
+      await store.setAlertState({ monitorId: 'm1', lastFingerprint: alertFingerprint([{ ...sample[0]!, diffPercentage: 30 }]) });
+      expect(await check(30, 1, { baseline: 'run_1' })).toEqual([]);
+      expect(await check(20, 2, { baseline: 'run_1' })).toEqual([]);
+      expect(await check(20, 3, { baseline: 'run_2' })).toEqual(SAID);
+    });
+  });
+
   it('suppresses while snoozed, resumes after snooze expires', async () => {
     const store = new InMemoryStore();
     await store.setAlertState({ monitorId: 'm1', snoozedUntil: '2026-01-01T18:00:00Z' });

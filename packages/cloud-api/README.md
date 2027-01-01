@@ -70,9 +70,9 @@ and does not turn billing on.
   With `PUBLIC_BASE_URL` set, each message about a problem links to the run, which everybody in the team of the project can open.
   Without a run it links to the monitor, which only its owner can open. The link is a line in Slack, a link in the email and an
   entry in `links` of the PagerDuty event.
-- **When a known problem is told again.** When a page joins or leaves it, or when a page gets clearly worse. The largest
-  difference that a page had since then counts, so a page that moves between 9.9% and 10.1% is told once. Below half of its
-  largest difference it is another problem.
+- **When a known problem is told again.** When a page joins or leaves it, or when a page gets clearly worse. What a
+  channel was told counts, so a page that moves between 9.9% and 10.1% is told once or twice, and then not again. Below half
+  of what was told it is another problem, and so is a difference to another baseline, such as after a yes.
 - **When a monitor changes.** A new address, page list, viewport or project makes its next check due at the next cron tick.
   Until then it has no result, and a check under way does not count. A new address also starts without the pictures, the
   known pages and the open problems of the earlier one: they are over, and the same problem at the new address is told
