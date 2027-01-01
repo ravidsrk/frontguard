@@ -7,6 +7,7 @@ import {
   type ClusterExtractionOptions,
 } from '../../cli/src/diff/regions.js';
 import { looksUnchanged, lumaSSIM, markHiddenEdits } from '../../cli/src/diff/ssim.js';
+import { windowMaxOfGrayEdges } from '../../cli/src/diff/colored-edges.js';
 import { markRecolored, markUnsureRecolored, redWindowMax } from '../../cli/src/diff/recolor.js';
 import type { CompareResult, PlaywrightDiffCluster } from './types.js';
 
@@ -154,7 +155,6 @@ export function compareImages(
       !passed &&
       !hiddenEdit &&
       recolored === 0 &&
-      windowMax <= 64 &&
       compareDiffToThreshold(diffPct100, threshold * 2) < 0 &&
       baseline.width === current.width &&
       baseline.height === current.height;
@@ -167,9 +167,11 @@ export function compareImages(
         extractDiffClusters(diffMask, width, height, { minPixels: 1, maxClusters: Infinity }).map((c) => c.bbox),
       ) && markHiddenEdits(baselinePng, currentPng, diff) === 0;
 
-    if (isBorderline && ssim > 0.98 && allLookTheSame()) {
+    const isSmall = (): boolean => windowMax <= 64 || (windowMaxOfGrayEdges(baselinePng, currentPng, diffMask) ?? Infinity) <= 64;
+
+    if (isBorderline && ssim > 0.98 && isSmall() && allLookTheSame()) {
       passed = true;
-      ssimOverride = true;
+      ssimOverride = compareDiffToThreshold(diffPct100, threshold) > 0;
     }
   }
 

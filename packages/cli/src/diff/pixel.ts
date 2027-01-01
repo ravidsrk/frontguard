@@ -23,6 +23,7 @@ import { compareDiffToThreshold } from './threshold.js';
 import type { ScreenshotResult, DiffResult, DiffCluster } from '../core/types.js';
 import { readPngSafe } from './png-safe.js';
 import { lumaSSIM, computeRegionSimilarity, looksUnchanged, markHiddenEdits } from './ssim.js';
+import { windowMaxOfGrayEdges } from './colored-edges.js';
 import { markRecolored, markUnsureRecolored, redWindowMax } from './recolor.js';
 import { extractDiffClusters, attributeClustersToDom } from './regions.js';
 import { logger } from '../utils/logger.js';
@@ -275,20 +276,21 @@ export function compareScreenshot(
     if (
       !onlyListed &&
       ssim > ssimThreshold &&
-      wmax <= 64 &&
       !hiddenEdit &&
       recolored === 0 &&
+      (wmax <= 64 || (windowMaxOfGrayEdges(bp, cp, diffMask) ?? Infinity) <= 64) &&
       // Every changed spot, also the specks and the ones past the limit of `clusters`.
       looksUnchanged(bp, cp, extractDiffClusters(diffMask, width, height, { minPixels: 1, maxClusters: Infinity }).map((spot) => spot.bbox)) &&
       markHiddenEdits(bp, cp, diffPng) === 0
     ) {
       result.looksSame = true;
-      if (!overLimit) return result;
+      if (status === 'changed') return result;
+      delete result.windowMax;
       logger.debug(
         `SSIM override: ${current.route.path} @ ${current.viewport}px — ` +
           `pixel diff ${diffPercentage.toFixed(2)}% but SSIM ${ssim.toFixed(4)} and no visible change`,
       );
-      return { ...result, status: 'changed', ssimOverride: true };
+      return { ...result, status: 'changed', ...(overLimit ? { ssimOverride: true } : {}) };
     }
   }
 

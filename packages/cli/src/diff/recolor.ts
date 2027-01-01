@@ -218,24 +218,40 @@ export function markThinRecolored(png1: Picture, png2: Picture, diff: Picture): 
 
 const isSameInBoth = (a: Uint8Array, b: Uint8Array, i: number): boolean => distance(a, i * 4, b, i * 4) === 0;
 
-/** True when the pixels of `group` differ as if one color on top of the background was replaced. */
+/** The least a channel has to stand out from the background to say how much of a pixel the stroke covers. */
+const MIN_CHANNEL_SPAN = 32;
+
+/**
+ * True when the pixels of `group` differ as if one color on top of the background was replaced.
+ *
+ * Each channel is judged by itself. On many Linux computers a letter covers the red, green and blue
+ * part of a pixel by different shares, which gives it colored edges.
+ */
 function isSameShape(a: Uint8Array, b: Uint8Array, group: readonly number[], background: number): boolean {
-  // The middle of the stroke has the color itself.
-  let core = 0;
-  let contrast = 0;
-  for (const i of group) {
-    const far = distance(a, i * 4, a, background);
-    if (far > contrast) [core, contrast] = [i * 4, far];
-  }
-  if (contrast === 0) return false;
-  // The channel with the most contrast says how much of a pixel the stroke covers.
-  const channel = [0, 1, 2].find((c) => Math.abs(a[core + c]! - a[background + c]!) === contrast)!;
-  const span = a[core + channel]! - a[background + channel]!;
+  const channels = [0, 1, 2].map((c) => {
+    // The middle of the stroke has the color itself.
+    let core = group[0]! * 4;
+    let newCore = core;
+    const ground = a[background + c]!;
+    for (const i of group) {
+      if (Math.abs(a[i * 4 + c]! - ground) > Math.abs(a[core + c]! - ground)) core = i * 4;
+      if (Math.abs(b[i * 4 + c]! - ground) > Math.abs(b[newCore + c]! - ground)) newCore = i * 4;
+    }
+    const span = a[core + c]! - ground;
+    const isClear = Math.abs(span) >= MIN_CHANNEL_SPAN;
+    return { ground, span, isClear, newSpan: b[(isClear ? core : newCore) + c]! - ground };
+  });
+  const clear = [0, 1, 2].filter((c) => channels[c]!.isClear);
+  if (clear.length === 0) return false;
+  const covered = (i: number, c: number): number => (a[i * 4 + c]! - channels[c]!.ground) / channels[c]!.span;
   const wrong = group.filter((i) => {
-    const covered = (a[i * 4 + channel]! - a[background + channel]!) / span;
-    return [0, 1, 2].some((c) => {
-      const ground = a[background + c]!;
-      return Math.abs(ground + covered * (b[core + c]! - ground) - b[i * 4 + c]!) > SHAPE_TOLERANCE;
+    const shares = clear.map((c) => covered(i, c));
+    return channels.some(({ ground, isClear, newSpan }, c) => {
+      // A channel in which the old color was that of the background says nothing. Its share is near those of the others.
+      const [least, most] = isClear ? [covered(i, c), covered(i, c)] : [Math.min(...shares), Math.max(...shares)];
+      const ends = [ground + least * newSpan, ground + most * newSpan];
+      const is = b[i * 4 + c]!;
+      return is < Math.min(...ends) - SHAPE_TOLERANCE || is > Math.max(...ends) + SHAPE_TOLERANCE;
     });
   });
   return wrong.length <= group.length / 20;

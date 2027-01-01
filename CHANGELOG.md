@@ -110,6 +110,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- On computers that draw letters with colored edges, such as GitHub's Ubuntu runners, a link or small text in a new color passed without a word. It is listed now. Text that only moved by a part of a pixel no longer fails a page there.
+- The toolbar of the report and the list of monitors no longer wrap in a window of about 900 px on computers that round the width of letters.
 - Parts of a page that fade in when a visitor scrolls to them are in the screenshot, also with the Playwright plugin. Before, they were blank, and a change in them passed without a word. Such pages show as changed once: look at them and save. The page is not scrolled for it. Parts that would cover other content, such as closed menus, stay hidden.
 - A run with an empty option also says on the pull request that it stopped. Before, an older comment could still say that everything matches.
 - Two fingers zoom the picture in Swipe, in the report and in the dashboard.

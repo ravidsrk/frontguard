@@ -289,6 +289,11 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
 - **A failed accessibility check finishes the run**, because one broken label should not hide every visual change.
 - **A page that is cut at `maxHeight` is named, and does not fail the run.** Failing would break projects that set the limit
   on purpose.
+- **Letters with colored edges are judged channel by channel.** Ubuntu smooths letters by the red, green and blue part of a pixel. One
+  share for all three missed every recolored link there. Text that moves by a part of a pixel also changes two or three times as many pixels,
+  so when red and blue moved both ways and no color was replaced, the limit for one spot is counted on brightness. Turning colored edges off
+  in the browser would have been simpler, but it would have changed every saved baseline, and the Playwright plugin does not start the browser.
+- **Tests run without `CI`.** GitHub sets it, and Frontguard is stricter then. A test about that sets it itself.
 - **A color step in a flat area is a change.** The tolerance of pixelmatch is for smoothed edges, and flat areas have none.
   It fails a page only when no image encoder makes one like it: 16 levels or more, or a sharp border and at least 1000
   pixels in one color. Smaller steps and thin strokes are listed. Four Chromium builds drew the same page with identical
