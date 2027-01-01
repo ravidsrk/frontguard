@@ -2,6 +2,15 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[12:45] Phase 7 of 7: Fix until done
+Done: audit 68 complete, 5 problems found and all fixed. The worst: on phones with a wide page, the Playwright plugin photographed the wrong place for dialogs, tab bars and floating buttons
+Now: rebuild and full check run
+Next: audit 69 with four fresh reviewers
+Issues: 1601 fixed / 0 open / 3 blocked / 1 on the roadmap / 1605 total
+Checks: types and lint pass, tests of the changed packages pass; build, full tests and browser running
+Decisions or problems: 8 of those wrong pictures were new with an earlier fix of this run. Clean audits in a row: 0 of 2
+Commit: 7e1d8af5 Take dialogs and bars of wide phone pages from the screen
+
 [12:31] Phase 7 of 7: Fix until done
 Done: first three findings of audit 68 fixed (wide pages on phones in the Playwright plugin, hidden warning about partly checked pages in the hosted service, invitations)
 Now: all hosted service tests; command line and design reviewers still working

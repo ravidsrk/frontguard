@@ -214,7 +214,7 @@ const PLAYWRIGHT_NEW_OPTIONS = [
     'captureAriaSnapshot',
     'boolean',
     'false',
-    `Also saves and compares the accessibility tree as text. A difference does not change ${ic('passed')}.`,
+    `Also saves and compares the accessibility tree as text. What is typed into form fields is in it: set ${ic('redactSensitive')} if a page shows a password. A difference does not change ${ic('passed')}.`,
   ],
   [
     'textSnapshot',
