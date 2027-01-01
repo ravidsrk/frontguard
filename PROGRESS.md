@@ -2,6 +2,15 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[04:33] Phase 7 of 7: Fix until done
+Done: audit 60, all 11 findings fixed with tests (the Slack app did not start as a Worker; parts that fade in on scroll were blank in the picture)
+Now: full check run on all packages
+Next: audit 61 with four fresh reviewers (clean audits in a row: 0 of 2)
+Issues: 1492 fixed / 0 open / 3 blocked / 1496 total (1 more on the roadmap)
+Checks: lint and types pass, tests of the changed parts pass; build, all tests and browser: run is under way
+Decisions or problems: two of the 11 findings came from fixes of this night. Only pages with parts that fade in are scrolled, see DECISIONS.md
+Commit: e23dc0e Show parts that fade in on scroll
+
 [04:03] Phase 7 of 7: Fix until done
 Done: audit 59, all 20 findings fixed plus one found while testing; full check run
 Now: audit 60 with four fresh reviewers
