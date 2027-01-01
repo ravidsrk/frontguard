@@ -2,6 +2,15 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[11:06] Phase 7 of 7: Fix until done
+Done: audit 66 found 9 problems, all fixed; full check run on them
+Now: audit 67 with four fresh reviewers
+Next: fix what they find
+Issues: 1586 fixed / 0 open / 3 blocked / 1590 total (1 on the roadmap)
+Checks: build, types, lint, browser pass; one test expected the old wording of a limit, corrected and passing
+Decisions or problems: clean audits in a row: 0 of 2
+Commit: acf0e352 Rebuild the sample report
+
 [10:17] Phase 7 of 7: Fix until done
 Done: full check run on the fixes of audit 65, everything passes
 Now: audit 66 with four fresh reviewers

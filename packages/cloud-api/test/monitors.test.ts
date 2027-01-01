@@ -253,7 +253,7 @@ describe('/v1/monitors routes (dev mode)', () => {
       const body = await res.json();
       expect(body.sent).toBe(true);
       expect(calls).toBe(1);
-      expect(payload).toContain('*5.10%* changed (threshold 5.0%)');
+      expect(payload).toContain('*5.10%* changed (threshold 5%)');
     } finally {
       globalThis.fetch = realFetch;
     }
