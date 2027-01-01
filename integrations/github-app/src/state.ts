@@ -228,6 +228,23 @@ export async function listPending(env: GitHubAppEnv, commit?: Pick<RunRequest, '
   return [...found].filter(([id]) => !takenCache.get(id)).map(([, pending]) => pending).sort((a, b) => (isOlder(a, b) ? 1 : -1));
 }
 
+/** Moves the runs that wait for a commit to the name that their repository has now. False when there are none under another name. */
+export async function renamePending(env: GitHubAppEnv, commit: Pick<RunRequest, 'owner' | 'repo' | 'commitSha'>, repositoryId: number): Promise<boolean> {
+  const at = `@${commit.commitSha}:`;
+  const waiting = pendingCache.values().filter((pending) => pendingId(pending).includes(at));
+  // Only the keys are listed, because most commits with a preview have no run that waits.
+  for (const key of env.KV?.list ? await listKeys(env.KV, 'pending:') : []) {
+    const kept = key.includes(at) && parseJson<PendingRun>(await env.KV!.get(key));
+    if (kept) waiting.push({ ...kept, key });
+  }
+  const own = waiting.filter((pending) => pending.repositoryId === repositoryId);
+  for (const { key, ...pending } of own) {
+    await rememberPending(env, { ...pending, ...commit });
+    await forgetPending(env, { ...pending, key });
+  }
+  return own.length > 0;
+}
+
 /** Checks get rising numbers. */
 export const isOlder = (a: Pick<PendingRun, 'checkRunId' | 'since'>, b: Pick<PendingRun, 'checkRunId' | 'since'>): boolean =>
   a.checkRunId != null && b.checkRunId != null ? a.checkRunId < b.checkRunId : a.since < b.since;

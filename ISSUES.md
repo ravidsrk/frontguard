@@ -1498,3 +1498,5 @@ Paths without a package are under packages/cli/src.
 | R-1252 | cli report.css | The focus ring around the screenshots is only a line at the top | Audit 57 design | cosmetic | Fixed: with a test |
 | R-1253 | netlify core.js | A wrong FRONTGUARD_API_URL that answers 200 makes the build wait for a run without an id | Audit 57 hosted | low | Fixed: with a test |
 | R-1254 | cli threshold.ts | --threshold 1% is refused by a message that says percentages are fine, with a hint on stack traces; 1.1 prints a long fraction | Audit 57 design | cosmetic | Fixed: with a test |
+| R-1255 | packages/cloud-api/src/alerts/index.ts | A known regression of a monitor whose size moves around a limit (9.9% and 10.1%) alerts again at every check, and opens a new PagerDuty incident each time | audit 58, 8 checks with 8 alerts | Medium | Fixed: with a test |
+| R-1256 | integrations/github-app/src/run.ts | A check that waits for its preview while the repository is renamed does not see it for about 30 minutes | audit 58, preview reported under the new name | Low | Fixed: with a test |

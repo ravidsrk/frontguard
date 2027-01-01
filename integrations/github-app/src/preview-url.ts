@@ -90,7 +90,7 @@ export interface CommitStatusEvent {
   /** Convenience field on the payload — present on some hosts. */
   description?: string | null;
   /** Repository identification. */
-  repository?: { name: string; owner: { login: string }; full_name: string };
+  repository?: { id?: number; name: string; owner: { login: string }; full_name: string };
   /** Installation that produced the event. */
   installation?: { id: number };
 }
@@ -119,7 +119,7 @@ export interface DeploymentStatusEvent {
     /** Free-form description some providers populate with the preview URL. */
     description?: string | null;
   };
-  repository?: { name: string; owner: { login: string }; full_name: string };
+  repository?: { id?: number; name: string; owner: { login: string }; full_name: string };
   installation?: { id: number };
 }
 

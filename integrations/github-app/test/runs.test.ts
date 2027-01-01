@@ -1097,6 +1097,21 @@ it('does not call a check clean that needs somebody to act', () => {
   expect(payload).toMatchObject({ conclusion: 'action_required', output: { title: 'Visual check did not run' } });
 });
 
+it.each([['KV', memoryKv()], ['memory', undefined]])('starts the run that waits although its repository was renamed (%s)', async (_name, KV) => {
+  const bindings = { ...env, KV };
+  await send('pull_request', pullRequest, bindings);
+  expect(checks).toMatchObject([{ status: 'queued' }]);
+  const at = (id: number) => ({ ...deployed, repository: { id, name: 'site', owner: { login: 'acme' }, full_name: 'acme/site' } });
+  // Another repository that has the same commit, such as a fork.
+  expect((await send('deployment_status', at(56), bindings)).body.triggered).toBeUndefined();
+  if (KV) clearPreviewUrlCache();
+  expect((await send('deployment_status', at(55), bindings)).body).toMatchObject({ triggered: true, checkRunId: 1 });
+  expect(runs).toMatchObject([{ body: { url: PREVIEW, checkRunId: 1, github: { commitSha: SHA, prNumber: 7, repositoryId: 55 } } }]);
+  expect(checks).toMatchObject([{ status: 'in_progress' }]);
+  await send('deployment_status', at(55), bindings);
+  expect(runs).toHaveLength(1);
+});
+
 describe('re-running a check', () => {
   const check = { head_sha: SHA, pull_requests: [{ number: 7, head: { ref: 'feature' }, base: { ref: 'main' } }] };
   const rerun = { action: 'rerequested', check_run: check, repository, installation: { id: 123 } };

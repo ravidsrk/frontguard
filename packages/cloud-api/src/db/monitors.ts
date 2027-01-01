@@ -135,6 +135,8 @@ export interface MonitorNews {
 export interface ToldRecord {
   /** For each Slack webhook and address, the problem it was told of and that is not over as far as it knows. */
   channels: Record<string, string>;
+  /** The largest difference of each page of the open problem, see `withPeaks`. */
+  peaks?: Record<string, number>;
   /** The PagerDuty incidents that have to be closed. */
   incidents: PagerDutyIncident[];
 }

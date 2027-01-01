@@ -391,6 +391,27 @@ describe('tellNews (dedup + snooze)', () => {
     expect((await tellAfterCheck({}, store, mon, huge, now, okFetch)).reason).toBe('sent');
   });
 
+  it('tells once of a page whose difference moves around a limit, and again when it is much smaller', async () => {
+    const store = new InMemoryStore();
+    const pagerduty = vi.fn();
+    const fetchImpl = (async (address: string, init: RequestInit) => {
+      if (String(address).includes('pagerduty')) pagerduty(JSON.parse(String(init.body)).event_action);
+      return new Response('{}');
+    }) as unknown as typeof fetch;
+    const reasons: string[] = [];
+    const check = async (...sizes: number[]) => {
+      for (const diffPercentage of sizes) {
+        const alerts = [{ ...sample[0]!, diffPercentage }];
+        reasons.push((await tellAfterCheck({}, store, { ...mon, alerts: { ...mon.alerts, pagerduty: 'key' } }, alerts, new Date('2026-01-01T12:00:00Z'), fetchImpl, publicDns)).reason);
+      }
+    };
+    await check(9.9, 10.1, 9.9, 10.1, 7, 10.2);
+    expect(reasons).toEqual(['sent', 'sent', 'duplicate', 'duplicate', 'duplicate', 'duplicate']);
+    expect(pagerduty.mock.calls.flat()).toEqual(['trigger', 'trigger', 'resolve']);
+    await check(5, 5.1, 30);
+    expect(reasons.slice(6)).toEqual(['sent', 'duplicate', 'sent']);
+  });
+
   it('suppresses while snoozed, resumes after snooze expires', async () => {
     const store = new InMemoryStore();
     await store.setAlertState({ monitorId: 'm1', snoozedUntil: '2026-01-01T18:00:00Z' });

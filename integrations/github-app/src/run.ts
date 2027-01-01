@@ -40,6 +40,7 @@ import {
   listBegun,
   listEndings,
   listPending,
+  renamePending,
   newBegunId,
   recallPreviews,
   recallTested,
@@ -859,8 +860,12 @@ export async function startPending(
   repo: string,
   sha: string,
   preview: ObservedPreview,
+  repository?: number,
 ): Promise<RunAttempt | null> {
-  const [pending, ...older] = await listPending(env, { owner, repo, commitSha: sha });
+  const commit = { owner, repo, commitSha: sha };
+  let waiting = await listPending(env, commit);
+  if (waiting.length === 0 && repository != null && (await renamePending(env, commit, repository))) waiting = await listPending(env, commit);
+  const [pending, ...older] = waiting;
   if (!pending) {
     await tellOfOtherPreview(env, owner, repo, sha);
     return null;

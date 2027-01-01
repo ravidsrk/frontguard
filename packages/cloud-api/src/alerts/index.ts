@@ -28,6 +28,8 @@ export interface MonitorAlert {
   viewport: number;
   /** Changed pixels in percentage points (0-100). */
   diffPercentage: number;
+  /** The largest difference that the page had since this problem began, if it is not the one of now. */
+  peak?: number;
   /** Alert threshold as a ratio (0-1). */
   threshold: number;
   /** Regression (default) or a hard check failure (target down / sandbox error). */
@@ -79,7 +81,9 @@ export function diffBucket(diffPercentage: number): number {
  *
  * Bucketing (not the raw percentage) means tiny fluctuations still dedup:
  * 6.1% → 6.4% stays in bucket 3, no re-alert. 6% → 12% crosses to bucket 4
- * and *does* re-alert. Order-independent: alerts are sorted before joining.
+ * and *does* re-alert. Then 9.9% and 10.1% in turn are still one problem, because
+ * the largest difference counts, see {@link withPeaks}.
+ * Order-independent: alerts are sorted before joining.
  */
 export function alertFingerprint(alerts: MonitorAlert[]): string {
   return alerts
@@ -88,10 +92,25 @@ export function alertFingerprint(alerts: MonitorAlert[]): string {
         // The reason in brackets can differ from one check to the next while the same pages fail.
         return `error:${a.problem ?? (a.message ?? 'check-failed').replace(/( could not be compared: .*?) \(.*$/s, '$1')}`;
       }
-      return `${a.route}@${a.viewport}:${alertSeverity(a.diffPercentage, a.threshold)}:${diffBucket(a.diffPercentage)}`;
+      const size = a.peak ?? a.diffPercentage;
+      return `${pageOf(a)}:${alertSeverity(size, a.threshold)}:${diffBucket(size)}`;
     })
     .sort()
     .join('|');
+}
+
+const pageOf = ({ route, viewport }: MonitorAlert): string => `${route}@${viewport}`;
+
+/**
+ * The alerts with the largest difference that each page had since the problem began. A page with a picture that changes
+ * can differ a little more and less from check to check, and would be a new problem each time that it passes a limit.
+ * Once it has less than half of its largest difference it counts as another problem.
+ */
+function withPeaks(alerts: MonitorAlert[], peaks: Record<string, number> = {}): MonitorAlert[] {
+  return alerts.map((alert) => {
+    const peak = Object.hasOwn(peaks, pageOf(alert)) ? peaks[pageOf(alert)]! : 0;
+    return alert.kind !== 'error' && peak > alert.diffPercentage && alert.diffPercentage >= peak / 2 ? { ...alert, peak } : alert;
+  });
 }
 
 /** Why a dispatch was (or wasn't) attempted — returned for logging/tests. */
@@ -674,14 +693,15 @@ async function tellChannels(
   let news = state.news!;
   const { isAboutStop, id: about } = news;
   if (isAboutStop && !state.stop) return { reason: 'duplicate', deliveries: [] };
-  const alerts = isAboutStop ? [stopAlert(monitor, state.stop!)] : news.alerts;
+  const told = await readTold(monitor, state);
+  const alerts = isAboutStop ? [stopAlert(monitor, state.stop!)] : withPeaks(news.alerts, told.peaks);
   const link = linkOfAlerts(env, monitor, alerts, news.runId);
   const isSnoozed = !isAboutStop && !!state.snoozedUntil && new Date(state.snoozedUntil).getTime() > now.getTime();
   const isOver = alerts.length === 0;
   const fingerprint = isOver ? undefined : alertFingerprint(alerts);
   const problem = fingerprint === undefined ? undefined : await problemKey(monitor, fingerprint);
 
-  const told = await readTold(monitor, state);
+  told.peaks = Object.fromEntries(alerts.filter(({ kind }) => kind !== 'error').map((alert) => [pageOf(alert), alert.peak ?? alert.diffPercentage]));
   const channels = await messageChannels(monitor);
   const deliveries: AlertDeliveryResult[] = [];
   let lastFingerprint = isOver ? undefined : state.lastFingerprint;
