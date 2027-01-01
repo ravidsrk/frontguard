@@ -412,7 +412,7 @@ export async function renderPages(
       // Produce an error-state ScreenshotResult so downstream stages can report it
       const task = tasks[results.length];
       const errMsg = outcome.reason instanceof Error ? outcome.reason.message : String(outcome.reason);
-      logger.error(`${task.route.path} @ ${task.viewport}px in ${task.browser}: ${oneLineError(errMsg)}`);
+      logger.error(`${task.route.path} @ ${task.viewport}px${task.mode ? ` (${task.mode})` : ''} in ${task.browser}: ${oneLineError(errMsg)}`);
       results.push(failedCapture(task, `Render error: ${withoutColors(errMsg)}`));
     }
   };

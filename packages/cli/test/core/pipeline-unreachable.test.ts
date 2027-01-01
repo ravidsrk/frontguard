@@ -289,6 +289,21 @@ describe('discoverRoutes: the links of the start page', () => {
     }
   }, 40_000);
 
+  // R-1371
+  it('names the pages that are too many links away', async () => {
+    const note = vi.spyOn(logger, 'note').mockImplementation(() => {});
+    try {
+      const pages = { '/': '<a href="/a">A</a>', '/a': '<a href="/">Start</a><a href="/a/b">B</a><a href="/api/x">X</a><a href="/f.zip">F</a>', '/a/b': '<a href="/a/b/c">C</a>', '/a/b/c': 'C' };
+      expect(await crawl(pages)).toEqual(['/', '/a']);
+      expect(note.mock.calls.flat()).toEqual([expect.stringContaining('more than 1 link from /: /a/b. ')]);
+      note.mockClear();
+      expect(await crawl(pages, 20_000, {}, { discover: { startUrl: '/', maxDepth: 3, maxRoutes: 9, exclude: [] } })).toHaveLength(4);
+      expect(note).not.toHaveBeenCalled();
+    } finally {
+      note.mockRestore();
+    }
+  }, 40_000);
+
   // R-899: Chrome can leave out the idle callback of a page that has painted.
   it('are read soon after the data of a page is there', async () => {
     const page = "<body><h1>Loading</h1><script>fetch('/data').then((r) => r.text()).then((text) => { document.body.innerHTML = text; })</script>";

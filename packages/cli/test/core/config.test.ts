@@ -12,6 +12,12 @@ import { createTempDir, writeFiles } from '../fixtures/helpers.js';
 import { ZodError } from 'zod';
 
 describe('configSchema', () => {
+  // R-1373
+  it('takes a width or a browser that is listed twice once', () => {
+    const config = configSchema.parse({ baseUrl: 'http://localhost:3000', viewports: [800, 375, 800], browsers: ['chromium', 'chromium'], routes: ['/', { path: '/a', viewport: [500, 500] }] });
+    expect(config).toMatchObject({ viewports: [800, 375], browsers: ['chromium'], routes: ['/', { path: '/a', viewport: [500] }] });
+  });
+
   it('applies correct defaults for minimal valid config', () => {
     const result = configSchema.parse({ baseUrl: 'http://localhost:3000' });
 

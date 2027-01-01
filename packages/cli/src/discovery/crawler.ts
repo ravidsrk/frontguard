@@ -332,6 +332,8 @@ export async function discoverRoutes(
   const outside = new Set<string>();
   /** Linked pages that there was no room for. */
   const beyond = new Set<string>();
+  /** Linked pages that are more than `maxDepth` links from the start page. */
+  const tooDeep = new Set<string>();
 
   let startPath = new URL(resolvedStartUrl).pathname;
 
@@ -510,12 +512,6 @@ export async function discoverRoutes(
           logger.debug(`Discovered route: ${rpath} (${title || 'no title'})`);
         }
 
-        // Don't follow links at max depth
-        if (depth >= maxDepth) {
-          await page.close();
-          continue;
-        }
-
         for (const link of links) {
           const canonical = canonicalize(link);
 
@@ -559,6 +555,11 @@ export async function discoverRoutes(
 
           // Skip non-page files
           if (isNonPageFile(canonical)) continue;
+
+          if (depth >= maxDepth) {
+            tooDeep.add(canonical);
+            continue;
+          }
 
           // Infinite loop protection
           if (visited.size >= maxVisited) {
@@ -620,6 +621,14 @@ export async function discoverRoutes(
     logger.note(
       `Left out ${plural(outside.size, 'linked page')} outside ${folder}/, the path of baseUrl: ` +
         [...outside].slice(0, 3).join(', ') + (outside.size > 3 ? ', …' : ''),
+    );
+  }
+
+  const deeper = [...new Set([...tooDeep].filter((url) => !visited.has(url)).map(nameOf))];
+  if (deeper.length > 0) {
+    logger.note(
+      `Not opened, because more than ${plural(maxDepth, 'link')} from ${nameOf(startCanonical)}: ${deeper.slice(0, 3).join(', ')}${deeper.length > 3 ? `, and ${deeper.length - 3} more` : ''}. ` +
+        'One that has a baseline is checked all the same. To check them, raise discover.maxDepth, or list your pages under routes',
     );
   }
 

@@ -81,6 +81,9 @@ function storyIndexSchema(name: "ladle" | "histoire") {
     });
 }
 
+/** A width or browser that is listed twice is one. */
+const once = <T>(list: T[]): T[] => [...new Set(list)];
+
 /** Zod schema for route-discovery options. */
 const discoverSchema = z.object({
   startUrl: z
@@ -283,7 +286,7 @@ const routeConfigSchema = z.object({
     .max(1, "route.threshold must be <= 1")
     .optional(),
   ignore: z.array(ignoreRuleSchema).optional(),
-  viewport: z.array(z.number().int().positive()).optional(),
+  viewport: z.array(z.number().int().positive()).overwrite(once).optional(),
   label: z.string().optional(),
   waitForSelector: z.string().min(1).optional(),
   colorScheme: colorSchemeSchema.optional(),
@@ -578,11 +581,13 @@ export const configSchema = z.object({
         .positive(),
     )
     .min(1, "Config error at `viewports`: must contain at least one viewport")
+    .overwrite(once)
     .default([375, 768, 1440]),
 
   browsers: z
     .array(browserEngineSchema)
     .min(1, "Config error at `browsers`: must contain at least one browser")
+    .overwrite(once)
     .default(["chromium"]),
 
   /**
