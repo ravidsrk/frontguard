@@ -2,6 +2,15 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[00:25] Phase 7 of 7: Fix until done
+Done: audit 56: docs (5), hosted service (1) and command line (4) fixed
+Now: waiting for the design reviewer
+Next: fix what comes, the full check, audit 57 (clean audits in a row: 0 of 2)
+Issues: 1428 fixed / 0 open / 3 blocked / 1 on the roadmap / 1432 total
+Checks: types, lint, links and the tests closest to the changes pass; build passes; full suites and browser not run since these fixes
+Decisions or problems: the login check was wrong in both directions again. It now counts what only the login has on a page (address, links, a way to log out) against a visitor at the same moment, and words only where there is nothing else. 53 example apps of three reviewers behave as they should, except that one that refuses with 403 after many requests can stop with the wrong reason.
+Commit: edbf20a The login check counts what only the login has, and not words
+
 [23:55] Phase 7 of 7: Fix until done
 Done: the full check of everything after audit 55
 Now: audit 56 with four fresh reviewers
