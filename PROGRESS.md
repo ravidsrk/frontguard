@@ -2,6 +2,15 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[01:48] Phase 7 of 7: Fix until done
+Done: audit 57, all 11 problems fixed (command line 4, docs 3, design 2, hosted service 2)
+Now: the full check of everything on 09e7d43
+Next: audit 58 with four fresh reviewers (clean audits in a row: 0 of 2)
+Issues: 1442 fixed / 0 open / 3 blocked / 1 on the roadmap / 1446 total
+Checks: types, lint, links, build and the tests closest to the changes pass; full suites and browser checks running
+Decisions or problems: 77 of 78 example apps for the login check behave as they should; one that answers 403 after many requests stops rightly, but can name the login as the reason
+Commit: 09e7d43 Findings of audit 57: login check, long scheduled rounds, focus ring, messages
+
 [01:01] Phase 7 of 7: Fix until done
 Done: audit 56, all 13 problems fixed; the full check after it
 Now: audit 57 with four fresh reviewers
