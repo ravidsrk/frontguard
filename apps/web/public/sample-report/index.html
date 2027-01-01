@@ -200,7 +200,9 @@ kbd { display: inline-block; min-width: 24px; padding: 0 var(--s1); border: 1px 
 
 /* ---- Stage: one set of images, five ways to look at them ----------------- */
 .shot-body { display: flex; min-width: 0; }
-.stage { --seam: 50%; --mix: .5; flex: 1; min-width: 0; padding: 0 var(--gap) var(--s6); background: var(--bg); }
+.stage { --seam: 50%; --mix: .5; flex: 1; min-width: 0; padding: 0 calc(var(--gap) - 2px) var(--s6); border: 2px solid transparent; background: var(--bg); }
+/* The pictures and their captions would cover a ring inside the box, and the box cuts off one outside. */
+.stage:focus-visible { border-color: var(--ink); outline: none; }
 .panes { display: flex; justify-content: center; align-items: flex-start; gap: var(--s5); }
 .pane { flex: 0 1 auto; min-width: 0; }
 .pane figcaption { padding: var(--s3) 0 var(--s2); color: var(--ink); font-size: var(--t-xs); font-weight: 600; }
@@ -404,7 +406,7 @@ h2:focus { outline: none; }
 .js .notices { flex: none; max-height: clamp(5.5rem, 100vh - 34rem, 34vh); overflow-y: auto; scroll-padding-bottom: 1.75rem; }
 /* Over the last line, so that the box never looks complete when it is not. */
 .js .notices.has-more::after { content: "More below"; display: block; position: sticky; bottom: 0; height: 1.375rem; margin-top: -1.375rem; padding-inline: var(--s4); border-block: 1px solid var(--line); background: var(--raised); font-size: var(--t-xs); line-height: 1.25rem; text-align: right; }
-.notices:focus-visible, .stage:focus-visible { outline-offset: -2px; }
+.notices:focus-visible { outline-offset: -2px; }
 /* The box cuts off what is outside of it, so the ring goes inside. */
 .notice > summary { margin-inline: calc(-1 * var(--s1)); padding-inline: var(--s1); }
 .notice > summary:focus-visible { outline-offset: -2px; }
@@ -558,6 +560,8 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
 
 /* A contrast theme replaces colors, so what is selected takes the color the system uses for that. */
 @media (forced-colors: active) {
+  .stage { border-color: Canvas; }
+  .stage:focus-visible { border-color: CanvasText; }
   :is(.btn, .tool, .seg button, .dock-actions .btn)[aria-pressed="true"], :is(.shot-link, .sizes a)[aria-current="true"] { forced-color-adjust: none; border-color: Highlight; background: Highlight; color: HighlightText; }
   [aria-current="true"] :is(.num, .icon), .shot-link[aria-current="true"][data-decision] .mark { color: inherit; }
   .shot-link:not([aria-current="true"]) { border-color: Canvas; }
@@ -665,7 +669,7 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
       <a class="btn js-only" id="next-steps-link" href="#next-steps">What to do next</a>
       <button type="button" class="text-btn keys-btn js-only" data-action="keys">Keyboard shortcuts</button>
       <p class="no-js">To keep a change, run <code>npx -p @frontguard/cli frontguard review --confirm-baselines</code>.</p>
-      <p class="timing">Completed in 2.3s. Discovery 0.0s, Render 1.7s, Compare 0.6s.</p>
+      <p class="timing">Completed in 1.9s. Discovery 0.0s, Render 1.3s, Compare 0.6s.</p>
     </div>
   </nav>
   <main class="main" id="main">
