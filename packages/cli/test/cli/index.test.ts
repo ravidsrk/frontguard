@@ -119,6 +119,14 @@ describe('CLI', () => {
     expect(stdout + stderr).toContain(message);
   });
 
+  // R-1271: in a folder of its own, because it changes baselines when it is not refused.
+  it('does not take back a whole save when only one page is asked for', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'frontguard-undo-'));
+    const { exitCode, stdout, stderr } = await runCliAsync(['update-baselines', '--confirm-baselines', '--undo', '--routes', '/pricing'], dir, process.env);
+    expect(exitCode).toBe(2);
+    expect(stdout + stderr).toContain('--undo takes back the whole last save. It does not work with --routes');
+  });
+
   it('--debug promises no traces, for there are none', () => {
     expect(runCli(['run', '--help']).stdout).not.toMatch(/traces/i);
   });

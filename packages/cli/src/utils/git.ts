@@ -16,11 +16,14 @@ const NO_HOOKS = ['-c', 'core.hooksPath=/dev/null'] as const;
  */
 const FULL_CHECKOUT = ['-c', 'core.sparseCheckout=false'] as const;
 
+/** Baselines are saved as they are. With `core.safecrlf` git would refuse files whose line ends it is set to change. */
+const SAME_BYTES = ['-c', 'core.autocrlf=false', '-c', 'core.safecrlf=false'] as const;
+
 /** How long one git command may take. Origin can be slow, or not answer at all. */
 export const GIT_TIMEOUT = 30_000;
 
 /** Goes in front of every git command that writes to the baseline branch. */
-export const BASELINE_GIT_ARGS = [...NO_HOOKS, ...FULL_CHECKOUT] as const;
+export const BASELINE_GIT_ARGS = [...NO_HOOKS, ...FULL_CHECKOUT, ...SAME_BYTES] as const;
 
 /**
  * Git sets these for the hooks it runs, to say which repository, index and objects

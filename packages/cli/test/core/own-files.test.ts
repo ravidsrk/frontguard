@@ -6,7 +6,7 @@ import { createThirdPartyScriptPlugin } from '../../src/plugins/third-party-scri
 import { runPipeline, updateBaselines } from '../../src/core/pipeline.js';
 import { HTMLReporter } from '../../src/report/html.js';
 import { currentSource } from '../../src/storage/saved-from.js';
-import { app, git, load, quiet, setUp, start } from '../fixtures/page-app.js';
+import { app, git, load, quiet, run, save, setUp, start, statusOf } from '../fixtures/page-app.js';
 import { writeFiles } from '../fixtures/helpers.js';
 
 it('a page saved on a branch keeps its commit, with reports and histories that git does not ignore', async () => {
@@ -28,4 +28,14 @@ it('a page saved on a branch keeps its commit, with reports and histories that g
   expect(git('show', 'frontguard-baselines:manifest.json')).not.toContain('uncommitted');
   writeFiles(app.dir, { 'shots-report/page.tsx': '' });
   expect(currentSource()).toHaveProperty('uncommitted', true);
+});
+
+// R-1270: a stricter setting on Windows.
+it('saves baselines where git refuses to change line ends', async () => {
+  start();
+  git('config', 'core.autocrlf', 'true');
+  git('config', 'core.safecrlf', 'true');
+  setUp('crlf', { baseUrl: app.baseUrl, routes: ['/'] });
+  await save('crlf');
+  expect(statusOf(await run('crlf'), '/')).toBe('pass');
 });

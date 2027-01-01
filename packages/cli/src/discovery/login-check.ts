@@ -60,6 +60,12 @@ async function lookOf(page: Page, links: readonly string[]): Promise<Look> {
   ]);
 }
 
+const addressOf = (url: string): string => withoutLanguage(placeOf(url)).replace(/\/$/, '');
+
+/** True when the server itself sends a way to log out, and not a script that can have it from what it saved in the browser. */
+const sendsLogout = (html: string): boolean =>
+  html.replace(/<script\b.*?<\/script>/gis, '').split(/<[^>]*>/).some((text) => OFFERS_LOGOUT.test(text.trim()));
+
 /** What only the login has on a page: its address, its links and a way to log out. They are the same in every language. */
 const ownOf = (withLogin: Look, without: Look): string[] => [...withLogin].filter((line) => (line.startsWith(AT) || isLink(line) || line === SIGN_OUT) && !without.has(line));
 
@@ -67,9 +73,9 @@ const ownOf = (withLogin: Look, without: Look): string[] => [...withLogin].filte
  * What a page says about the login. `before` is the page with the login and without at that time, and `now` both after the
  * search. Texts change by themselves, can have the word "login" in them, and the saved login can hold a language or a cookie
  * consent too, which outlast it. So it is mostly what only the login has that counts: whether it is left, or whether the page
- * has nothing now that a visitor does not get.
+ * has nothing now that a visitor does not get. With `isSentAway` the page leads visitors elsewhere, such as to the login page.
  */
-export function loginOn(before: { first: Look; withLogin: Look; without: Look }, now: Look, visitor: Look): 'works' | 'ended' | undefined {
+export function loginOn(before: { first: Look; withLogin: Look; without: Look }, now: Look, visitor: Look, isSentAway = false): 'works' | 'ended' | undefined {
   const { first, withLogin, without } = before;
   const came = [...without].filter((line) => !withLogin.has(line) && now.has(line) && visitor.has(line));
   if (came.includes(PASSWORD)) return 'ended';
@@ -81,7 +87,7 @@ export function loginOn(before: { first: Look; withLogin: Look; without: Look },
   // A link that only the login has can go by itself, such as that of an unread message, and a start page can become the one that
   // visitors get. Then visitors are offered a login, and this page is not.
   const isOffered = [...visitor].some((line) => isOffer(line) && !withLogin.has(line) && !now.has(line));
-  if (came.some((line) => line.startsWith(AT))) return isOffered && !isVisitor ? undefined : 'ended';
+  if (came.some((line) => line.startsWith(AT))) return isOffered && !isVisitor && !isSentAway ? undefined : 'ended';
   if (own.length > 0 && isVisitor && came.length > 0 && !isOffered) return 'ended';
   if (came.some((line) => offersLogin(line) || (isLink(line) && LOGIN.test(line)))) return 'ended';
   // In another language. A new text that visitors get too, such as the title of an article, offers nothing.
@@ -102,8 +108,8 @@ const isOutside = (withLogin: Look, without: Look): boolean =>
 const isSame = (a: Look, b: Look): boolean => a.size === b.size && [...a].every((line) => b.has(line));
 
 const KEPT = 4;
-interface Seen { look: Look; landed: string; isLoaded: boolean; status: number }
-interface Kept { asked: string; limit: number; first: Look; withLogin: Pick<Seen, 'look' | 'isLoaded'>; without?: Seen }
+interface Seen { look: Look; landed: string; isLoaded: boolean; status: number; sendsLogout: boolean }
+interface Kept { asked: string; isOwn: boolean; limit: number; first: Look; withLogin: Pick<Seen, 'look' | 'isLoaded'>; without?: Seen }
 
 /** Remembers the pages of a search as they were with the login. */
 export class LoginCheck {
@@ -111,6 +117,7 @@ export class LoginCheck {
   /**
    * The first pages and the last ones, because the first can be for everybody. The first ones are opened twice more at that
    * time, with the saved login and without: opening pages can change a page, and a new visitor sees other things.
+   * Of those between, one stays that only the login has a link to: visitors can probably not open it.
    */
   private readonly pages: Kept[] = [];
   /** After `endedAt`: these pages are the same for somebody without a login. */
@@ -129,13 +136,18 @@ export class LoginCheck {
     const first = { look: await lookOf(page, links), isLoaded };
     const [again, without] = this.pages.length < KEPT ? await Promise.all([this.look(true, asked, 500, limit), this.look(false, asked, 500, limit)]) : [];
     const withLogin = again && without && !isTakenOnce(first.look, again.look, without.look) ? again : first;
-    this.pages.push({ asked, limit, first: first.look, withLogin, without });
-    if (this.pages.length > 2 * KEPT) this.pages.splice(KEPT, 1);
+    const link = `${TO}${withoutLanguage(asked.split('?')[0]!)}`;
+    const isOwn =
+      addressOf(page.url()) === addressOf(asked) &&
+      !this.pages.some((kept) => kept.isOwn) &&
+      this.pages.some((kept) => kept.without && kept.withLogin.look.has(link) && !kept.without.look.has(link));
+    this.pages.push({ asked, isOwn, limit, first: first.look, withLogin, without });
+    if (this.pages.length > 2 * KEPT) this.pages.splice(this.pages[KEPT]!.isOwn ? KEPT + 1 : KEPT, 1);
   }
 
   /** The page that somebody without a login sees, when the saved login has ended. */
   async endedAt(): Promise<string | undefined> {
-    let [compared, same, isAlive] = [0, 0, false];
+    let [compared, same, isAlive, isSure] = [0, 0, false, false];
     for (const { asked, limit, first, withLogin, ...kept } of this.pages) {
       // An app can draw its menu from what it saved in the browser, also when the login has ended. A page that visitors cannot open tells.
       const isGated = (other: Seen): boolean => [...withLogin.look].some((line) => line.startsWith(AT) && !other.look.has(line));
@@ -151,14 +163,20 @@ export class LoginCheck {
         const [now, visitor = without] = await Promise.all([this.look(true, asked, quiet, limit), this.look(false, asked, quiet, limit)]);
         // Some servers answer so to too many requests, and then a visitor gets it too.
         const isRefused = now?.status === 403 && without.status !== 403;
+        // The page of another team, or a checkout without a cart, can be closed although the login works.
+        if (now && isSure && ![...now.look].some(isOffer)) {
+          landed = undefined;
+          break;
+        }
         if (isRefused && visitor.status !== 403) {
           landed = now.landed;
           continue;
         }
         // What an app shows while it loads can look like its login page.
-        const login = now && !isRefused && (now.isLoaded || !withLogin.isLoaded) ? loginOn({ first, withLogin: withLogin.look, without: without.look }, now.look, visitor.look) : undefined;
+        const login = now && !isRefused && (now.isLoaded || !withLogin.isLoaded) ? loginOn({ first, withLogin: withLogin.look, without: without.look }, now.look, visitor.look, addressOf(visitor.landed) !== addressOf(asked)) : undefined;
         if (login === 'works' && isGated(without)) return undefined;
         isAlive ||= login === 'works';
+        isSure ||= login === 'works' && now!.sendsLogout && !visitor.sendsLogout;
         landed = login === 'ended' ? now?.landed : undefined;
         if (!landed) break;
       }
@@ -174,10 +192,11 @@ export class LoginCheck {
     try {
       const page = await context.newPage();
       const waits = settling(page, this.slow);
-      const status = (await page.goto(address, { waitUntil: 'domcontentloaded', timeout: this.timeout }))?.status() ?? 200;
+      const answer = await page.goto(address, { waitUntil: 'domcontentloaded', timeout: this.timeout });
+      const status = answer?.status() ?? 200;
       if (status === 429 || status >= 500) return undefined;
       const isLoaded = (await waits(quiet, limit)).length === 0;
-      return { look: await lookOf(page, await this.readLinks(page)), landed: page.url(), isLoaded, status };
+      return { look: await lookOf(page, await this.readLinks(page)), landed: page.url(), isLoaded, status, sendsLogout: sendsLogout((await answer?.text().catch(() => '')) ?? '') };
     } catch {
       return undefined;
     } finally {

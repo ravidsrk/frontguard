@@ -1510,3 +1510,9 @@ Paths without a package are under packages/cli/src.
 | R-1264 | packages/cli/src/cli/index.ts | monitor warns about --threshold 1 with a rule it does not have, and twice about 5 | audit 58 | Cosmetic | Fixed: with a test |
 | R-1265 | packages/cli/action-run.sh | The Action refuses viewports and browsers with a space after the comma | audit 58, 375, 1440 | Cosmetic | Fixed: with a test |
 | R-1266 | packages/cli/src/cli/index.ts | Wrong --freeze-time and --webhook values are blamed on the config and a plugin | audit 58 | Cosmetic | Fixed: with a test |
+| R-1267 | packages/cli/src/discovery/login-check.ts | An ended login is missed when the login page greets the person who was there last | audit 58, app remembered, caused by R-1250 | Medium | Fixed: with a test |
+| R-1268 | packages/cli/src/discovery/login-check.ts | An ended login is missed in a single-page shop with more than eight pages | audit 58, app spabig | Medium | Fixed: with a test |
+| R-1269 | packages/cli/src/discovery/login-check.ts | The login is blamed when a link switched the team or emptied the cart | audit 58, apps ws403 and cart | Low | Fixed: with a test |
+| R-1270 | packages/cli/src/utils/git.ts | No baseline can be saved with core.autocrlf and core.safecrlf | audit 58 | Low | Fixed: with a test |
+| R-1271 | packages/cli/src/cli/index.ts | update-baselines --undo ignores --routes and takes back the whole save | audit 58 | Low | Fixed: with a test |
+| R-1272 | packages/cli/src/discovery/crawler.ts | The search opens /del/7 and /users/del?id=3 | audit 58, suspicion, confirmed | Low | Fixed: with a test |

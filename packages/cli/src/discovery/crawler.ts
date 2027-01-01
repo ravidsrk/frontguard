@@ -150,7 +150,7 @@ export function deletesSomething(name: string, hasLogin: boolean): boolean {
   return parts.some((part, i) => {
     if (isDeletingFile(part)) return true;
     const isBeforeId = [...parts.slice(i + 1), ...query.replace(LIST_PART, '').split(/[&=]/)].some(hasId);
-    if (isBeforeId && /[-_](?:delete|remove|destroy)$/i.test(part)) return true;
+    if (isBeforeId && /(?:[-_](?:delete|remove|destroy)|^del)$/i.test(part)) return true;
     const [verb] = DELETES.exec(part) ?? [];
     if (!verb) return false;
     if (/^trash[-_]?(?:can|bag|bin)s?(?![a-z])/i.test(part)) return false;

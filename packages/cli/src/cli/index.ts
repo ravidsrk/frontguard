@@ -683,6 +683,8 @@ export async function main(argv?: string[]): Promise<number> {
         }
 
         if (opts.undo) {
+          const part = ['routes', 'viewports', 'browsers'].find((name) => opts[name]);
+          if (part) throw new SetupError(`--undo takes back the whole last save. It does not work with --${part}`);
           await undoBaselines(opts.config);
           exitCode = 0;
           return;

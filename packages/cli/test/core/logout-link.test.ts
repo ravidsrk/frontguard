@@ -204,6 +204,19 @@ it.each<[string, () => NonNullable<typeof other>, string]>([
     if (path === '/') return `${links('/', '/orders', '/bye')}${hasLanguage ? links('/mine') : ''}<h1>Shop</h1>`;
     return path === '/bye' || (isIn && isLive) ? `<h1>Yours ${path}</h1>${links('/')}` : { to: '/enter' };
   }, 'would show /enter'],
+  // R-1267
+  ['the address, when the login page greets who was there last', () => (path, isIn) => {
+    if (path === '/bye') isLive = false;
+    if (path === '/enter') return hasLanguage ? `<h1>Welcome back, Ann</h1>${links('/enter/other')}` : '<h1>Sign in to Acme</h1>';
+    return isIn && isLive ? `${links('/', '/orders', '/bye')}<h1>${path}</h1>` : { to: '/enter' };
+  }, 'would show /enter'],
+  // R-1268
+  ['a page that visitors cannot open among many that they can', () => (path, isIn) => {
+    if (path === '/bye') isLive = false;
+    if (path === '/enter') return '<h1>Welcome</h1>';
+    if (path === '/bye' || path === '/orders') return path === '/orders' && isIn && isLive ? `<h1>Yours</h1>${links('/')}` : { to: '/enter' };
+    return `${links('/', '/a', '/b', '/c', '/d', ...(hasLanguage ? ['/orders', '/bye'] : []), ...'efghij'.split('').map((name) => `/${name}`))}<h1>Shop ${path}</h1>`;
+  }, 'would show /enter'],
 ])('sees by %s that the login has ended', async (_, make, message) => {
   other = make();
   setUp('crawl', settings());
@@ -242,6 +255,12 @@ it.each<[string, () => NonNullable<typeof other>]>([
   ['has news on how to log in, for all', () => (path, isIn) => {
     seen.add(path);
     return `${links('/', '/news')}<h1>${path}</h1>${isIn ? '<button>Ann</button>' : '<button>Log in</button>'}${seen.has('/news') ? '<p>New: log in with a passkey</p>' : ''}`;
+  }],
+  // R-1269
+  ['empties a cart, so that the checkout is closed', () => (path, isIn) => {
+    if (path === '/cart/empty') seen.add(path);
+    if (path === '/cart/empty' || (path === '/checkout' && !(isIn && !seen.size))) return { to: '/cart' };
+    return `${links('/', '/me', '/cart', '/checkout')}<h1>${path}</h1>${path === '/me' ? `<button>${isIn ? 'Log out' : 'Log in'}</button>` : ''}${path === '/cart' && isIn && !seen.size ? links('/cart/empty') : ''}`;
   }],
   // R-1247
   ['has no unread topic any more', () => (path, isIn) => {
@@ -284,6 +303,20 @@ it.each<[string, (path: string) => string | { to: string }]>([
   expect((await run('crawl')).otherPages).toEqual([expect.stringContaining(said)]);
 }, 60_000);
 
+// R-1269
+it('blames the page and not the login when another team cannot open it', async () => {
+  let team = 'a';
+  other = (path, isIn) => {
+    if (path === '/switch/b' && isIn) team = 'b';
+    if (path.startsWith('/switch')) return { to: isIn ? '/' : '/login' };
+    if (path.startsWith('/project')) return !isIn ? { to: '/login' } : path.endsWith(team) ? `<h1>Project</h1>${links('/')}` : { status: 403 };
+    return `${links('/', ...(isIn ? [`/project/${team}`, '/switch/b'] : ['/login']))}${isIn ? '<button>Log out</button>' : ''}<h1>${path}</h1>`;
+  };
+  setUp('crawl', settings());
+  await expect(save('crawl')).rejects.toThrow('1 capture failed');
+  expect(app.printed.join('\n')).toContain('/project/a returned HTTP 403');
+}, 60_000);
+
 // R-1177: older apps act on a link.
 it('does not follow links that delete, says so, and checks one that has a baseline', async () => {
   more = '<a href="/delete/7">x</a> <a href="/items/8/delete">x</a> <a href="/?action=delete&id=9">x</a>';
@@ -299,7 +332,7 @@ it('does not follow links that delete, says so, and checks one that has a baseli
 });
 
 it('opens a page of docs about deleting, but not with a login', () => {
-  expect(['/docs/api/delete', '/delete/7', '/items/3f2a9c1b77de/remove', '/cart?remove_item=abc', '/blog/how-to-delete', '/deleted/7', '/delete-item/1', '/deleteItem/2', '/items/7/delete.html', '/#/delete/7', '/remove-user-7', '/help/delete-account', '/removals/7', '/items/clx8f3k2p0000abcdwxyz/delete', '/items/item7/delete', '/items/7-lamp/delete', '/items/V1StGXR8_Z5jdHi6B-myT/delete', '/orders/A1024/delete', '/v1.2/delete/7.html', '/DESTROY/7', '/docs/v1.2/api/delete', '/docs/1.2/delete', '/how%20to/delete', '/products/trash-can-50', '/products/remove-stain-spray-12', '/blog/2024/remove-background-from-photo', '/blog/2024/05/delete-old-files', '/trash', '/items/2024/delete', '/trash/7', '/items/7/remove-item', '/delete-item-from-cart/7', '/items/7/deleteComment', '/trash-message/7', '/invoices/2024/8/delete-invoice', '/orders/2024/delete-order', '/orders/2024/1055/remove-order', '/users/7/remove-team-member-role', '/trashItem/7', '/items/lamp/trash', '/mail/trash', '/trash-cans/50', '/orders/2001/delete-order', '/items/7/trash-item', '/projects/7/remove-member-from-team', '/projects/7/delete-api-access-key', '/orders/2024/delete-all-old-orders', '/delete.php', '/notifications/delete-all-read-messages', '/posts/delete-blog-post-12', '/news/remove-news-item-3', '/remove-cart-item-12', '/delete-api-key-7', '/blog/remove-old-photos-2024', '/blog/delete-old-files', '/admin/posts/delete-all-drafts', '/admin/blog/delete-old-drafts', '/articles/2024/delete-old-articles', '/deleteuser.php?id=7', '/user_delete.php?id=8', '/item-delete/7', '/trash/empty', '/deleted.php', '/blog/how-to-delete', '/how-to-remove-rust-stains.php', '/stain-remover.php', '/remover.php', '/blog/how-to-remove-stains.asp', '/trash?page=2', '/blog/remove-windows-11-ads', '/deleteUser.php', '/trash?id=7', '/destroyers.php', '/posts/remove-wallpaper-in-5-steps', '/del.php?id=3', '/list?do=del&id=4', '/delivery.php', '/del-mar/7', '/delete_all_users.php', '/remove-item-from-cart.php', '/order_item_delete.php', '/do_delete_user.php', '/user_delete_confirm.php', '/newsletter_unsubscribe.php', '/user_del.php', '/recently_deleted_items.php', '/paseo-del-prado.php', '/spot-remover-set.php'].map((name) => [deletesSomething(name, false), deletesSomething(name, true)])).toEqual([
+  expect(['/docs/api/delete', '/delete/7', '/items/3f2a9c1b77de/remove', '/cart?remove_item=abc', '/blog/how-to-delete', '/deleted/7', '/delete-item/1', '/deleteItem/2', '/items/7/delete.html', '/#/delete/7', '/remove-user-7', '/help/delete-account', '/removals/7', '/items/clx8f3k2p0000abcdwxyz/delete', '/items/item7/delete', '/items/7-lamp/delete', '/items/V1StGXR8_Z5jdHi6B-myT/delete', '/orders/A1024/delete', '/v1.2/delete/7.html', '/DESTROY/7', '/docs/v1.2/api/delete', '/docs/1.2/delete', '/how%20to/delete', '/products/trash-can-50', '/products/remove-stain-spray-12', '/blog/2024/remove-background-from-photo', '/blog/2024/05/delete-old-files', '/trash', '/items/2024/delete', '/trash/7', '/items/7/remove-item', '/delete-item-from-cart/7', '/items/7/deleteComment', '/trash-message/7', '/invoices/2024/8/delete-invoice', '/orders/2024/delete-order', '/orders/2024/1055/remove-order', '/users/7/remove-team-member-role', '/trashItem/7', '/items/lamp/trash', '/mail/trash', '/trash-cans/50', '/orders/2001/delete-order', '/items/7/trash-item', '/projects/7/remove-member-from-team', '/projects/7/delete-api-access-key', '/orders/2024/delete-all-old-orders', '/delete.php', '/notifications/delete-all-read-messages', '/posts/delete-blog-post-12', '/news/remove-news-item-3', '/remove-cart-item-12', '/delete-api-key-7', '/blog/remove-old-photos-2024', '/blog/delete-old-files', '/admin/posts/delete-all-drafts', '/admin/blog/delete-old-drafts', '/articles/2024/delete-old-articles', '/deleteuser.php?id=7', '/user_delete.php?id=8', '/item-delete/7', '/trash/empty', '/deleted.php', '/blog/how-to-delete', '/how-to-remove-rust-stains.php', '/stain-remover.php', '/remover.php', '/blog/how-to-remove-stains.asp', '/trash?page=2', '/blog/remove-windows-11-ads', '/deleteUser.php', '/trash?id=7', '/destroyers.php', '/posts/remove-wallpaper-in-5-steps', '/del.php?id=3', '/list?do=del&id=4', '/delivery.php', '/del-mar/7', '/delete_all_users.php', '/remove-item-from-cart.php', '/order_item_delete.php', '/do_delete_user.php', '/user_delete_confirm.php', '/newsletter_unsubscribe.php', '/user_del.php', '/recently_deleted_items.php', '/paseo-del-prado.php', '/spot-remover-set.php', '/del/7', '/users/del?id=3', '/del/mar'].map((name) => [deletesSomething(name, false), deletesSomething(name, true)])).toEqual([
     [false, true], [true, true], [true, true], [true, true], [false, false], [false, false],
     // R-1186
     [true, true], [true, true], [true, true], [true, true], [true, true], [false, true], [false, false],
@@ -321,5 +354,7 @@ it('opens a page of docs about deleting, but not with a login', () => {
     [false, false], [false, true], [true, true], [true, true], [false, false], [false, false],
     // R-1260
     ...Array(7).fill([true, true]), ...Array(3).fill([false, false]),
+    // R-1272
+    [true, true], [true, true], [false, false],
   ]);
 });
