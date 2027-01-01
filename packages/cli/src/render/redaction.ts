@@ -19,6 +19,8 @@ export const DEFAULT_SENSITIVE_SELECTORS: readonly string[] = [
   'input[autocomplete="new-password"]',
   'input[autocomplete="one-time-code"]',
   'input[autocomplete^="cc-"]',
+  // Also while a button shows what is typed. The box or button that does so is often named alike.
+  'input[name*="passw" i]:not([type="checkbox"], [type="radio"], [type="button"], [type="submit"])',
   'input[name*="card" i]',
   'input[name*="cvv" i]',
   'input[name*="cvc" i]',
@@ -350,7 +352,7 @@ export function restoreSensitiveRedactionInPage(): void {
 }
 
 const SENSITIVE_ATTR_RE =
-  /\b(?:type\s*=\s*["']?password["']?|autocomplete\s*=\s*["']?(?:current-password|new-password|one-time-code|cc-[a-z0-9-]+)["']?|name\s*=\s*["']?[^"'>]*(?:card|cvv|cvc)[^"'>]*["']?|data-(?:frontguard-redact(?:ed)?|sensitive)\b)/i;
+  /\b(?:type\s*=\s*["']?password["']?|autocomplete\s*=\s*["']?(?:current-password|new-password|one-time-code|cc-[a-z0-9-]+)["']?|name\s*=\s*["']?[^"'>]*(?:card|cvv|cvc|passw)[^"'>]*["']?|data-(?:frontguard-redact(?:ed)?|sensitive)\b)/i;
 
 /**
  * Scrubs sensitive `value="..."`, `placeholder="..."`, `<textarea>` bodies,

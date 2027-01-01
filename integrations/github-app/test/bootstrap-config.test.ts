@@ -120,6 +120,12 @@ describe('DEFAULT_CONFIG_JSON', () => {
     });
   });
 
+  it('takes the heights that only the CLI allows as the most that a cloud run checks (R-1414)', () => {
+    const { settings, note } = readRepoConfig({ path: 'frontguard.config.json', format: 'data', content: '{"maxHeight":30000,"workers":2}' });
+    expect(settings).toEqual({ maxHeight: 20_000 });
+    expect(note).toBe('Cloud runs check at most the first 20000 pixels of a page, and not the 30000 of `maxHeight` in `frontguard.config.json`. Cloud runs do not use these settings from `frontguard.config.json`: `workers`.');
+  });
+
   it('TypeScript-compiles against @frontguard/cli with zero errors', () => {
     const diagnostics = compile(TYPED_CONFIG);
     const formatted = diagnostics

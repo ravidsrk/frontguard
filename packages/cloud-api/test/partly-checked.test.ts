@@ -3,9 +3,10 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { parseSandboxCliOutput } from '../src/daytona-runner.js';
 import { app } from '../src/index.js';
 import { runVerdict } from '../src/outcome.js';
+import { generateReportHtml } from '../src/report-html.js';
 import { executeRun } from '../src/run-pipeline.js';
 import { runMonitor } from '../src/scheduler.js';
-import { image, makeMonitor, result, sandboxAnswer, setupApp } from './helpers/d1-app.js';
+import { image, makeMonitor, makeRun, result, sandboxAnswer, setupApp } from './helpers/d1-app.js';
 import { nodeSqliteAvailable } from './helpers/node-sqlite-d1.js';
 import { hashKey } from '../src/auth/keys.js';
 
@@ -31,7 +32,10 @@ it('says it in the verdict, and the run still passes', () => {
   const run = { status: 'completed' as const, results: [{ ...result('/', 'pass'), truncatedHeight: 7278 }, { ...result('/', 'pass'), browser: 'firefox', truncatedHeight: 7278 }] };
   const { conclusion, summary } = runVerdict(run);
   expect(conclusion).toBe('success');
-  expect(summary).toContain('Only the top was checked of what is taller than a screenshot: `/` at 1440px (7278 px tall). To check more, raise `maxHeight` in the settings of the run.');
+  expect(summary).toContain('Only the top was checked of what is taller than a screenshot: `/` at 1440px (7278 px tall). A run from `POST /v1/run` or the GitHub App can check more with a larger `maxHeight`.');
+  // R-1415: no advice that cannot be followed.
+  expect(runVerdict({ ...run, maxHeight: 20_000 }).summary).toMatch(/7278 px tall\)\.$/);
+  expect(generateReportHtml(makeRun('r', { ...run, maxHeight: 20_000 }))).not.toContain('can check more');
 });
 
 it.skipIf(!nodeSqliteAvailable)('takes the heights of a run, and says on its page what was not checked', async () => {
@@ -48,8 +52,8 @@ it.skipIf(!nodeSqliteAvailable)('takes the heights of a run, and says on its pag
   expect(executeInSandbox.mock.calls[0]![0]).toMatchObject({ maxHeight: 9000, viewportHeight: 2000 });
   expect(await ctx.store.getRun(id)).toMatchObject({ maxHeight: 9000, viewportHeight: 2000, results: [{ truncatedHeight: 7278 }, { hiddenBelow: 1558 }] });
   const page = await text(`/dashboard/runs/${id}`);
-  expect(page).toContain('/ at 1440px (7278 px tall). To check more, raise maxHeight in the settings of the run.');
-  expect(page).toContain('/app at 1440px (1558 px more). To check more, raise viewportHeight');
+  expect(page).toContain('/ at 1440px (7278 px tall). A run from POST /v1/run or the GitHub App can check more with a larger maxHeight.');
+  expect(page).toContain('/app at 1440px (1558 px more). A run from POST /v1/run or the GitHub App can check more with a larger viewportHeight');
 });
 
 it.skipIf(!nodeSqliteAvailable)('says it on the page of a monitor, which has no such settings', async () => {
@@ -57,5 +61,5 @@ it.skipIf(!nodeSqliteAvailable)('says it on the page of a monitor, which has no 
   await runMonitor(ctx.env, ctx.store, (await ctx.store.getMonitor('m'))!, new Date(), async () => new Response('ok'));
   const page = await text('/dashboard/monitors/m');
   expect(page).toContain('Only the top was checked of what is taller than a screenshot: / at 1440px (7278 px tall).');
-  expect(page).not.toContain('To check more');
+  expect(page).not.toContain('can check more');
 });

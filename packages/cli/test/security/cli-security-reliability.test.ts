@@ -466,11 +466,13 @@ describe('#407: redactSensitive, expanded secret redaction, circular detectSecre
 
     const html =
       '<input name="cardNumber" value="4111111111111111" placeholder="4111">' +
+      '<input type="text" name="user[password]" value="shownpw2">' +
       '<textarea data-sensitive>super-secret-note</textarea>' +
       '<div data-frontguard-redact><span>SSN 123-45-6789</span></div>';
     const scrubbed = redactSensitiveDomHtml(html);
     expect(scrubbed).not.toContain('4111111111111111');
     expect(scrubbed).not.toContain('super-secret-note');
+    expect(scrubbed).not.toContain('shownpw2');
     expect(scrubbed).not.toContain('123-45-6789');
   });
 

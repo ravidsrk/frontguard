@@ -184,7 +184,7 @@ export async function extractDomElementBoxes(
               acAttr === 'new-password' ||
               acAttr === 'one-time-code' ||
               acAttr.startsWith('cc-') ||
-              /card|cvv|cvc/.test(nameAttr)
+              /card|cvv|cvc|passw/.test(nameAttr)
             ) {
               isRedacted = true;
             }

@@ -18,6 +18,8 @@ export interface CloudRunConfig {
 }
 
 const SETTINGS = ['routes', 'viewports', 'browsers', 'threshold', 'maxHeight', 'viewportHeight', 'projectId'] as const;
+/** The most that the Cloud API checks of a page. The CLI, which can read the same file, allows more. */
+const MAX_CHECKED_HEIGHT = 20_000;
 /** Keys without a meaning for a cloud run: it always tests the preview. */
 const SILENT = ['version', 'baseUrl', '$schema'];
 
@@ -55,16 +57,20 @@ export function readRepoConfig(file: RepoConfig | null): CloudRunConfig {
       typeof route === 'string' ? { path: route } : { path: route?.path, name: route?.name ?? route?.label },
     );
   }
+  const notes: string[] = [];
+  if (typeof settings.maxHeight === 'number' && settings.maxHeight > MAX_CHECKED_HEIGHT) {
+    notes.push(`Cloud runs check at most the first ${MAX_CHECKED_HEIGHT} pixels of a page, and not the ${settings.maxHeight} of \`maxHeight\` in \`${file.path}\`.`);
+    settings.maxHeight = MAX_CHECKED_HEIGHT;
+  }
   const { previewMatch } = config;
   if (previewMatch != null && (typeof previewMatch !== 'string' || !previewMatch.trim())) {
     throw new Error(`\`previewMatch\` in \`${file.path}\` must be text: the environment of a deployment or its host, such as \`"*web*"\`.`);
   }
   const unused = Object.keys(config).filter((key) => ![...SETTINGS, ...SILENT, 'previewMatch'].includes(key));
+  if (unused.length) notes.push(`Cloud runs do not use these settings from \`${file.path}\`: ${unused.map((key) => `\`${key}\``).join(', ')}.`);
   return {
     settings,
     ...(typeof previewMatch === 'string' ? { previewMatch: previewMatch.trim() } : {}),
-    note: unused.length
-      ? `Cloud runs do not use these settings from \`${file.path}\`: ${unused.map((key) => `\`${key}\``).join(', ')}.`
-      : undefined,
+    note: notes.join(' ') || undefined,
   };
 }
