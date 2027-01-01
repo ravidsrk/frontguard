@@ -2,6 +2,14 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[08:45] Phase 7 of 7: Fix until done
+Done: PR 447 is merged and the website is live; audit 64 found 14 problems, all fixed
+Now: full check run
+Next: audit 65 with fresh reviewers
+Issues: 1563 fixed / 0 open / 3 blocked / 1567 total (1 on the roadmap)
+Checks: types, lint and the affected tests pass; full run in progress
+Commit: a73807f5 Record the findings of audit 64
+
 [07:08] Phase 7 of 7: Fix until done
 Done: pull request 447 opened at the owner's request; audit 63 with four fresh reviewers, all 11 findings fixed, and two that only GitHub's computers showed
 Now: full check run on all packages
