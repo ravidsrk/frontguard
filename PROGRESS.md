@@ -2,6 +2,15 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[03:26] Phase 7 of 7: Fix until done
+Done: audit 59, three of four reviewers: 13 findings fixed, and one more found while testing them
+Now: waiting for the command line reviewer of audit 59
+Next: fix what that one finds, run all checks, start audit 60
+Issues: 1474 fixed / 0 open / 3 blocked / 1478 total (1 more on the roadmap)
+Checks: build pass, types pass, lint pass, tests pass for the changed parts only (full run is next), browser pass for the changed journeys only
+Decisions or problems: 7 of the 13 findings came from my own fixes of earlier rounds (4 in alerts and moved repositories, 1 each in the Action lists, the page search and the dashboard). Clean audits in a row: 0 of 2.
+Commit: 77708b5 Website keeps the reader's place, dashboard messages are in view at 400% zoom (R-1281 to R-1284, R-1286)
+
 [03:01] Phase 7 of 7: Fix until done
 Done: the full check of everything after audit 58
 Now: audit 59 with four fresh reviewers
