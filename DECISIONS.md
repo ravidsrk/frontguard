@@ -512,6 +512,13 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
 - **A hosted run counts a page without a baseline that led to another site as not compared**, such as a preview behind the login of its host. A monitor took that login as its first baseline and passed for ever. `www`, `https`, and the same path at a new domain are the same site. Once somebody has said yes to such a picture, it is compared like any other.
 - **Several Netlify sites or Vercel projects of one repository need a `projectId` each**, as the apps of the GitHub App do. Taking the site name into the identity would have moved the baselines of everybody who has one site, and renaming a site would lose them.
 
+### What audit 69 changed
+
+- The covers of `ignore` rectangles and `maskRegions` become popovers when a dialog or popover is open. Only the browser's top layer is above a dialog. On other pages they stay plain boxes, so their pictures do not change.
+- The plugin waits up to 5 seconds for web fonts before it measures an element it cuts out itself. Playwright waits for them too, but after the measuring.
+- A history that cannot be written is a warning of `frontguard monitor`, not an error: the alert matters more than the record.
+- The monitor page names three partly checked pages and shows them under its heading. The run page names ten.
+
 ### What audit 68 changed in the hosted service
 
 - A page that was checked only in part does not fail a run, but the verdict, the run page, the monitor page, the report and the messages name it. For a few hours `POST /v1/run` and the GitHub App also took `maxHeight` and `viewportHeight`. That is gone again: a monitor of the same project compares with the baselines of its runs, so a picture of another height would fail every check, and approving one side breaks the other. It needs a setting of the project that runs and monitors share.

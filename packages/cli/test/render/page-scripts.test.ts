@@ -113,6 +113,19 @@ describe('scripts that run in the page', () => {
     expect(png.width).toBe(300);
   }, 60_000);
 
+  // R-1421: an open dialog or popover is drawn above every z-index.
+  it.each(['dialog', 'div popover'])('covers an ignored rectangle over an open <%s>', async (tag) => {
+    const app = createServer((_, res) =>
+      res.end(`<!doctype html><style>::backdrop{background:none}</style><body style="margin:0;height:400px"><${tag} id="top" style="margin:0;inset:0;width:200px;height:200px;border:0;padding:0;background:red"></${tag.split(' ')[0]}><script>document.querySelector('#top').${tag === 'dialog' ? 'showModal' : 'showPopover'}()</script>`),
+    );
+    await new Promise<void>((done) => app.listen(0, '127.0.0.1', done));
+    const shot = await capture({}, { baseUrl: `http://127.0.0.1:${(app.address() as AddressInfo).port}`, ignore: [{ rect: { x: 20, y: 30, width: 100, height: 50 } }] });
+    app.close();
+    const png = PNG.sync.read(shot.buffer);
+    const red = (x: number, y: number) => png.data[(y * png.width + x) * 4];
+    expect([[19, 29], [20, 30], [119, 79], [120, 80]].map(([x, y]) => red(x!, y!))).toEqual([255, 128, 128, 255]);
+  }, 60_000);
+
   it('freezes Date without a Playwright clock', async () => {
     const scripts: string[] = [];
     await freezeTimeBeforeLoad({ addInitScript: async (s: string) => void scripts.push(s) }, 5000);

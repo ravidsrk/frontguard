@@ -111,7 +111,7 @@ export function pagesNotChecked({ notChecked = [], notCheckedReasons = {} }: Pic
 }
 
 /** The pages of which the screenshots show only a part, as HTML. */
-export const pagesCutOff = (results: Run['results']): string[] => partlyChecked(results, pageHtml);
+export const pagesCutOff = (results: Run['results'], maxNamed?: number): string[] => partlyChecked(results, pageHtml, maxNamed);
 
 /** The badge of one screenshot, and how much of it differs if it was compared. */
 export function describeResult(result: RunResult): { badge: string; differs?: string } {

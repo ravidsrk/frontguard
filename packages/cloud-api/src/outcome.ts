@@ -131,12 +131,17 @@ export const onlyInPart = (pages: number): string =>
   `Only a part of ${count(pages, 'page')} was checked, because ${pages === 1 ? 'it is' : 'they are'} taller than a screenshot or ${pages === 1 ? 'scrolls' : 'scroll'} inside an element. The run names ${pages === 1 ? 'it' : 'them'}.`;
 
 /** Names the pages of which the screenshots show only a part. No picture fails because of that. `name` writes a page. */
-export function partlyChecked(results: Judged['results'], name: (route: string) => string): string[] {
+export function partlyChecked(results: Judged['results'], name: (route: string) => string, maxNamed = MAX_NAMED): string[] {
   const list = (height: 'truncatedHeight' | 'hiddenBelow', unit: string) => {
-    // Each page at each width, whatever the browser.
-    const pages = [...new Map((results ?? []).filter((r) => r[height] && !isResultError(r)).map((r) => [`${r.route} ${r.viewport}`, r])).values()];
-    const named = pages.slice(0, MAX_NAMED).map((r) => `${name(r.route ?? '')} at ${r.viewport}px (${r[height]} px ${unit})`);
-    return named.join(', ') + (pages.length > MAX_NAMED ? ` and ${pages.length - MAX_NAMED} more` : '');
+    // Each page with its widths, whatever the browser.
+    const pages = new Map<string, Set<string>>();
+    for (const r of results ?? []) {
+      if (!r[height] || isResultError(r)) continue;
+      const route = r.route ?? '';
+      pages.set(route, (pages.get(route) ?? new Set()).add(`${r.viewport}px (${r[height]} px ${unit})`));
+    }
+    const named = [...pages].slice(0, maxNamed).map(([route, widths]) => `${name(route)} at ${[...widths].join(' and ')}`);
+    return named.join(', ') + (pages.size > maxNamed ? ` and ${pages.size - maxNamed} more` : '');
   };
   const [cutOff, inside] = [list('truncatedHeight', 'tall'), list('hiddenBelow', 'more')];
   return [

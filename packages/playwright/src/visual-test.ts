@@ -18,6 +18,7 @@ import {
   holdTransitionsInPage,
   inPage,
   loadLazyPictures,
+  raiseCoversInPage,
 } from '../../cli/src/render/page-scripts.js';
 import { hiddenInside } from '../../cli/src/render/hidden-inside.js';
 import { formatPercent } from '../../cli/src/utils/text.js';
@@ -321,6 +322,7 @@ async function compareVisual(
     // Mask regions
     if (opts.maskRegions?.length) {
       await page.evaluate(opts.fullPage || opts.selector ? coverRectsInPage : coverRectsInWindow, { rects: opts.maskRegions });
+      await page.evaluate(inPage(raiseCoversInPage));
     }
 
     const takeCapture = async (): Promise<Buffer> => {
@@ -797,6 +799,9 @@ function coverRectsInWindow(arg: { rects: Array<{ x: number; y: number; width: n
   }
 }
 
+/** How long web fonts may take, as in the CLI. */
+const FONTS_MS = 5_000;
+
 /** Whether Chromium would take another part than the element or the window, and why. Other browsers take the right one. */
 async function isWiderThanScreen(page: Page, hasSelector: boolean): Promise<'rtl' | 'phone' | null> {
   const wide = await page.evaluate((hasSelector) => {
@@ -813,7 +818,10 @@ async function isWiderThanScreen(page: Page, hasSelector: boolean): Promise<'rtl
   }, hasSelector);
   // Anything else is a page of a test without a browser.
   if (wide !== 'rtl' && wide !== 'phone') return null;
-  return (page.context().browser()?.browserType().name() ?? 'chromium') === 'chromium' ? wide : null;
+  if ((page.context().browser()?.browserType().name() ?? 'chromium') !== 'chromium') return null;
+  // Playwright waits for them only when it takes the picture, and by then the element was measured. A font that never comes may not hold up the test.
+  await page.evaluate((limit) => Promise.race([document.fonts.ready.then(() => {}), new Promise<void>((done) => setTimeout(done, limit))]), FONTS_MS);
+  return wide;
 }
 
 /**
@@ -899,7 +907,10 @@ async function shootOnScreen(page: Page, name: string, selector?: string): Promi
 
   // Half a pixel more or less is how the browser rounds.
   const isCut = box.left < view.left - 1 || box.top < view.top - 1 || box.left + box.width > view.left + view.width + 1 || box.top + box.height > view.top + view.height + 1;
-  if (isCut) console.warn(`[frontguard] "${name}" stays on the screen while the page scrolls and is larger than the screen, so only the part that shows is checked.`);
+  if (isCut) {
+    const fits = box.width <= view.width + 1 && box.height <= view.height + 1;
+    console.warn(`[frontguard] "${name}" ${fits ? 'lies partly beside the screen, because the page is wider than that' : 'stays on the screen while the page scrolls and is larger than the screen'}, so only the part that shows is checked.${fits ? ' Make the page fit the screen, or use a wider viewport, to check all of it.' : ''}`);
+  }
   const edge = (value: number, max: number) => Math.min(max, Math.max(0, value));
   const x = edge(Math.floor((box.left - view.left) * scale + 0.01), png.width);
   const y = edge(Math.floor((box.top - view.top) * scale + 0.01), png.height);

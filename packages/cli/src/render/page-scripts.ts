@@ -197,6 +197,25 @@ export function coverRectsInPage(arg: { rects: Array<{ x: number; y: number; wid
   }
 }
 
+/**
+ * Lifts the boxes of {@link coverRectsInPage} over an open dialog or popover. Those are drawn above every `z-index`,
+ * in the order in which they were opened.
+ */
+export function raiseCoversInPage(): void {
+  const isOpen = (root: Document | ShadowRoot): boolean =>
+    root.querySelector(':modal, :popover-open') !== null || [...root.querySelectorAll('*')].some((el) => el.shadowRoot !== null && isOpen(el.shadowRoot));
+  try {
+    if (!isOpen(document)) return;
+  } catch {
+    return; // A browser without popovers.
+  }
+  for (const box of document.querySelectorAll<HTMLElement>('[data-frontguard-mask-region]')) {
+    box.style.cssText += 'right:auto;bottom:auto;border:0;padding:0;transition:none;';
+    box.popover = 'manual';
+    box.showPopover();
+  }
+}
+
 /** Hides the elements of `ignore`. They keep their space, and are not in the accessibility tree. */
 export async function hideIgnored(page: Pick<Page, 'evaluate'>, rules: readonly { selector?: string }[]): Promise<void> {
   const selectors = rules.flatMap(({ selector }) => (selector ? [selector] : []));

@@ -132,12 +132,13 @@ export function renderShot(
 function renderFinding(diff: DiffResult, result: RunResult): string {
   const limit = limitOf(diff, result) * 100;
   const limitText = `${Number(limit.toFixed(4))}%`;
+  const much = formatPercent(diff.diffPercentage).replace(/^l/, 'L');
   if (diff.design) {
     return diff.status === 'pass'
       ? '<strong>Matches the design.</strong>'
-      : `<strong>${formatPercent(diff.diffPercentage)} of pixels differ from the design.</strong> The tolerance is ${limitText}. This does not fail the run.`;
+      : `<strong>${much} of pixels differ from the design.</strong> The tolerance is ${limitText}. This does not fail the run.`;
   }
-  const changed = `<strong>${formatPercent(diff.diffPercentage)} of pixels changed</strong>`;
+  const changed = `<strong>${much} of pixels changed</strong>`;
 
   switch (diff.status) {
     case 'regression': {

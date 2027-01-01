@@ -8,6 +8,7 @@
  * @module plugins/monitor
  */
 
+import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, unlinkSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { FrontguardPlugin, PluginContext } from '../core/plugins.js';
@@ -85,16 +86,16 @@ export interface HistoryEntry {
 
 const pathOf = (entry: RouteEntry): string => (typeof entry === 'string' ? entry : entry.path);
 
-/**
- * Convert a URL to a filesystem-safe slug.
- */
+/** The name of the folder for a URL. One that is too long for a folder, or has letters that a name cannot show, ends with a hash. */
 export function urlToSlug(url: string): string {
-  return url
+  const slug = url
     .replace(/^https?:\/\//, '')
     .replace(/[^a-zA-Z0-9]/g, '-')
     .replace(/-+/g, '-')
     .replace(/^-|-$/g, '')
     .toLowerCase();
+  if (slug.length <= 200 && !/[^\x20-\x7e]/.test(url)) return slug;
+  return `${slug.slice(0, 100)}-${createHash('sha256').update(url).digest('hex').slice(0, 12)}`;
 }
 
 /** Resolve config-backed route entries into origin-bound HTTP(S) monitor URLs. */
@@ -366,15 +367,20 @@ export function createMonitorPlugin(config: MonitorConfig): FrontguardPlugin {
             // Without a baseline nothing was compared, so the page did not pass.
             status: isError ? 'error' : diff.status === 'new' ? 'new' : isAlert ? 'alert' : 'pass',
           };
-          saveHistoryEntry(config.historyDir, url, entry, maxHistory);
+          try {
+            saveHistoryEntry(config.historyDir, url, entry, maxHistory);
 
-          // Build trend data
-          const history = loadHistory(config.historyDir, url, 10).filter((h) => h.status !== 'new');
-          if (history.length >= 2) {
-            const recent = history.slice(-5);
-            const avgDrift =
-              recent.reduce((sum, h) => sum + h.diffPercentage, 0) / recent.length;
-            ctx.metadata.set(`monitor:trend:${urlToSlug(url)}`, avgDrift);
+            // Build trend data
+            const history = loadHistory(config.historyDir, url, 10).filter((h) => h.status !== 'new');
+            if (history.length >= 2) {
+              const recent = history.slice(-5);
+              const avgDrift =
+                recent.reduce((sum, h) => sum + h.diffPercentage, 0) / recent.length;
+              ctx.metadata.set(`monitor:trend:${urlToSlug(url)}`, avgDrift);
+            }
+          } catch (err) {
+            // The alerts go out all the same.
+            console.warn(`[frontguard-monitor] The history of ${redactDeep(url)} was not saved. ${(err as Error).message}`);
           }
         }
       }

@@ -49,6 +49,8 @@ import { launchBrowser } from './launch.js';
 import {
   addCss,
   coverRectsInPage,
+  raiseCoversInPage,
+  inPage,
   freezeTimeBeforeLoad,
   hideIgnored,
   loadLazyPictures,
@@ -776,7 +778,10 @@ export async function executeTask(
 
     // --- Apply rect-based ignore rules (cover boxes at page coordinates) ------
     const ignoredRects = mergedIgnore.flatMap((r) => (r.rect ? [r.rect] : []));
-    if (ignoredRects.length > 0) await page.evaluate(coverRectsInPage, { rects: ignoredRects });
+    if (ignoredRects.length > 0) {
+      await page.evaluate(coverRectsInPage, { rects: ignoredRects });
+      await page.evaluate(inPage(raiseCoversInPage));
+    }
 
     // --- Apply sensitive input redaction if configured -------------------------
     const redactSelectors = resolveRedactSelectors(config.redactSensitive);

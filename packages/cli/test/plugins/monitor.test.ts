@@ -164,6 +164,23 @@ describe('createMonitorPlugin', () => {
     });
   });
 
+  // R-1420
+  it('alerts about every page also when the history of one cannot be saved', () => {
+    const historyDir = join(tempDir, 'history');
+    const long = `https://example.com/about?session=${'a'.repeat(400)}`;
+    const plugin = createMonitorPlugin({ urls: ['https://example.com', long], alertThreshold: 0.05, historyDir });
+    plugin.setup!(makeContext());
+    writeFileSync(join(historyDir, 'example-com'), 'a file in the way');
+    const told = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const context = makeContext();
+    const diff = makeDiff({ diffPercentage: 10 });
+    plugin.afterCompare!([diff, { ...diff, route: { ...diff.route, path: long } }], context);
+    expect(context.metadata.get('monitor:alerts')).toHaveLength(2);
+    expect(told.mock.calls.flat()).toEqual([expect.stringContaining('The history of https://example.com was not saved.')]);
+    told.mockRestore();
+    expect(readRecentHistory(historyDir)).toMatchObject([{ url: expect.stringContaining('/about') }]);
+  });
+
   it('afterCompare triggers alert when diff exceeds threshold', () => {
     const plugin = createMonitorPlugin({
       urls: ['https://example.com'],
@@ -442,6 +459,9 @@ describe('urlToSlug', () => {
     expect(urlToSlug('https://example.com')).toBe('example-com');
     expect(urlToSlug('https://staging.example.com/pricing')).toBe('staging-example-com-pricing');
     expect(urlToSlug('http://localhost:3000/')).toBe('localhost-3000');
+    const names = ['/商品', '/価格', `/${'a'.repeat(300)}1`, `/${'a'.repeat(300)}2`].map((path) => urlToSlug(`https://shop.test${path}`));
+    expect(new Set(names).size).toBe(4);
+    expect(Math.max(...names.map((name) => name.length))).toBeLessThan(200);
   });
 });
 

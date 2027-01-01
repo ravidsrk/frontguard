@@ -531,6 +531,67 @@ describe.skipIf(skipBrowserTests)('visualTest real-browser integration', () => {
     }
   }, 60_000);
 
+  // R-1419: Playwright waits for web fonts only after the element was measured.
+  it.each(['', 'position:fixed;bottom:0;left:0;'])('waits for web fonts before it measures an element (%s)', async (place) => {
+    const font = fs.readFileSync(new URL('../../cli/src/report/assets/archivo.woff2', import.meta.url));
+    const context = await browser.newContext(devices['Pixel 5']);
+    try {
+      await context.route('http://font.test/**', async (route) => {
+        if (!route.request().url().endsWith('/font')) {
+          return route.fulfill({ contentType: 'text/html', body: '<meta name="viewport" content="width=device-width,initial-scale=1"><style>@font-face{font-family:Y;src:url(/font);font-display:swap}</style><div style="width:600px;height:20px"></div><div id="app"></div><div style="height:2000px">' });
+        }
+        await new Promise((done) => setTimeout(done, 500));
+        return route.fulfill({ contentType: 'font/woff2', body: font });
+      });
+      const check = async (wait: boolean) => {
+        const page = await context.newPage();
+        await page.goto('http://font.test/');
+        await page.evaluate((style) => {
+          document.querySelector('#app')!.innerHTML = `<h1 style="font-family:Y;width:300px">Your order has been shipped today and arrives</h1><div id="d" style="${style}font:700 30px Y;width:240px;border:1px solid">Your order has been shipped today</div>`;
+        }, place);
+        if (wait) await page.waitForTimeout(1_000);
+        const result = await visualTest(page, `font-${place}`, { baselineDir, selector: '#d', threshold: 0.0001, update: wait });
+        await page.close();
+        return result;
+      };
+      await check(true);
+      expect((await check(false)).diffPercentage).toBe(0);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  // R-1421
+  it.each([true, false])('covers a region over an open dialog (fullPage: %s)', async (fullPage) => {
+    const page = await browser.newPage({ viewport: { width: 400, height: 300 } });
+    try {
+      for (const clock of ['12:00', '12:01']) {
+        await page.setContent(`<dialog style="width:200px;height:100px">${clock}</dialog>`);
+        await page.evaluate(() => document.querySelector('dialog')!.showModal());
+        const result = await visualTest(page, `clock-${fullPage}`, { baselineDir, fullPage, threshold: 0, maskRegions: [{ x: 90, y: 90, width: 220, height: 120 }], update: clock === '12:00' });
+        expect(result).toMatchObject({ passed: true, diffPercentage: 0 });
+      }
+      expect(await page.locator('[data-frontguard-mask-region]').count()).toBe(0);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  it('says when a dialog lies partly beside the screen (R-1422)', async () => {
+    const context = await browser.newContext(devices['Pixel 5']);
+    const told = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const page = await context.newPage();
+      await page.setContent('<html dir="rtl"><meta name="viewport" content="width=device-width,initial-scale=1"><div style="width:700px;height:20px"></div><dialog style="width:240px;height:100px">Hello</dialog>');
+      await page.evaluate(() => document.querySelector('dialog')!.showModal());
+      await visualTest(page, 'beside', { baselineDir, selector: 'dialog', update: true });
+      expect(told.mock.calls.flat()).toEqual([expect.stringContaining('lies partly beside the screen')]);
+    } finally {
+      told.mockRestore();
+      await context.close();
+    }
+  }, 60_000);
+
   it('says when such an element is larger than the screen', async () => {
     const context = await browser.newContext(devices['Pixel 5']);
     const told = vi.spyOn(console, 'warn').mockImplementation(() => {});

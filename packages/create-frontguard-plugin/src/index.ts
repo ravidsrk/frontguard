@@ -87,8 +87,8 @@ export function writeProject(
   const existsFn = opts.existsImpl ?? existsSync;
 
   const base = resolve(targetDir);
-  const written: string[] = [];
-  for (const file of files) {
+  // All of them are checked before the first is written, so that a refusal leaves nothing behind.
+  const paths = files.map((file) => {
     if (!file.path || file.path.includes('\0') || isAbsolute(file.path)) {
       throw new Error(`Refusing to write unsafe file path: ${file.path}`);
     }
@@ -97,14 +97,17 @@ export function writeProject(
     if (!rel || rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
       throw new Error(`Refusing to write path outside target directory: ${file.path}`);
     }
-    if (existsFn(abs) && !opts.force) {
-      throw new Error(`Refusing to overwrite existing file: ${abs} (use --force)`);
-    }
-    mkdirFn(dirname(abs), { recursive: true });
-    writeFn(abs, file.content, 'utf8');
-    written.push(abs);
+    return abs;
+  });
+  const existing = opts.force ? [] : paths.filter((path) => existsFn(path));
+  if (existing.length > 0) {
+    throw new Error(`Refusing to overwrite existing ${existing.length === 1 ? 'file' : 'files'}: ${existing.join(', ')} (use --force)`);
   }
-  return written;
+  files.forEach((file, i) => {
+    mkdirFn(dirname(paths[i]!), { recursive: true });
+    writeFn(paths[i]!, file.content, 'utf8');
+  });
+  return paths;
 }
 
 const USAGE =

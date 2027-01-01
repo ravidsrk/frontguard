@@ -198,7 +198,7 @@ describe('HTMLReporter', () => {
       .toContain('That is within the 10% limit, but it is packed into one spot, so it counts.');
     expect(finding({ diffPercentage: 0.7, route: { path: '/home', threshold: 0.005 } }))
       .toContain('The limit is 0.5%.');
-    expect(finding({ diffPercentage: 0.004, windowMax: 70 })).toContain('less than 0.01% of pixels changed');
+    expect(finding({ diffPercentage: 0.004, windowMax: 70 })).toContain('Less than 0.01% of pixels changed');
   });
 
   it('marks each changed area on every screenshot, named and without tinting it', () => {

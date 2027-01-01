@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `ignore` with a `rect`, and `maskRegions` of the Playwright plugin, also cover open dialogs and popovers. Before, those showed through, so look at saved pictures of such dialogs if the area was covered because it is private. They show as changed once.
+- `frontguard monitor` checks and alerts as usual when it cannot save its history, for example because an address is very long. Pages whose addresses differ only in letters outside a–z have a history of their own.
+- `create-frontguard-plugin` writes nothing when one of its files exists, and names all that do.
 - After the `actions` of a route, Frontguard waits until the page has loaded what they started. Before, the screenshot could show the page as it was before the click, and miss a change. If the last step is `waitForSelector` or `wait`, that step says which data to wait for, and only pictures and frames are waited for after it. A page that answers 401 and is signed in to by its actions counts by the page they end on. Pictures of such pages can change once: look at them and save them.
 - `actions` that lead to a page answering with an error fail the check. Before, the error page was saved as the baseline. If the error is what you want to see, set `status` on the route. If the error page is your baseline already, the run passes with a warning until you save a new one. Animations stop on the page they lead to, too.
 - Report: on a low or strongly zoomed screen, the next shot opens at its name and not below its picture.

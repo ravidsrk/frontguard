@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { mkdtempSync, rmSync, existsSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, existsSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -170,6 +170,12 @@ describe('writeProject', () => {
     const files = generateFiles(buildSpec('slack'));
     writeProject(dir, files);
     expect(() => writeProject(dir, files)).toThrow(/Refusing to overwrite/);
+  });
+
+  it('writes nothing when one file exists, and names all that do (R-1423)', () => {
+    writeFileSync(join(dir, 'README.md'), 'mine');
+    expect(() => writeProject(dir, generateFiles(buildSpec('slack')))).toThrow(/existing file: .*README\.md \(use --force\)/);
+    expect(readdirSync(dir)).toEqual(['README.md']);
   });
 
   it('overwrites with force', () => {

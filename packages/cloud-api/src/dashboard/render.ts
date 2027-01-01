@@ -616,7 +616,6 @@ export function renderMonitorDetail(
   ${notChecked && !stop ? `<p class="notice">Not checked. ${escapeHtml(notChecked)} <a href="https://frontguard.dev/pricing">About paid plans</a></p>` : ''}
   ${notCompared.length ? `<p class="notice">${pagesNotCompared(notCompared, mayAnswer ? undefined : 'a reviewer saves')} ${howToSave(toSave, !monitor.enabled)}</p>` : ''}
   ${stop ? `<p class="form-error">${escapeHtml(stopNotice(stop.reason, noMonitoring))}${noMonitoring ? ' <a href="https://frontguard.dev/pricing">About paid plans</a>' : ''}</p>` : ''}
-  ${pagesCutOff(lastResults).map((note) => `<p class="notice">${note}</p>`).join('')}
   ${lastError ? `<p class="form-error">The last check failed. ${escapeHtml(lastError)}${triedAgain}${lastCheck!.runId ? ` <a href="/dashboard/runs/${encodePathSegment(lastCheck!.runId)}">Look at that run</a>` : ''}</p>` : ''}
   ${snoozeBanner}
   ${hasChannel(monitor) ? '' : '<p class="notice">Nobody is alerted about this monitor. <a href="#alerts">Add an email address or a Slack webhook</a></p>'}
@@ -634,6 +633,7 @@ export function renderMonitorDetail(
   ${renderStrip(ofThisAddress, nowDate)}
 
   <section class="section"><h2>Run timeline</h2>
+  ${pagesCutOff(lastResults, 3).map((note) => `<p class="notice">${note}</p>`).join('')}
   ${timeline.length ? table(['When', 'Result', 'Regressions', 'Attempts', '<span class="sr">Screenshots</span>'], timeline) : `<p class="empty">${waiting}</p>`}
   ${runs.length ? `<p><a class="back" style="margin-top:0" href="/dashboard/monitors/${id}/history">All checks, with filters</a></p>` : ''}</section>
 

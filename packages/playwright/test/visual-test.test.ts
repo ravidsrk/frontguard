@@ -343,7 +343,8 @@ describe('visualTest', () => {
       maskRegions: [{ x: 10, y: 10, width: 50, height: 50 }],
     });
 
-    expect(callsForMasks(page)).toHaveLength(2);
+    // Cover, lift over open dialogs, clean up.
+    expect(callsForMasks(page)).toHaveLength(3);
   });
 
   it('respects custom threshold', async () => {
