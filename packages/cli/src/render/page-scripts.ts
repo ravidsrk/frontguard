@@ -190,17 +190,24 @@ export function coverRectsInPage(arg: {
   const pageHeight = Math.max(root.scrollHeight, document.body?.scrollHeight ?? 0);
   // A page that reads from right to left grows to the left, and its picture begins there.
   const isRtl = getComputedStyle(document.body ?? root).direction === 'rtl';
-  const start = isRtl && !arg.viewport ? root.clientWidth - root.scrollWidth : 0;
+  const shown = window.visualViewport;
+  // A phone shows a part of its window when something is wider than the screen. That part moves while a picture is taken, so
+  // these boxes have their place on the page.
+  const isPart = arg.viewport && shown && window.innerWidth - shown.width > 0.5;
+  const isFixed = arg.viewport && !isPart;
+  const start = isPart ? shown.pageLeft : isRtl && !isFixed ? root.clientWidth - root.scrollWidth : 0;
+  const top = isPart ? shown.pageTop : 0;
+  const right = isRtl ? root.clientWidth : pageWidth;
   for (const rect of arg.rects) {
     let { width, height } = rect;
-    if (!arg.viewport) {
-      width = Math.min(width, pageWidth - rect.x);
-      height = Math.min(height, pageHeight - rect.y);
+    if (!isFixed) {
+      width = Math.min(width, right - start - rect.x);
+      height = Math.min(height, pageHeight - top - rect.y);
       if (width <= 0 || height <= 0) continue;
     }
     const box = document.createElement('div');
     box.setAttribute('data-frontguard-mask-region', 'true');
-    box.style.cssText = `position:${arg.viewport ? 'fixed' : 'absolute'};left:${start + rect.x}px;top:${rect.y}px;width:${width}px;height:${height}px;margin:0;background:#808080;z-index:999999;pointer-events:none;`;
+    box.style.cssText = `position:${isFixed ? 'fixed' : 'absolute'};left:${start + rect.x}px;top:${top + rect.y}px;width:${width}px;height:${height}px;margin:0;background:#808080;z-index:999999;pointer-events:none;`;
     root.appendChild(box);
   }
 }

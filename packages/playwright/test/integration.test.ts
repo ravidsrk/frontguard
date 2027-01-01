@@ -437,6 +437,57 @@ describe.skipIf(skipBrowserTests)('visualTest real-browser integration', () => {
     }
   }, 60_000);
 
+  // R-1406: a phone shows a part of a larger window when something is wider than its screen.
+  describe.each([390, 410, 500, 1000])('on a phone with a page %d px wide', (wide) => {
+    const PHONE = { deviceScaleFactor: 2, viewport: { width: 390, height: 664 }, isMobile: true };
+    const html = (dir: string, color: string) => `<html dir="${dir}"><meta name="viewport" content="width=device-width,initial-scale=1"><body style="margin:0"><div style="height:900px;background:linear-gradient(#fff,#aaf)"></div>
+      <nav style="display:flex"><a style="width:150px;height:60px;background:${color}"></a></nav><div style="width:${wide}px;height:20px"></div><div style="height:1900px"></div>`;
+
+    it.each(['ltr', 'rtl'])('sees a change of an element and of the window, and not under a mask (%s)', async (dir) => {
+      const context = await browser.newContext(PHONE);
+      const page = await context.newPage();
+      const first = dir === 'ltr' ? 0 : 240;
+      const cases: Array<[string, object, number[], boolean]> = [
+        ['element', { selector: 'a' }, [300, 120], false],
+        ['window', { fullPage: false }, [780, 1328], false],
+        ['mask', { fullPage: false, maskRegions: [{ x: first, y: 0, width: 150, height: 60 }] }, [780, 1328], true],
+      ];
+      try {
+        for (const [name, options, size, passes] of cases) {
+          const check = async (color: string, update: boolean) => {
+            await page.setContent(html(dir, color));
+            await page.evaluate(() => document.querySelector('nav')!.scrollIntoView());
+            return visualTest(page, `phone-${wide}-${dir}-${name}`, { baselineDir, threshold: 0.0001, waitForStable: { intervalMs: 0 }, ...options, update });
+          };
+          expect((await check('orange', true)).settled, name).toBe(true);
+          const result = await check('red', false);
+          expect(result.passed, name).toBe(passes);
+          if (!passes) expect(result.clusters?.map((cluster) => cluster.targetSelector), name).toEqual(['a']);
+          const { width, height } = PNG.sync.read(fs.readFileSync(result.baselinePath));
+          expect([width, height], name).toEqual(size);
+        }
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+  });
+
+  // R-1407
+  it('says how much is not checked of a page that scrolls inside a part of it', async () => {
+    const page = await browser.newPage({ viewport: { width: 800, height: 500 } });
+    const told = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      await page.setContent('<body style="margin:0"><div style="height:100vh;overflow:auto"><main style="height:900px">top</main></div>');
+      await visualTest(page, 'app-shell', { baselineDir, update: true });
+      expect(told.mock.calls.flat()).toEqual([expect.stringContaining('its last 400 pixels are not checked')]);
+      await visualTest(page, 'app-shell-part', { baselineDir, update: true, selector: 'main' });
+      expect(told).toHaveBeenCalledTimes(1);
+    } finally {
+      told.mockRestore();
+      await page.close();
+    }
+  });
+
   // R-1386, R-1387
   it.each([
     ['a phone', { deviceScaleFactor: 3, viewport: { width: 390, height: 664 }, isMobile: true }, '', {}],

@@ -110,6 +110,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Playwright plugin: on a phone (`isMobile`) with a page that is wider than the screen, `selector` takes the right element, and `maskRegions` with `fullPage: false` covers the right place. Before, the picture could show another part of the page, and a broken element passed. Look at such baselines and save them again.
+- Playwright plugin: a warning says how much of a page is not checked when it scrolls inside an element.
 - An empty `auth.storageState` in the config stops the run. Before, the pages were checked signed out without a word.
 - Hosted teams: joining, a new role and being removed close the other open invitations of that person. Before, somebody who was invited twice could come back, or get the old role again, for up to 7 days.
 - Playwright plugin: on a right-to-left page that is wider than the window, `selector` and `fullPage: false` take the right part of the page. Before, the picture could miss the element, and a broken one passed. Look at such baselines and save them again.

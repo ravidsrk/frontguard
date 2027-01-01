@@ -18,6 +18,7 @@ import {
   inPage,
   loadLazyPictures,
 } from '../../cli/src/render/page-scripts.js';
+import { hiddenInside } from '../../cli/src/render/hidden-inside.js';
 import { hideShownParts, showHiddenParts } from '../../cli/src/render/hidden-parts.js';
 
 /** Default frozen timestamp when `freezeTime: true` (`2024-01-01T00:00:00.000Z`, matching CLI). */
@@ -273,6 +274,7 @@ async function compareVisual(
   );
   let currentBuffer: Buffer;
   let settled: boolean | undefined;
+  let windowPart: Awaited<ReturnType<typeof partOfWidePage>> = null;
   let ariaSnapshot: string | undefined;
   let jsonText: { body: string; missing?: string } | undefined;
   let markdownText: { body: string; missing?: string } | undefined;
@@ -322,7 +324,9 @@ async function compareVisual(
     }
 
     const takeCapture = async (): Promise<Buffer> => {
-      const clip = opts.fullPage && !opts.selector ? null : await partOfWideRtlPage(page, opts.selector);
+      // A picture of the whole page moves what a phone shows of it, so the window is looked for once.
+      windowPart ??= opts.fullPage || opts.selector ? null : await partOfWidePage(page);
+      const clip = opts.selector ? await partOfWidePage(page, opts.selector) : windowPart;
       if (clip) return Buffer.from(await page.screenshot({ fullPage: true, clip, type: 'png' }));
       if (opts.selector && typeof (page as unknown as { locator?: unknown }).locator === 'function') {
         const rawLoc = (
@@ -361,6 +365,10 @@ async function compareVisual(
       currentBuffer = prev;
     } else {
       currentBuffer = await takeCapture();
+    }
+    const unseen = opts.fullPage && !opts.selector ? await hiddenInside(page) : 0;
+    if (unseen > 0) {
+      console.warn(`[frontguard] "${name}" scrolls inside a part of the page, so its last ${unseen} pixels are not checked. Make the viewport that much taller to check all of it.`);
     }
 
     // Scrub redacted DOM values/text before capturing ARIA / JSON / Markdown text snapshots
@@ -576,12 +584,14 @@ async function compareVisual(
   // component's document-space origin so DOM boxes match component-local clusters.
   if (diff.clusters && diff.clusters.length > 0) {
     try {
-      const domBoxes = await page.evaluate(({ componentSelector, fullPage }: { componentSelector: string | null; fullPage: boolean }) => {
+      const domBoxes = await page.evaluate(({ componentSelector, fullPage, part }: { componentSelector: string | null; fullPage: boolean; part: { x: number; y: number } | null }) => {
         const root = document.documentElement;
         // A page that reads from right to left grows to the left, and its picture begins there.
         const isRtl = getComputedStyle(document.body ?? root).direction === 'rtl';
-        let originX = !fullPage ? window.scrollX : isRtl ? root.clientWidth - root.scrollWidth : 0;
-        let originY = !fullPage ? window.scrollY : 0;
+        const shown = window.visualViewport;
+        const start = isRtl ? root.clientWidth - root.scrollWidth : 0;
+        let originX = fullPage ? start : part ? part.x + start : (shown?.pageLeft ?? window.scrollX);
+        let originY = fullPage ? 0 : part ? part.y : (shown?.pageTop ?? window.scrollY);
         // The picture is in pixels of the screen. A phone has two or three of them for each pixel of the page.
         const scale = window.devicePixelRatio;
         let rootElements: Element[];
@@ -638,7 +648,7 @@ async function compareVisual(
           });
         }
         return results;
-      }, { componentSelector: opts.selector ?? null, fullPage: opts.fullPage !== false });
+      }, { componentSelector: opts.selector ?? null, fullPage: opts.fullPage !== false, part: windowPart });
 
       if (Array.isArray(domBoxes) && domBoxes.length > 0) {
         for (const cluster of diff.clusters) {
@@ -762,29 +772,40 @@ async function readOptionalPageText(
 }
 
 /**
- * Where the element or the window is in the picture of a whole page that reads from right to left and is wider than the
- * window. Such a page grows to the left, and Chromium takes a part of it from there, so a picture of its own shows another
- * part. Null for every other page.
+ * Where the element or the window is in the picture of the whole page, when Chromium would take another part: on a page
+ * that reads from right to left and is wider than the window, which grows to the left, and for an element on a phone
+ * whose page is wider than the screen, which shows a part of a larger window. Null for every other page.
  */
-async function partOfWideRtlPage(page: Page, selector?: string): Promise<{ x: number; y: number; width: number; height: number } | null> {
-  const isWide = await page.evaluate(() => {
+async function partOfWidePage(page: Page, selector?: string): Promise<{ x: number; y: number; width: number; height: number } | null> {
+  const isWrong = await page.evaluate((hasSelector) => {
     const root = document.documentElement;
-    return getComputedStyle(document.body ?? root).direction === 'rtl' && root.scrollWidth > root.clientWidth;
-  });
+    if (getComputedStyle(document.body ?? root).direction === 'rtl' && root.scrollWidth > root.clientWidth) return true;
+    if (!hasSelector || !window.visualViewport) return false;
+    // On a computer the bar at the side is not in the part that shows either. Phones have none.
+    const probe = document.createElement('div');
+    probe.style.cssText = 'position:absolute;visibility:hidden;width:100px;height:100px;overflow:scroll;';
+    root.appendChild(probe);
+    const bar = probe.offsetWidth - probe.clientWidth;
+    probe.remove();
+    return window.innerWidth - bar - window.visualViewport.width > 0.5;
+  }, Boolean(selector));
   // Anything else than true is a page of a test without a browser.
-  if (isWide !== true) return null;
+  if (isWrong !== true) return null;
   const target = selector ? page.locator(selector).first() : null;
   await target?.scrollIntoViewIfNeeded();
-  const box = await target?.boundingBox();
-  if (target && !box) return null;
-  return page.evaluate((found) => {
+  const place = (el: Element | null) => {
     const root = document.documentElement;
-    const { x, y, width, height } = found ?? { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight };
-    const left = x + window.scrollX + root.scrollWidth - root.clientWidth;
-    const top = y + window.scrollY;
-    const [from, above] = [Math.floor(left), Math.floor(top)];
-    return { x: from, y: above, width: Math.ceil(left + width) - from, height: Math.ceil(top + height) - above };
-  }, box ?? null);
+    const isRtl = getComputedStyle(document.body ?? root).direction === 'rtl';
+    const box = el?.getBoundingClientRect();
+    const shown = window.visualViewport!;
+    const left = (box ? box.left + window.scrollX : shown.pageLeft) + (isRtl ? root.scrollWidth - root.clientWidth : 0);
+    const top = box ? box.top + window.scrollY : shown.pageTop;
+    const { width, height } = box ?? shown;
+    const [x, y] = [Math.floor(left), Math.floor(top)];
+    return { x, y, width: Math.ceil(left + width) - x, height: Math.ceil(top + height) - y };
+  };
+  const clip = target ? await target.evaluate(place) : await page.evaluate(place, null);
+  return clip.width > 0 && clip.height > 0 ? clip : null;
 }
 
 /** Compares the page with its baseline. When that fails it prints why, because `expect(passed)` only shows `false`. */
