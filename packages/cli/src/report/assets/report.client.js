@@ -692,7 +692,9 @@
       setSeam(((event.clientX - box.left) / box.width) * 100);
     };
     frame.addEventListener('pointerdown', (event) => {
-      if (active.dataset.viewMode !== 'swipe' || event.button !== 0) return;
+      // Two fingers zoom.
+      if (!event.isPrimary) drag = null;
+      if (active.dataset.viewMode !== 'swipe' || event.button !== 0 || !event.isPrimary) return;
       event.preventDefault();
       frame.setPointerCapture(event.pointerId);
       // A finger may be about to scroll the page, so touch waits for a sideways move.

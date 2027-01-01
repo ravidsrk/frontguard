@@ -902,7 +902,7 @@ export function renderScreenshotComparison(
   ];
   const facts = opts.run
     ? `<dl class="facts">
-    <div><dt>Site</dt><dd class="mono">${escapeHtml(opts.run.url)}</dd></div>
+    <div class="wide"><dt>Site</dt><dd class="mono">${escapeHtml(opts.run.url)}</dd></div>
     <div><dt>Run</dt><dd>${runOutcomeBadge(opts.run, countWaiting(opts.run, opts.notCompared ?? []))}</dd></div>
     <div><dt>Started</dt><dd><time datetime="${escapeHtml(opts.run.createdAt)}">${escapeHtml(dateTime(opts.run.createdAt))}</time></dd></div>
     <div><dt>Name</dt><dd class="mono">${rid}</dd></div>
@@ -1397,7 +1397,9 @@ ${scriptOpen(data.cspNonce)}
       applyMode();
     };
     inner.addEventListener('pointerdown', function(e){
-      if (currentMode !== 'swipe' || painting || e.button > 0) return;
+      // Two fingers zoom.
+      if (e.isPrimary === false) drag = null;
+      if (currentMode !== 'swipe' || painting || e.button > 0 || e.isPrimary === false) return;
       drag = { x: e.clientX, y: e.clientY, isStarted: e.pointerType === 'mouse' };
       if (inner.setPointerCapture && e.pointerId !== undefined) inner.setPointerCapture(e.pointerId);
       e.preventDefault();

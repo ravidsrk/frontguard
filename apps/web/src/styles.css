@@ -448,7 +448,7 @@ summary { cursor: pointer; }
 .fg-view:not([data-pictures='early'], [data-pictures='waiting']) .fg-ring { stroke-dasharray: 1; animation: fg-draw var(--slow) 1.5s var(--ease) backwards; }
 @keyframes fg-draw { from { stroke-dashoffset: 1; opacity: 0; } 1% { opacity: 1; } }
 
-.fg-split { --seam: var(--rest); cursor: ew-resize; touch-action: pan-y; user-select: none; }
+.fg-split { --seam: var(--rest); cursor: ew-resize; touch-action: pan-y pinch-zoom; user-select: none; }
 .fg-split:not([data-moved]) { animation: fg-sweep 1.2s 0.3s cubic-bezier(0.65, 0, 0.2, 1) backwards; }
 @keyframes fg-sweep { from { --seam: 100%; } }
 .fg-split-side { position: absolute; inset: 0; }
@@ -489,7 +489,8 @@ summary { cursor: pointer; }
 .fg-hero .fg-command { max-width: 476px; margin-top: var(--s5); }
 .fg-hero .fg-actions { margin-top: var(--s4); }
 .fg-hero .fg-small { margin-top: var(--s4); }
-.fg-hero .fg-strip { grid-column: 1 / -1; margin-inline: calc(-1 * max(var(--gutter), (100vw - var(--wide)) / 2)); }
+/* A little wider than the text, so that all eight pages fit, and on a very wide screen they still are one strip. */
+.fg-hero .fg-strip { grid-column: 1 / -1; margin-inline: calc(-1 * max(var(--gutter), (100vw - var(--wide)) / 2)); padding-inline: max(var(--gutter), calc((100vw - var(--wide)) / 2 - var(--s8))); }
 
 /* ---- Home: how it works ---------------------------------------------------- */
 
@@ -970,7 +971,7 @@ h1:focus { outline: none; }
 
   .fg-matrix-pick { flex-wrap: wrap; }
   .fg-matrix-pick select { max-width: none; }
-  .fg-matrix :is(th, td) { padding-inline: var(--s3) 0; font-size: 0.8125rem; overflow-wrap: anywhere; }
+  .fg-matrix :is(th, td) { padding-inline: var(--s3) var(--s1); font-size: 0.8125rem; overflow-wrap: anywhere; }
   .fg-choices article { grid-template-columns: minmax(0, 1fr); }
 
   .fg-baselines { gap: var(--s2); padding-inline: var(--s2); }

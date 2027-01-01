@@ -65,7 +65,9 @@ function Split({ shot }: { shot: SampleShot }) {
         ...(seam === null ? {} : { '--seam': `${seam}%` }),
       } as CSSProperties}
       onPointerDown={(event) => {
-        if (event.button !== 0) return
+        // Two fingers zoom.
+        if (!event.isPrimary) drag.current = null
+        if (event.button !== 0 || !event.isPrimary) return
         event.currentTarget.setPointerCapture(event.pointerId)
         // A finger may be about to scroll the page, so touch waits for a sideways move.
         const started = event.pointerType === 'mouse'

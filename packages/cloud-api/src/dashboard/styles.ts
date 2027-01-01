@@ -281,8 +281,8 @@ main > p + .group { margin-top: var(--s5); }
 .shots :is(a, .pic) { display: block; max-height: 460px; overflow: hidden; }
 /* The size of the picture on its element keeps its room. Older pictures have none. */
 .shots .waiting { position: relative; }
-.shots .waiting:has(img:not([height])) { height: 460px; }
-.shots .waiting::before { content: "Loading"; display: grid; position: absolute; z-index: 1; inset: 0; place-items: center; color: var(--mute); }
+.shots .waiting:has(img:not([height])) { height: 120px; }
+.shots .waiting::before { content: "Loading"; display: grid; position: absolute; z-index: 1; inset: 0; place-items: start center; padding-top: var(--s5); color: var(--mute); }
 .shots img { display: block; width: 100%; height: auto; background: var(--film-line); }
 .shots .none { display: grid; place-items: center; min-height: 120px; border: 1px dashed var(--film-line); color: var(--mute); }
 
@@ -322,7 +322,7 @@ label.switch { display: inline-flex; align-items: center; gap: var(--s2); min-he
 .loading .stage-note { position: absolute; inset: 0; display: grid; place-items: start center; margin: 0; padding-top: var(--s7); color: var(--mute); }
 /* All pictures lie in one cell, which is as high as the highest of them. */
 .stage-inner { color-scheme: light; position: relative; display: grid; grid-template-columns: minmax(0, 1fr); width: min(100%, var(--wide, max-content)); margin: 0 auto; background: var(--sheet); }
-.swiping .stage-inner { cursor: ew-resize; touch-action: pan-y; user-select: none; }
+.swiping .stage-inner { cursor: ew-resize; touch-action: pan-y pinch-zoom; user-select: none; }
 .pane { grid-area: 1 / 1; }
 .pane.off { visibility: hidden; }
 .viewer-stage img { display: block; max-width: 100%; height: auto; }

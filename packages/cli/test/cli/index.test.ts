@@ -5,6 +5,7 @@ import { execFile, execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -127,6 +128,31 @@ describe('CLI', () => {
     const { exitCode, stdout, stderr } = runCli([command, option, '']);
     expect([exitCode, stdout]).toEqual([2, '']);
     expect(stderr).toContain(`${option} is empty`);
+  });
+
+  // R-1299
+  it('a run with an empty option says so on the pull request', async () => {
+    const comments: string[] = [];
+    const older = { id: 1, body: '<!-- frontguard-report -->\n\n### ✅ Frontguard: everything matches', user: { login: 'github-actions[bot]', type: 'Bot' } };
+    const github = createServer((req, res) => {
+      let body = '';
+      req.on('data', (chunk) => (body += chunk)).on('end', () => {
+        if (req.method !== 'GET') comments.push(JSON.parse(body).body);
+        res.setHeader('content-type', 'application/json').end(JSON.stringify(req.method === 'GET' ? [older] : older));
+      });
+    });
+    await new Promise<void>((done) => github.listen(0, '127.0.0.1', done));
+    try {
+      const { exitCode } = await runCliAsync(['run', '--url', ''], tmpdir(), {
+        ...process.env, GITHUB_ACTIONS: 'true', GITHUB_TOKEN: 'x', GITHUB_REPOSITORY: 'a/b', GITHUB_REF: 'refs/pull/1/merge',
+        GITHUB_API_URL: `http://127.0.0.1:${(github.address() as AddressInfo).port}`,
+      });
+      expect(exitCode).toBe(2);
+      expect(comments).toEqual([expect.stringContaining('the run stopped with an error')]);
+      expect(comments[0]).toContain('--url is empty');
+    } finally {
+      github.close();
+    }
   });
 
   // R-1271: in a folder of its own, because it changes baselines when it is not refused.

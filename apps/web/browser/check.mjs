@@ -144,6 +144,28 @@ function brokenWords(within) {
 }
 
 const JOURNEYS = {
+  'two fingers zoom the comparison, and the strip stays one on a wide screen': async (browser, base, faults) => {
+    const page = await open(browser, 'phone', faults, { hasTouch: true, isMobile: true });
+    await page.goto(base);
+    const view = page.locator('.fg-split').first();
+    await view.scrollIntoViewIfNeeded();
+    const box = await view.boundingBox();
+    const cdp = await page.context().newCDPSession(page);
+    const at = Math.round(Math.max(box.y, 100) + 120);
+    for (let i = 0; i <= 12; i++) {
+      const d = 20 + i * 9;
+      await cdp.send('Input.dispatchTouchEvent', { type: i ? 'touchMove' : 'touchStart', touchPoints: [{ x: 195 - d, y: at - d / 2, id: 1 }, { x: 195 + d, y: at + d / 2, id: 2 }] });
+      await page.waitForTimeout(16);
+    }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await page.waitForFunction(() => visualViewport.scale > 1.5, undefined, { timeout: 2000 }).catch(() => assert.fail('two fingers do not zoom'));
+
+    const wide = await open(browser, 'desktop', faults, { viewport: { width: 2560, height: 1300 } });
+    await wide.goto(base);
+    const gap = await wide.locator('.fg-hero .fg-frame').evaluateAll((all) =>
+      Math.max(...all.slice(1).map((el, i) => el.getBoundingClientRect().left - all[i].getBoundingClientRect().right)));
+    assert.ok(gap < 80, `${gap} px between two pages of the strip`);
+  },
   'a link inside the site takes the focus to the new page': async (browser, base, faults) => {
     const page = await open(browser, 'desktop', faults);
     await page.goto(base);

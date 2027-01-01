@@ -18,6 +18,7 @@ import {
   inPage,
   loadLazyPictures,
 } from '../../cli/src/render/page-scripts.js';
+import { showHiddenParts } from '../../cli/src/render/hidden-parts.js';
 
 /** Default frozen timestamp when `freezeTime: true` (`2024-01-01T00:00:00.000Z`, matching CLI). */
 export const DEFAULT_FREEZE_TIMESTAMP = 1704067200000;
@@ -279,6 +280,7 @@ async function compareVisual(
   try {
     // Load the pictures further down. The visible part of the page has its own already.
     if (opts.fullPage || opts.selector) {
+      if (opts.fullPage) await showHiddenParts(page).catch(() => {});
       await loadLazyPictures(page).catch(() => {});
     }
 

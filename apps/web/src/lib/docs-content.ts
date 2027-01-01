@@ -912,7 +912,7 @@ $ npx -p @frontguard/cli playwright install chromium`,
       [
         ['viewports', '375, 768, 1440', 'Widths in pixels.'],
         ['viewportHeight', '720', 'Height of the browser window. When a part of your page scrolls, and not the page itself, only what fits in this height is checked, and the run says so.'],
-        ['maxHeight', '5000', `Longer pages are cut off here. The most is 50,000, and 100 million pixels for the whole picture. The rest is not checked, and the run says which pages that is. Lazy images are loaded down to here. Images that a script loads on scroll are not. Hover over the box around them first, in ${ic('actions')}: that scrolls there.`],
+        ['maxHeight', '5000', `Longer pages are cut off here. The most is 50,000, and 100 million pixels for the whole picture. The rest is not checked, and the run says which pages that is. Lazy images are loaded down to here, and parts that fade in when a visitor scrolls to them are shown. Images that a script loads on scroll are not. Hover over the box around them first, in ${ic('actions')}: that scrolls there.`],
         ['browsers', 'chromium', `Also ${ic('firefox')} and ${ic('webkit')}. Install the ones you add.`],
         ['colorScheme', 'light', `${ic('light')} or ${ic('dark')}. Both use the same baselines.`],
         ['modes', 'off', 'Named looks, each with baselines of its own.'],

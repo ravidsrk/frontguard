@@ -1332,6 +1332,47 @@ describe('a person with a browser', () => {
     await page.context().close();
   });
 
+  // R-1300
+  it('zooms the picture with two fingers in Swipe', async () => {
+    const { page } = await open('/dashboard/runs/r1/diffs/r1-checkout-diff', { width: 390, scheme: 'light', touch: true });
+    await page.locator('.seg').getByText('Swipe').tap();
+    await page.locator('.swiping').waitFor();
+    await page.evaluate(() => scrollTo(0, document.getElementById('stage-inner')!.getBoundingClientRect().top + scrollY - 200));
+    const box = (await page.locator('#stage-inner').boundingBox())!;
+    const cdp = await page.context().newCDPSession(page);
+    const at = Math.round(box.y + Math.min(box.height / 2, 200));
+    for (let i = 0; i <= 12; i++) {
+      const d = 20 + i * 9;
+      await cdp.send('Input.dispatchTouchEvent', { type: i ? 'touchMove' : 'touchStart', touchPoints: [{ x: 195 - d, y: at - d / 2, id: 1 }, { x: 195 + d, y: at + d / 2, id: 2 }] });
+      await page.waitForTimeout(16);
+    }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await expect.poll(() => page.evaluate(() => visualViewport!.scale)).toBeGreaterThan(1.5);
+    await page.context().close();
+  });
+
+  // R-1301, R-1302
+  it.each([[360, 740], [390, 844], [1280, 720], [1366, 768]])('says that the pictures of a run load where it can be seen, at %i x %i px', async (width, height) => {
+    const { page } = await open('/dashboard', { width, height, scheme: 'light' });
+    await page.route('**/raw', () => {});
+    await page.goto(`${origin}/dashboard/runs/many`, { waitUntil: 'domcontentloaded' });
+    await page.locator('.shots .waiting').first().waitFor();
+    const [text, box, bar, site] = await page.evaluate(() => {
+      const first = document.querySelector('.shots .waiting')!;
+      const { top } = first.getBoundingClientRect();
+      const text = top + Number.parseFloat(getComputedStyle(first, '::before').paddingTop);
+      const address = document.querySelector('.facts dd')!;
+      const range = document.createRange();
+      range.selectNodeContents(address);
+      return [text, top, document.querySelector('.dock')!.getBoundingClientRect().top, range.getClientRects().length];
+    });
+    // On the smallest one the boxes begin below the bar.
+    if (width > 360) expect(text! + 20).toBeLessThan(bar!);
+    expect(text! - box!).toBeLessThan(40);
+    expect(site).toBe(1);
+    await page.context().close();
+  });
+
   // R-970
   it.each([[390, 844], [390, 664], [360, 740]])('leaves room to draw on the picture with a finger, at %i x %i px', async (width, height) => {
     const { page } = await open('/dashboard/runs/r1/diffs/r1-checkout-diff', { width, height, scheme: 'light', touch: true });

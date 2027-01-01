@@ -41,8 +41,8 @@ describe('the queue of captures', () => {
           if (failure) throw new Error(failure);
           return { status: () => 200 };
         },
-        // Only the probe of the environment looks at this.
-        evaluate: async () => ({ devicePixelRatio: behaviors[path]?.scale ?? 1 }),
+        // Only the probe of the environment looks at this. The page has no hidden parts.
+        evaluate: async (script: unknown) => String(script).includes('hiddenPartsInPage') ? 0 : ({ devicePixelRatio: behaviors[path]?.scale ?? 1 }),
         screenshot: async () => Buffer.from(path),
         content: async () => `<p>${path}</p>`,
       };

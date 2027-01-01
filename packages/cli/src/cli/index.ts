@@ -369,7 +369,11 @@ export async function main(argv?: string[]): Promise<number> {
     .hook('preAction', (_program, command) => {
       // Without the value, something else would be checked than what was asked for.
       const empty = command.options.find((option) => [command.getOptionValue(option.attributeName())].flat().includes(''));
-      if (empty) command.error(`${empty.long} is empty. If its value comes from a variable, that one is not set.`);
+      if (!empty) return;
+      const reason = `${empty.long} is empty. If its value comes from a variable, that one is not set.`;
+      // A run has to say so on the pull request too.
+      if (command.name() !== 'run') command.error(reason);
+      process.env.FRONTGUARD_REFUSED = reason;
     });
 
   /** Reads `telemetry` from config if present; fails closed to `false` on unreadable config. */
@@ -454,7 +458,7 @@ export async function main(argv?: string[]): Promise<number> {
       // prevents an unreadable `telemetry: false` config from leaking an event.
       let telemetryConfig: boolean | undefined = false;
       try {
-        // The Action refused one of its inputs. The run ends here, so that the pull request hears of it.
+        // The Action refused one of its inputs, or an option is empty. The run ends here, so that the pull request hears of it.
         if (process.env.FRONTGUARD_REFUSED) throw new SetupError(process.env.FRONTGUARD_REFUSED);
 
         // Set log level

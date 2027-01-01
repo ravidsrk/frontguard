@@ -108,6 +108,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Parts of a page that fade in when a visitor scrolls to them are in the screenshot, also with the Playwright plugin. Before, they were blank, and a change in them passed without a word. Such pages show as changed once: look at them and save. A run names parts that hide again when they leave the screen.
+- A run with an empty option also says on the pull request that it stopped. Before, an older comment could still say that everything matches.
+- Two fingers zoom the picture in Swipe, in the report and in the dashboard.
+- The Slack app starts on Cloudflare. Before, the runtime refused it. Without a queue, its last message no longer comes too late after a slow look-up.
+- Hosted service: a monitor of a project tells an open problem once. Before, it told it again after each approval of a pull request in which the page differed a little.
+- GitHub App: a check ends also when its repository moved to another owner during the run.
+- Hosted service: a run says that its pictures load where it can be seen, and the page jumps less when they arrive.
 - An option with an empty value, such as `--url "$PREVIEW"` where the variable is not set, stops with exit code 2. It was left out without a word, so the address of the config was checked.
 - With the Playwright plugin, a `mask` selector that the browser cannot read stops the test. It was left out without a word.
 - With `auth.storageState`, the search for pages opened the "Log out" link of the app. The server ended the session, and every screenshot showed the login page. Links such as `/logout` are not opened now, unless `routes` lists them, and a run stops when another link has ended the login. Links such as `/items/7/delete` are not followed either. If the baselines of pages behind a login show the login page, save a new login and save them again.

@@ -986,6 +986,23 @@ describe('HTML report in a browser', () => {
     expect(await page.locator('#undo').isVisible()).toBe(false);
   });
 
+  // R-1300
+  it('zooms the picture with two fingers in Swipe', async () => {
+    await open([shot('/', 390)], 390, 844, {}, { hasTouch: true, isMobile: true });
+    expect(await page.locator('.shot.is-active').getAttribute('data-view-mode')).toBe('swipe');
+    await page.locator('.shot.is-active .stage').evaluate((el) => el.scrollIntoView());
+    const box = (await page.locator('.shot.is-active .stage').boundingBox())!;
+    const cdp = await context.newCDPSession(page);
+    const at = Math.round(box.y + Math.min(box.height / 2, 200));
+    for (let i = 0; i <= 12; i++) {
+      const d = 20 + i * 9;
+      await cdp.send('Input.dispatchTouchEvent', { type: i ? 'touchMove' : 'touchStart', touchPoints: [{ x: 195 - d, y: at - d / 2, id: 1 }, { x: 195 + d, y: at + d / 2, id: 2 }] });
+      await page.waitForTimeout(16);
+    }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await expect.poll(() => page.evaluate(() => visualViewport!.scale)).toBeGreaterThan(1.5);
+  });
+
   // R-1193: the notices and the undo line left 17 px of the picture.
   it.each([[1024, 450], [1024, 487], [1024, 600, 'a-long-name/'.repeat(16)], [900, 602], [641, 602], [641, 640, 'a-long-name/'.repeat(16)], [1280, 800]])('has room for the picture at %i x %i, and shows the change above the question', async (width, height, more = '') => {
     await open(['/a', '/b', '/c'].map((path) => shot(`${path}${more}`, 390)), width, height, { accessibilityFailure: '3 violations: color-contrast, label, link-name' });

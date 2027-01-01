@@ -24,6 +24,7 @@ import { writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import type { BrowserEngine } from '../core/types.js';
 import { launchBrowser } from '../render/launch.js';
+import { showHiddenParts } from '../render/hidden-parts.js';
 import { addCss, loadLazyPictures } from '../render/page-scripts.js';
 import { assertSafeCssPatch } from '../sandbox/css-sanitize.js';
 import { CLI_VERSION as VERSION } from '../version.js';
@@ -123,6 +124,7 @@ const playwrightRender: RenderFn = async (params) => {
       await addCss(page, params.css);
     }
 
+    await showHiddenParts(page);
     await loadLazyPictures(page);
 
     // Let layout settle after the injection.

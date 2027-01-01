@@ -301,6 +301,10 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
   what is harmless in every framework is listed, and everything else checks every page.
 - **A path in `baseUrl` is where the app lives.** A route is joined to it, and one that already starts with it stays.
 - **Lazy images load through `loading="eager"`, not a scroll,** because a scroll starts things on the page.
+- **Only a page with parts that are see-through below the first screen is scrolled.** They fade in when a visitor gets there, so
+  they were blank in the picture and a change in them passed. A note alone would have left the page unchecked. What lies over
+  something else (`position: absolute` or `fixed`) does not count, because that is a menu, a tip or another slide. The run
+  names parts that hide themselves again. The time it takes is at most 10 s, and nothing changes for other pages.
 - **The answer of the cloud sandbox is judged in one place, `expected-pages.ts`, against what was asked for.** Code before it may
   fail without reporting it. A lost baseline is never replaced by itself, because the page can be broken by then.
 - **A cloud run that fails as a whole blocks the pull request once the project has baselines.** GitHub lets a required check pass
