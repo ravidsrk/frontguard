@@ -129,7 +129,7 @@ describe('persistScreenshots', () => {
         { name: '0_blog_post-1_1440_chromium_0_current', type: 'current', bytes: new Uint8Array([2, 3]) },
         { name: '1_pricing_1440_chromium_0_current', type: 'current', bytes: new Uint8Array([4]) },
       ],
-      ['/blog/post-1', '/pricing'],
+      { routes: ['/blog/post-1', '/pricing'] },
     );
     const allShots = await store.listScreenshots('r1');
     const selected = selectApprovedBaselineScreenshots(allShots);

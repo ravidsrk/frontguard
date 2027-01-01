@@ -20,7 +20,7 @@ import type { Run, RunResult } from '../types.js';
 import { cell, count, dateTime, describeResult, escapeHtml, pageHtml, pagesInError, pagesNotChecked, pagesWithoutPicture, runTitle, table, titleHtml } from './format.js';
 import { flakeScore, renderFlakeBadge } from './flake.js';
 import { actionLink, MARK, renderDocument, renderNotice } from './page.js';
-import { isolate } from '../page-text.js';
+import { breakable, isolate } from '../page-text.js';
 import { stopNotice } from '../stop-reasons.js';
 
 export { escapeHtml };
@@ -758,7 +758,7 @@ export function renderScreenshotComparison(
 
     return `<section class="group">
         <div class="group-head">
-          <div class="group-title">${pick(group, name)}<h2><bdi>${escapeHtml(route)}</bdi> @ ${viewport}px</h2></div>
+          <div class="group-title">${pick(group, name)}<h2><bdi>${breakable(escapeHtml(route))}</bdi> @ ${viewport}px</h2></div>
           ${browser ? `<span class="mute">${escapeHtml(browser)}</span>` : ''}
           ${outcome ? outcomeHtml(outcome) : ''}
           ${result?.classification ? `<span class="mute">AI answer: ${escapeHtml(result.classification)}</span>` : ''}
@@ -1204,7 +1204,7 @@ export function renderDiffViewer(data: DiffViewerData): string {
   const main = `<main class="wrap viewer" id="main-content">
   <div class="viewer-head">
     <a class="back" href="/dashboard/runs/${ridPath}">Back to the run</a>
-    <div class="viewer-title"><h1 id="title" tabindex="-1"><bdi>${route}</bdi></h1><span class="mute">${viewport}px, ${browser}</span>${outcome ? ` ${outcomeHtml(outcome)}` : ''}
+    <div class="viewer-title"><h1 id="title" tabindex="-1"><bdi>${breakable(route)}</bdi></h1><span class="mute">${viewport}px, ${browser}</span>${outcome ? ` ${outcomeHtml(outcome)}` : ''}
     <nav class="nav-arrows" aria-label="Changes in this run">${prevLink}${nextLink}</nav></div>
   </div>
   <div class="viewer-toolbar">
@@ -1616,7 +1616,7 @@ export function renderMasksSettings(
     const where = `left:min(${left}, 100% - 4px);max-width:calc(100% - ${left});top:min(${pct(m.y, height)}, 100% - 4px);width:${pct(m.width, m.viewport)};height:${pct(m.height, height)};min-width:4px;min-height:4px`;
     return `<li>
         <span class="swatch" aria-hidden="true"><i style="${where}"></i></span>
-        <span class="what"><strong class="mono"><bdi>${escapeHtml(m.route)}</bdi></strong>${m.label ? ` ${escapeHtml(m.label)}` : ''}<br/><span class="mute nums">${m.width}×${m.height}px, ${m.x} from the left and ${m.y} from the top, on ${m.viewport}px screens. For ${m.scope ? escapeHtml(projectNames[m.scope] ?? m.scope) : 'all your sites'}. Added ${relativeTime(m.createdAt, now)}.</span></span>
+        <span class="what"><strong class="mono"><bdi>${breakable(escapeHtml(m.route))}</bdi></strong>${m.label ? ` ${escapeHtml(m.label)}` : ''}<br/><span class="mute nums">${m.width}×${m.height}px, ${m.x} from the left and ${m.y} from the top, on ${m.viewport}px screens. For ${m.scope ? escapeHtml(projectNames[m.scope] ?? m.scope) : 'all your sites'}. Added ${relativeTime(m.createdAt, now)}.</span></span>
         ${isDeletable(m) ? `<a class="btn" href="/dashboard/settings/masks/${encodePathSegment(m.id)}/delete" aria-label="Delete the region on ${escapeHtml(isolate(m.route))} at ${m.x}, ${m.y}">Delete</a>` : ''}
       </li>`;
   });

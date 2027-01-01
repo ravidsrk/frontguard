@@ -30,6 +30,8 @@ export interface BaselineToRestore {
   browser: string;
   /** R2 object key holding the baseline PNG bytes. */
   r2Key: string;
+  /** The run in which somebody accepted this look of the page. */
+  acceptedIn?: string;
 }
 
 /**

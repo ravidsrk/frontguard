@@ -758,9 +758,8 @@ export async function executeTask(
     }
 
     // --- Load what is further down the page ------------------------------------
-    const { describeHidden, showHiddenParts } = await loadSibling<typeof HiddenParts>('hidden-parts', 'render/hidden-parts');
-    const hidden = describeHidden(await showHiddenParts(page));
-    if (hidden) logger.warn(`${task.route.path} @ ${task.viewport}px: ${hidden}`);
+    const { showHiddenParts } = await loadSibling<typeof HiddenParts>('hidden-parts', 'render/hidden-parts');
+    await showHiddenParts(page);
     const late = await loadLazyPictures(page, { maxHeight: config.maxHeight, timeout: config.pageTimeout });
     if (late > 0) {
       logger.warn(

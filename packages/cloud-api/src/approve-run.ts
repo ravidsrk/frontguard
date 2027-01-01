@@ -250,8 +250,7 @@ async function savePages(
     await recordAnswer(store, run, 'yes', shotsOf(chosen), true);
     await recordAnswers(store, run, accepted, userId, 'accepted');
     await store.addApproval(approval);
-    const acceptedIn = project ? await lookAcceptedIn(store, run, project.id, chosen) : {};
-    await store.savePictures(run.id, (await store.listScreenshots(run.id)).filter(isChosen).map(({ id }) => id), acceptedIn);
+    await store.savePictures(run.id, (await store.listScreenshots(run.id)).filter(isChosen).map(({ id }) => id), shotsOf(chosen.filter(isNewLook)).map(({ id }) => id));
     // Somebody may have said no while these were saved, when the run did not look approved yet.
     const answers = answerByShot((await readAnswers(store, run.id)).counting);
     await takeOut(store, run.id, chosen.filter((page) => answers.get(askedAbout(page).id)?.decision === 'rejected'));
@@ -263,19 +262,8 @@ async function savePages(
   return reason === undefined ? { approved: true, approval, notSaved: [...leftOut.map(pictureName), ...lost.map((result) => nameOfResult(run, result))] } : { approved: false, reason, isRejected: checked.isRejected, tally };
 }
 
-/**
- * For each picture that differs only a little from the baseline of its project, the run in which somebody accepted that
- * look of the page. Alerts name an open problem by it. Kept with the picture, so it outlives that run.
- */
-async function lookAcceptedIn(store: Store, run: Run, projectId: string, chosen: PagePictures[]): Promise<Record<string, string>> {
-  const similar = chosen.filter((page) => !isSaved(run, page) && page.result && isBaselineComparison(page.result) && !isRegression(page.result));
-  if (similar.length === 0) return {};
-  const saved = new Map((await store.listProjectBaselineScreenshots(projectId)).map((shot) => [screenshotGroupKey(shot), shot]));
-  return Object.fromEntries(similar.flatMap((page) => {
-    const before = saved.get(keyOf(page));
-    return before ? page.shots.map(({ id }) => [id, before.acceptedIn ?? before.runId]) : [];
-  }));
-}
+/** Whether somebody who saves the page accepts another look of it. Else it stays the look that its baseline has. */
+const isNewLook = ({ result }: PagePictures): boolean => !result || !isBaselineComparison(result) || isRegression(result);
 
 /**
  * Rejects a run. When it was approved, its images are no longer baselines, so later runs and

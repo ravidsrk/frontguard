@@ -226,7 +226,7 @@ describe('sandbox setup', () => {
       };
       vi.spyOn(console, 'error').mockImplementation(() => {});
       const run = { ...request, routes: paths.map((path) => ({ path })), id: 'r', status: 'queued', ai: null, results: null, reportUrl: null, createdAt: '' } as unknown as Run;
-      const running = processRun(run, { DAYTONA_API_KEY: 'dt_key' }, async (shots) => void (await persistScreenshots(store, blobs, 'ann', 'r', shots, paths)));
+      const running = processRun(run, { DAYTONA_API_KEY: 'dt_key' }, async (shots) => void (await persistScreenshots(store, blobs, 'ann', 'r', shots, { routes: paths })));
       // The two pauses before the image that cannot be read is given up.
       await vi.advanceTimersByTimeAsync(1200);
       await running;

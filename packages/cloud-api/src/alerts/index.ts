@@ -8,7 +8,7 @@
  * @module alerts
  */
 
-import { cut, isolate } from '../page-text.js';
+import { breakable, cut, isolate } from '../page-text.js';
 import { count } from '../count.js';
 import { laterThan, type Monitor, type MonitorAlertState, type MonitorStop, type PagerDutyIncident, type ToldRecord } from '../db/monitors.js';
 import type { Store } from '../db/store.js';
@@ -254,7 +254,7 @@ export function buildEmailHtml(monitor: Monitor, alerts: MonitorAlert[], link?: 
   const errors = alerts.filter((a) => a.kind === 'error').map((a) => `\n<p>${escapeHtml(a.message ?? 'Check failed')}</p>`);
   const rows = alerts
     .filter((a) => a.kind !== 'error')
-    .map((a) => `<tr><td><bdi>${escapeHtml(a.route)}</bdi></td><td ${WHOLE}>${a.viewport}px</td><td ${WHOLE}>${a.diffPercentage.toFixed(2)}%</td></tr>`);
+    .map((a) => `<tr><td><bdi>${breakable(escapeHtml(a.route))}</bdi></td><td ${WHOLE}>${a.viewport}px</td><td ${WHOLE}>${a.diffPercentage.toFixed(2)}%</td></tr>`);
   const table = `
 <table border="1" cellpadding="6" cellspacing="0">
 <thead><tr><th>Route</th><th ${WHOLE}>Viewport</th><th ${WHOLE}>Diff</th></tr></thead>

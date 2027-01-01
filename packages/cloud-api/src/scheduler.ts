@@ -371,7 +371,8 @@ async function attemptCheck(
 
   const blobs = getScreenshotStore(env.SCREENSHOTS as R2Bucket | undefined);
   const onScreenshots = async (shots: PendingScreenshot[]): Promise<void> => {
-    await persistScreenshots(store, blobs, monitor.userId, run.id, shots, monitor.routes);
+    const acceptedIn = new Map([...(baseline?.ofProject.values() ?? [])].map((shot) => [shotKey(shot), shot.acceptedIn ?? shot.runId]));
+    await persistScreenshots(store, blobs, monitor.userId, run.id, shots, { routes: monitor.routes, acceptedIn });
   };
 
   await processRun(run, env, onScreenshots, baseline?.restore, {

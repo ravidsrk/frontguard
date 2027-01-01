@@ -47,7 +47,7 @@ function createPNG(
 
 /** What ran in the page, without the call that loads lazy pictures before every full-page shot. */
 const callsForMasks = (page: { evaluate: ReturnType<typeof vi.fn> }) =>
-  page.evaluate.mock.calls.filter(([script]) => script !== loadLazyInPage && !/data-frontguard-held|(show|hideShown)(Hidden)?PartsInPage/.test(String(script)));
+  page.evaluate.mock.calls.filter(([script]) => script !== loadLazyInPage && !/data-frontguard-held|(show|hideShown)(Hidden)?PartsInPage|document\.styleSheets\]/.test(String(script)));
 
 /** Create a mock Playwright Page object */
 function createMockPage(
@@ -894,7 +894,8 @@ describe('visualTest', () => {
     const page = createMockPage(createPNG(20, 20));
     page.evaluate = vi
       .fn()
-      .mockResolvedValueOnce(0) // hidden parts
+      .mockResolvedValueOnce(false) // stylesheets of another site
+      .mockResolvedValueOnce(undefined) // hidden parts
       .mockResolvedValueOnce(0) // lazy pictures
       .mockResolvedValueOnce(undefined) // mask apply succeeds
       .mockRejectedValue(new Error('Target page, context or browser has been closed')); // finally cleanup fails

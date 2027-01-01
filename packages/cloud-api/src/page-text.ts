@@ -11,3 +11,6 @@ export const isolate = (text: string): string => (/[\u0590-\u08ff\ufb1d-\ufdff\u
 /** The start of a text that is too long, never with half a sign such as an emoji. */
 export const cut = (text: string, max: number): string =>
   text.length > max ? `${text.slice(0, max - 1).replace(/[\ud800-\udbff]$/, '')}…` : text;
+
+/** The HTML of a page address, as it is escaped already. Its lines break after a slash, not inside a name. */
+export const breakable = (escaped: string): string => escaped.replace(/(?<=.)\/(?=.)/g, '/<wbr>');

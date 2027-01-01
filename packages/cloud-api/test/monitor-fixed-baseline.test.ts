@@ -225,14 +225,14 @@ describeBase.each(stores)('an open problem of a project (%s)', (kind) => {
     });
     let runs = 0;
     /** Somebody tests a pull request in which the pages look like this, and accepts it. */
-    const pullRequest = async (pages: typeof site) => {
+    const pullRequest = async (pages: typeof site, isAccepted = true) => {
       const live = site;
       site = pages;
       vi.setSystemTime(Date.now() + 60_000);
       const id = `pr${++runs}`;
       await store.createRun(makeRun(id, { projectId: 'p', createdAt: new Date().toISOString() }), 'ann');
       await executeRun(env, id, store);
-      await approve(id);
+      if (isAccepted) await approve(id);
       site = live;
     };
     vi.setSystemTime(onDay(1));
@@ -259,6 +259,22 @@ describeBase.each(stores)('an open problem of a project (%s)', (kind) => {
     vi.setSystemTime(onDay(5).getTime() + 3_600_000);
     await pullRequest({ '/': 50, '/b': 50 });
     expect(await check(6)).toMatchObject({ status: 'regression', comparedWith: { '/': 50 } });
+    expect(said).toHaveBeenCalledTimes(2);
+
+    // R-1335: two pull requests are tested side by side. The one with the small change is saved last, so its look counts.
+    site = { '/': 50, '/b': 50 };
+    expect(await check(7)).toMatchObject({ status: 'passed' });
+    said.mockClear();
+    vi.setSystemTime(onDay(7).getTime() + 3_600_000);
+    await pullRequest({ '/': 90, '/b': 50 }, false);
+    await pullRequest({ '/': 51, '/b': 50 }, false);
+    await approve(`pr${runs - 1}`);
+    expect(await check(8)).toMatchObject({ status: 'regression', comparedWith: { '/': 90 } });
+    expect(said).toHaveBeenCalledTimes(1);
+    vi.setSystemTime(onDay(8).getTime() + 3_600_000);
+    await approve(`pr${runs}`);
+    site = { '/': 90, '/b': 50 };
+    expect(await check(9)).toMatchObject({ status: 'regression', comparedWith: { '/': 51 } });
     expect(said).toHaveBeenCalledTimes(2);
   });
 });

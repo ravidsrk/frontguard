@@ -98,7 +98,7 @@ export interface ScreenshotRecord {
   createdAt: string;
   /** The run is approved without this picture, so it is no baseline. */
   leftOut?: boolean;
-  /** The earlier run in which somebody accepted this look of the page. This one differs from it only a little. */
+  /** The run in which somebody accepted the look that this page was compared with. None once this one is accepted as another look. */
   acceptedIn?: string;
 }
 
@@ -273,8 +273,9 @@ export interface Store extends MonitorStore, TeamStore, MaskStore, AttachmentSto
   /**
    * Makes these pictures of a run baselines, and the run approved if it has any. Those that are baselines already stay.
    * In one step with what is stored then, because somebody else can save or reject other pages at the same moment.
+   * With those in `newLooks` somebody accepts another look of the page.
    */
-  savePictures(runId: string, ids: string[], acceptedIn?: Record<string, string>): Promise<void>;
+  savePictures(runId: string, ids: string[], newLooks?: string[]): Promise<void>;
   /**
    * These pictures of an approved run are no baselines any more, and when none is left, the run is not approved either.
    * In one step, like `savePictures`. Returns whether that changed anything.
@@ -1044,9 +1045,9 @@ export class InMemoryStore implements Store {
   async listScreenshots(runId: string): Promise<ScreenshotRecord[]> {
     return this.screenshots.get(runId) ?? [];
   }
-  async savePictures(runId: string, ids: string[], acceptedIn: Record<string, string> = {}): Promise<void> {
-    const shotsNow = this.screenshots.get(runId);
-    if (shotsNow) this.screenshots.set(runId, shotsNow.map((shot) => (acceptedIn[shot.id] ? { ...shot, acceptedIn: acceptedIn[shot.id] } : shot)));
+  async savePictures(runId: string, ids: string[], newLooks: string[] = []): Promise<void> {
+    const shotsNow = (this.screenshots.get(runId) ?? []).map(({ acceptedIn, ...shot }) => (acceptedIn && !newLooks.includes(shot.id) ? { ...shot, acceptedIn } : shot));
+    if (shotsNow.length > 0) this.screenshots.set(runId, shotsNow);
     const wasApproved = Boolean(this.runs.get(runId)?.run.baselinesApproved);
     const shots = this.setLeftOut(runId, (shot) => !ids.includes(shot.id) && (!wasApproved || Boolean(shot.leftOut)));
     this.setApproved(runId, shots.length === 0 || shots.some((shot) => !shot.leftOut));

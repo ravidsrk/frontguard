@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { chromium, type Browser, type Page } from 'playwright';
 import { PNG } from 'pngjs';
-import { describeHidden, hideShownParts, showHiddenParts } from '../../src/render/hidden-parts.js';
+import { hideShownParts, showHiddenParts } from '../../src/render/hidden-parts.js';
 import { executeTask } from '../../src/render/playwright.js';
 import type { FrontguardConfig } from '../../src/core/types.js';
 import { logger } from '../../src/utils/logger.js';
@@ -90,27 +90,85 @@ it('leaves the page alone: no scroll, no new styles, and as before in the end', 
   const page = await open(sections(2) + ONCE);
   const look = () => page.evaluate(() => [document.documentElement.outerHTML, ...[...document.querySelectorAll('.reveal')].map((el) => getComputedStyle(el).opacity)].join('|') + ` ${scrollY} ${scrolls}`);
   const before = await look();
-  expect(await showHiddenParts(page)).toEqual([]);
+  await showHiddenParts(page);
   expect(await page.evaluate(() => [...document.querySelectorAll('.reveal')].map((el) => getComputedStyle(el).opacity))).toEqual(['1', '1']);
   await hideShownParts(page);
   expect(await look()).toBe(before);
   await page.close();
 }, 60_000);
 
-it('does not show what lies over something else, or shows under the pointer or with the focus', async () => {
+// R-1324 to R-1332
+const RED = '<style>.card{height:200px;background:#ff0000}</style>';
+it.each([
+  ['a card with a hover style', '<style>.card:hover,a:hover,.card:focus{opacity:.8} a.card{display:block} .card:hover{opacity:1}</style>', '<a class="reveal card" href="#">Open</a>'],
+  ['content over a layer', '', '<div style="position:relative"><div style="position:absolute;inset:0;background:#00f"></div><div class="reveal card" style="position:relative">Text</div></div>'],
+  ['content over a picture', '', `<div style="position:relative"><img style="position:absolute;width:300px;height:200px" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'/%3E"><div class="reveal card" style="position:relative">Text</div></div>`],
+  ['a card with a position of its own', '', '<div style="position:relative;height:200px"><div class="reveal card" style="position:absolute;inset:0;transform:none">Text</div></div>'],
+  ['a part that a style hides with !important', '<style>.card{opacity:0!important}</style>', '<div class="reveal card">Text</div>'],
+])('shows %s', async (_name, style, part) => {
+  const { colorAt, warnings } = await capture(`${RED}${style}<section></section>${part}<section></section>`);
+  expect(colorAt(850)).toEqual([255, 0, 0]);
+  expect(warnings).toEqual([]);
+}, 60_000);
+
+it('shows parts in a frame, and single letters', async () => {
+  const frame = `<body style="margin:0"><div style="height:200px;background:#ff0000;opacity:0">Text</div>`;
+  const { colorAt } = await capture(`<section></section><iframe srcdoc='${frame}' style="border:0;display:block;width:300px;height:200px"></iframe><p style="margin:0;height:200px">${'<i style="display:inline-block;opacity:0;width:8px;height:100px;background:#ff0000"></i>'.repeat(20)}</p>`);
+  expect(colorAt(850)).toEqual([255, 0, 0]);
+  expect(colorAt(950)).toEqual([255, 0, 0]);
+}, 60_000);
+
+const text = (count: number) => '<p style="margin:0;height:40px">Some words in a row</p>'.repeat(count);
+it.each([
+  ['a menu in the header that reaches past the first screen', '', `<div style="position:absolute;top:60px;pointer-events:none"><div class="no" style="opacity:0;height:900px;width:300px;background:#ff0">Menu</div></div>${text(40)}`],
+  ['such a menu over an empty part of the page', '', `<div style="position:absolute;top:60px"><div class="no" style="opacity:0;height:760px;width:300px">Menu</div></div><section></section>${text(9)}`],
+  ['a closed dialog', '', `<div style="position:fixed;inset:0;visibility:hidden"><div class="no" style="opacity:0;height:300px;margin-top:500px">Delete?</div></div>${text(40)}`],
+  ['a label of Material UI', '', `<section></section><div style="position:relative;height:56px"><label style="position:absolute;top:-9px;left:14px;line-height:23px">Name</label><fieldset style="position:absolute;inset:-5px 0 0;margin:0"><legend style="visibility:hidden;height:11px;padding:0"><span class="no" style="opacity:0;visibility:visible;display:inline-block">Name</span></legend></fieldset></div>`],
+  ['a longer quote in the same cell', '<style>.stack{display:grid;align-items:start}.stack>*{grid-area:1/1;margin:0}</style>', `<section></section><div class="stack"><p>Short</p><p class="no" style="opacity:0">${'Much longer than the other one. '.repeat(9)}</p></div>`],
+  ['another slide with a picture', "<style>.stack{display:grid}.stack>*{grid-area:1/1;height:200px;background:url('data:image/svg+xml,%3Csvg/%3E')}</style>", '<section></section><div class="stack"><div></div><div class="no" style="opacity:0"></div></div>'],
+  ['a tip over the text', '', `<section></section><div style="position:relative">${text(3)}<div class="no" style="opacity:0;position:absolute;inset:0;background:#000">Tip</div></div>`],
+])('does not show %s', async (_name, style, part) => {
+  const page = await open(style + part);
+  // As after an action further down.
+  for (const top of [0, 600]) {
+    await page.evaluate((y) => scrollTo({ top: y, behavior: 'instant' }), top);
+    await showHiddenParts(page);
+    expect(await page.locator('.no').evaluate((el) => getComputedStyle(el).opacity), String(top)).toBe('0');
+  }
+  await page.close();
+}, 60_000);
+
+it('does not show what comes up under the pointer or with the focus', async () => {
   const style = `<style>.row{height:40px;background:#fff} .row > *{opacity:0;height:28px;width:60px;display:inline-block} .row:hover b{opacity:1}
-    @media (hover:hover){.row{&:hover i{opacity:1}}} .u{&:is(:where(.row):hover *){opacity:100%}} .row:focus-within s{opacity:1} @layer a{.row s:active{opacity:1}}
-    .stack{display:grid;height:300px} .stack > *{grid-area:1/1;height:300px;opacity:0} .stack > .on{opacity:1}</style>`;
-  const page = await open(`${style}<section></section><div class="row"><b></b><i></i><span class="u"></span><s></s></div>
-    <div class="stack"><p class="on"></p><p></p><p></p></div>
-    <section style="position:relative"><div style="position:absolute;inset:0;opacity:0">menu</div><input style="opacity:0;width:50px;height:50px"></section>`);
-  expect(await showHiddenParts(page)).toEqual([]);
+    @media (hover:hover){.row{&:hover i{opacity:1}}} .u{&:is(:where(.row):hover *){opacity:100%}} .row:focus-within s{opacity:1} @layer a{.row:active em{opacity:1}}</style>`;
+  const page = await open(`${style}<section></section><div class="row"><b>a</b><i>a</i><span class="u">a</span><s>a</s><em>a</em></div><input style="opacity:0;width:50px;height:50px">`);
+  await showHiddenParts(page);
   expect(await page.evaluate(() => document.getAnimations().length)).toBe(0);
   await page.close();
 }, 60_000);
 
-it('names a part that the page insists to hide', async () => {
-  const { warnings } = await capture('<section></section><section class="late one" style="opacity:0!important"></section>');
-  expect(warnings).toEqual(['/ @ 300px: section.late.one is see-through until a visitor scrolls there, so it is not checked. A style of the page with !important does that. Leave it out while you test']);
-  expect(describeHidden(['a', 'b', 'c'])).toMatch(/^a, b and 1 more are see-through until a visitor scrolls there, so they are not checked/);
+it('knows that also from a stylesheet of another site, and from one that is imported', async () => {
+  const css = createServer((req, res) => {
+    res.setHeader('content-type', 'text/css');
+    res.end(req.url === '/a.css' ? "@import '/b.css';" : '.row:hover b{opacity:1}');
+  });
+  await new Promise<void>((done) => css.listen(0, '127.0.0.1', done));
+  const page = await open('<section></section>');
+  await page.goto(`http://127.0.0.1:${(server.address() as AddressInfo).port}`);
+  for (const url of [`http://127.0.0.1:${(css.address() as AddressInfo).port}/b.css`, `http://127.0.0.1:${(css.address() as AddressInfo).port}/a.css`]) {
+    await page.setContent(`<link rel="stylesheet" href="${url}"><section style="height:900px"></section><div class="row"><b style="opacity:0;display:block">Delete</b></div>`);
+    await showHiddenParts(page);
+    expect(await page.evaluate(() => document.getAnimations().length), url).toBe(0);
+  }
+  await page.close();
+  css.close();
+}, 60_000);
+
+it('is quick also with thousands of parts', async () => {
+  const page = await open(`<section></section>${'<div style="opacity:0;height:30px">Text</div>'.repeat(4_000)}`);
+  const began = Date.now();
+  await showHiddenParts(page);
+  expect(Date.now() - began).toBeLessThan(5_000);
+  expect(await page.evaluate(() => document.getAnimations().length)).toBe(4_000);
+  await page.close();
 }, 60_000);

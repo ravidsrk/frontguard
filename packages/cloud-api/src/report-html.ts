@@ -1,5 +1,5 @@
 import type { Run } from './types.js';
-import { REPORT_STYLES } from './dashboard/styles.js';
+import { FONT_PRELOAD, REPORT_STYLES } from './dashboard/styles.js';
 import { cell, dateTime, describeResult, escapeHtml, pageHtml, pagesNotChecked, runTitle, table, titleHtml } from './dashboard/format.js';
 import { errorReason, isResultError } from './outcome.js';
 import type { PendingScreenshot } from './storage/persist-screenshots.js';
@@ -57,6 +57,7 @@ export function generateReportHtml(run: Run): string {
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>${escapeHtml(title)} · Frontguard</title>
+  ${FONT_PRELOAD}
   <style>${REPORT_STYLES}
 .back { display: inline-flex; align-items: center; min-height: var(--target); overflow-wrap: anywhere; }
 .facts { display: grid; grid-template-columns: auto 1fr; gap: var(--s2) var(--s5); margin: var(--s6) 0; overflow-wrap: anywhere; }

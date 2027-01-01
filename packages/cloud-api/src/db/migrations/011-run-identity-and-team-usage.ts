@@ -20,7 +20,7 @@
  *   query was left out. So monitors with a query forget their pictures of `/`, and the next check starts anew.
  *   A file or a page behind the hash has a name of its own, which has no pictures yet.
  * - `screenshots.left_out`: a picture of an approved run that nobody chose, so it is no baseline.
- * - `screenshots.accepted_in`: the earlier run in which somebody accepted this look of the page.
+ * - `screenshots.accepted_in`: the run in which somebody accepted the look that the page was compared with.
  *   The rollback keeps such pictures, and rejected ones, under another type, so that the older code does not compare with them.
  *   It sets aside the pictures of failed checks whose approval does not stand, in `pictures_set_aside`: the older code would compare the next
  *   check with the changed picture and pass. So it compares with an earlier check. The next upgrade puts them back. A page that was rejected while others of its check were

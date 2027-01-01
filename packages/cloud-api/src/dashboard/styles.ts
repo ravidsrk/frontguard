@@ -74,10 +74,15 @@ const TOKENS = `
 /* end of tokens */
 `;
 
-/** Only for pages of the Cloud API, which serves this file. */
+/**
+ * Only for pages of the Cloud API, which serves this file. `optional`: on a slow first visit the page stays in the typeface
+ * of the system, because the other one is narrower and everything would move.
+ */
 export const FONT_FACE = `
-@font-face { font-family: 'Archivo'; src: url('/dashboard/archivo.woff2') format('woff2'); font-weight: 400 750; font-stretch: 78% 100%; font-display: swap; }
+@font-face { font-family: 'Archivo'; src: url('/dashboard/archivo.woff2') format('woff2'); font-weight: 400 750; font-stretch: 78% 100%; font-display: optional; }
 `;
+/** Without it the typeface would always come after the first picture. */
+export const FONT_PRELOAD = '<link rel="preload" href="/dashboard/archivo.woff2" as="font" type="font/woff2" crossorigin/>';
 
 const BASE = `
 *, *::before, *::after { box-sizing: border-box; }
@@ -126,7 +131,7 @@ th { color: var(--mute); font-size: var(--t-xs); font-weight: 500; }
 @media (max-width: 56.25em) {
   thead { display: none; }
   table, tbody { display: block; }
-  tr { display: grid; grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr)); gap: var(--s2) var(--s4); padding: var(--s4) 0; border-bottom: 1px solid var(--line-strong); }
+  tr { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(10rem, 45%), 1fr)); gap: var(--s2) var(--s4); padding: var(--s4) 0; border-bottom: 1px solid var(--line-strong); }
   td { display: block; min-width: 0; padding: 0; border: 0; }
   .badge, [data-label="When"] time { white-space: normal; }
   td:first-child, td:last-child:not([data-label]), td:has(.reason) { grid-column: 1 / -1; }

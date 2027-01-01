@@ -224,6 +224,14 @@ export function sizeOfPng(bytes: Uint8Array): { width: number; height: number } 
 /** So many images get their rows in one statement. */
 const IMAGES_PER_BATCH = 25;
 
+interface PersistOptions {
+  now?: () => string;
+  /** The routes that the run was asked for. Image names shorten them. */
+  routes?: readonly string[];
+  /** For each page, as `shotKey` names it, the run in which somebody accepted the look that it is compared with. */
+  acceptedIn?: ReadonlyMap<string, string | undefined>;
+}
+
 /**
  * Persists a run's screenshots to blob storage + metadata store, one image in memory at a time.
  * A single failure does not abort the rest. Only a stored screenshot gets an `id`, and `judgeResults`
@@ -241,11 +249,8 @@ export async function persistScreenshots(
   userId: string,
   runId: string,
   screenshots: PendingScreenshot[],
-  nowOrRoutes: (() => string) | readonly string[] = () => new Date().toISOString(),
-  knownRoutes?: readonly string[],
+  { now = () => new Date().toISOString(), routes, acceptedIn }: PersistOptions = {},
 ): Promise<number> {
-  const now = typeof nowOrRoutes === 'function' ? nowOrRoutes : () => new Date().toISOString();
-  const routes = Array.isArray(nowOrRoutes) ? nowOrRoutes : knownRoutes;
   const stored = new Set<string>();
   const forget = (records: ScreenshotRecord[]) => Promise.all(records.map(({ r2Key }) => withRetry(() => blobs.delete(r2Key))));
 
@@ -257,10 +262,11 @@ export async function persistScreenshots(
       return undefined;
     }
     const r2Key = screenshotKey(userId, runId, parsed.type, parsed.route, parsed.viewport, parsed.browser);
+    const accepted = acceptedIn?.get(shotKey(parsed));
     try {
       const bytes = typeof shot.bytes === 'function' ? await shot.bytes() : shot.bytes;
       await withUserMutation(userId, () => withRetry(() => blobs.put(r2Key, bytes)));
-      return { id: crypto.randomUUID(), runId, ...parsed, r2Key, sizeBytes: bytes.byteLength, ...sizeOfPng(bytes), createdAt: now() };
+      return { id: crypto.randomUUID(), runId, ...parsed, r2Key, sizeBytes: bytes.byteLength, ...sizeOfPng(bytes), createdAt: now(), ...(accepted ? { acceptedIn: accepted } : {}) };
     } catch (err) {
       console.error(`[storage] image ${r2Key} was not stored`, err);
       return undefined;

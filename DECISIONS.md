@@ -304,8 +304,12 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
 - **Parts that fade in when a visitor scrolls to them are shown without a scroll.** They were blank in the picture, and a
   change in them passed. The first try scrolled to them. That started counters and loaded content, so healthy pages failed
   at random, it closed menus that `actions` had opened, and it took 10 s on a long list. Now an animation of the browser
-  shows each of them, which leaves the page and its styles alone. Not shown is what lies over something else
-  (`position: absolute` or `fixed`, or on a visible neighbor) and what a style shows under the pointer or with the focus.
+  shows each of them, which leaves the page and its styles alone (one with `!important` is overruled for the picture). Nothing
+  says which parts a scroll shows. Guesses from their styles left cards with a hover style and texts over a picture blank. So
+  it is measured: a part is shown unless it would cover more than half of a text or picture that a visitor sees, or of a part
+  before it. That leaves out menus, dialogs and other slides. Also not shown: what is in something `fixed`, and what a style
+  shows under the pointer or with the focus. Hidden texts that keep their room, such as an empty error line, can show. They
+  do in every picture, so nothing changes at random.
 - **The answer of the cloud sandbox is judged in one place, `expected-pages.ts`, against what was asked for.** Code before it may
   fail without reporting it. A lost baseline is never replaced by itself, because the page can be broken by then.
 - **A cloud run that fails as a whole blocks the pull request once the project has baselines.** GitHub lets a required check pass

@@ -74,7 +74,8 @@ export async function executeRun(env: PipelineEnv, runId: string, store: Store =
       async (shots) => {
         // Nobody would ever see them.
         if (!(await store.getRunOwner(runId))) return;
-        await persistScreenshots(store, blobs, userId, runId, shots, routePaths);
+        const acceptedIn = new Map(baselines?.baselines.map((one) => [shotKey(one), one.acceptedIn]));
+        await persistScreenshots(store, blobs, userId, runId, shots, { routes: routePaths, acceptedIn });
         saved = shots;
       },
       baselines,
@@ -272,7 +273,7 @@ async function findBaselines(
   const saved = await store.listProjectBaselineScreenshots(identity, userId);
   const expected = saved
     .filter((shot) => asked.has(shotKey(shot)))
-    .map(({ route, viewport, browser, r2Key }) => ({ route, viewport, browser, r2Key }));
+    .map(({ route, viewport, browser, r2Key, runId, acceptedIn }) => ({ route, viewport, browser, r2Key, acceptedIn: acceptedIn ?? runId }));
   const found = new Set(expected.map(shotKey));
   // Baselines from before pages were remembered.
   await store.rememberPages(history, saved.map(shotKey));

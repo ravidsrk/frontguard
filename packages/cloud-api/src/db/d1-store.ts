@@ -1109,8 +1109,8 @@ export class D1Store implements Store {
     const field = (name: string) => `json_extract(value, '$.${name}')`;
     await this.db
       .prepare(
-        `INSERT INTO screenshots (id, run_id, route, viewport, browser, type, r2_key, size_bytes, width, height, created_at)
-         SELECT ${['id', 'runId', 'route', 'viewport', 'browser', 'type', 'r2Key', 'sizeBytes', 'width', 'height', 'createdAt'].map(field).join(', ')}
+        `INSERT INTO screenshots (id, run_id, route, viewport, browser, type, r2_key, size_bytes, width, height, created_at, accepted_in)
+         SELECT ${['id', 'runId', 'route', 'viewport', 'browser', 'type', 'r2Key', 'sizeBytes', 'width', 'height', 'createdAt', 'acceptedIn'].map(field).join(', ')}
          FROM json_each(?) WHERE true
          ON CONFLICT(id) DO NOTHING`,
       )
@@ -1124,11 +1124,11 @@ export class D1Store implements Store {
       .all<Record<string, unknown>>();
     return results.map(screenshotFromRow);
   }
-  async savePictures(runId: string, ids: string[], acceptedIn: Record<string, string> = {}): Promise<void> {
+  async savePictures(runId: string, ids: string[], newLooks: string[] = []): Promise<void> {
     await this.db.batch([
       this.db
-        .prepare(`UPDATE screenshots SET accepted_in = j.value FROM json_each(?2) j WHERE screenshots.run_id = ?1 AND screenshots.id = j.key`)
-        .bind(runId, JSON.stringify(acceptedIn)),
+        .prepare(`UPDATE screenshots SET accepted_in = NULL WHERE run_id = ?1 AND id ${IN('?2')}`)
+        .bind(runId, JSON.stringify(newLooks)),
       this.db
         .prepare(`UPDATE screenshots SET left_out = 1 WHERE run_id = ?1 AND NOT EXISTS (SELECT 1 FROM runs WHERE id = ?1 AND baselines_approved = 1)`)
         .bind(runId),

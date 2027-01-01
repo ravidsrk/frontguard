@@ -6,6 +6,7 @@
 
 import { countResults, errorReason, isChange, isNewPage, isRegression, isResultError, NO_COMPARISON_ERROR } from '../outcome.js';
 import { count } from '../count.js';
+import { breakable } from '../page-text.js';
 import type { Run, RunResult } from '../types.js';
 
 export function escapeHtml(s: string): string {
@@ -18,7 +19,7 @@ export function escapeHtml(s: string): string {
 }
 
 /** The name of a page in a sentence. See `page-text` for what `bdi` does here. */
-export const pageHtml = (route: string): string => `<bdi class="mono">${escapeHtml(route)}</bdi>`;
+export const pageHtml = (route: string): string => `<bdi class="mono">${breakable(escapeHtml(route))}</bdi>`;
 
 export { count };
 

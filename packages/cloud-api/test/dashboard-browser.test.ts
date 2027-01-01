@@ -1339,6 +1339,70 @@ describe('a person with a browser', () => {
     await page.context().close();
   });
 
+  // R-1336
+  it.each(['/dashboard/runs/mixed', '/dashboard/runs/mixed/report', '/dashboard'])('does not move %s when the typeface is late', async (path) => {
+    const { page } = await open('/health', { width: 1024, scheme: 'light' });
+    const late = await page.context().newPage();
+    let isServed = false;
+    await late.route('**/*.woff2', async (route) => {
+      await late.waitForTimeout(1_000);
+      isServed = true;
+      await route.continue();
+    });
+    await late.goto(origin + path);
+    await late.waitForTimeout(1_500);
+    expect(isServed).toBe(true);
+    const shift = await late.evaluate(() => new Promise<number>((done) => {
+      new PerformanceObserver((list) => done(list.getEntries().reduce((sum, one) => sum + (one as unknown as { value: number }).value, 0))).observe({ type: 'layout-shift', buffered: true });
+      setTimeout(done, 300, 0);
+    }));
+    expect(shift).toBeLessThan(0.02);
+    await page.context().close();
+  });
+
+  // R-1337
+  it.each(['/dashboard/runs/mixed', '/dashboard/runs/mixed/report', 'email'])('breaks a long page name after a slash in %s', async (path) => {
+    const { page } = await open(path === 'email' ? '/dashboard' : path, { width: 375, scheme: 'light' });
+    if (path === 'email') await page.setContent(buildEmailHtml(monitor('m', 'Shop'), [{ route: LONG_ROUTE, viewport: 1440, diffPercentage: 4.2, previousPassed: true, kind: 'regression' }]));
+    for (const width of [320, 375, 390, 430]) {
+      await page.setViewportSize({ width, height: 800 });
+      const broken = await page.evaluate(() => {
+        const found: string[] = [];
+        for (const name of document.querySelectorAll('bdi')) {
+          for (const text of name.childNodes) {
+            if (text.nodeType !== Node.TEXT_NODE) continue;
+            // A line may also end at a hyphen.
+            const { data } = text as Text;
+            const topOf = (at: number): number => {
+              const range = document.createRange();
+              range.setStart(text, at);
+              range.setEnd(text, at + 1);
+              return range.getBoundingClientRect().top;
+            };
+            for (let at = 1; at < data.length; at++) if (/^\w\w$/.test(data.slice(at - 1, at + 1)) && topOf(at) > topOf(at - 1) + 2) found.push(`${data.slice(0, at)}|${data.slice(at)}`);
+          }
+        }
+        return found;
+      });
+      expect(broken, `${width}`).toEqual([]);
+    }
+    await page.context().close();
+  });
+
+  // R-1338
+  it('keeps the short facts of a monitor on one line on a tablet', async () => {
+    const { page } = await open('/dashboard', { width: 900, scheme: 'light' });
+    for (const width of [680, 768, 900]) {
+      await page.setViewportSize({ width, height: 800 });
+      expect(await page.locator('td[data-label="Checks"]').evaluateAll((cells) => cells.map((cell) => {
+        const range = document.createRange();
+        range.selectNodeContents(cell);
+        return range.getClientRects().length;
+      }).filter((lines) => lines > 1)), `${width}`).toEqual([]);
+    }
+    await page.context().close();
+  });
+
   // R-1300
   it('zooms the picture with two fingers in Swipe', async () => {
     const { page } = await open('/dashboard/runs/r1/diffs/r1-checkout-diff', { width: 390, scheme: 'light', touch: true });
