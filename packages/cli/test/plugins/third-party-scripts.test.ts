@@ -179,3 +179,24 @@ describe('createThirdPartyScriptPlugin', () => {
     expect(runs[2]).toMatchObject([{ added: [], removed: [] }]);
   });
 });
+
+// R-1292
+it('lists the scripts of every mode of a page, and none as gone when a mode could not be taken', async () => {
+  const historyDir = mkdtempSync(join(tmpdir(), 'fg-modes-'));
+  const look = async (dark: string | undefined) => {
+    const plugin = createThirdPartyScriptPlugin({ historyDir });
+    const light = makeScreenshot('/', 1440, '<script src="https://a.example/a.js"></script>');
+    const result = makeRunResult();
+    await plugin.afterRender!([light, { ...light, mode: 'dark', domSnapshot: dark }], makeContext());
+    await plugin.afterRun!(result, makeContext());
+    return result.thirdPartyScripts;
+  };
+  const both = '<script src="https://b.example/b.js"></script>';
+  try {
+    expect(await look(both)).toMatchObject([{ route: '/', current: ['https://a.example', 'https://b.example'] }]);
+    expect(await look(undefined)).toBeUndefined();
+    expect(await look(both)).toMatchObject([{ added: [], removed: [] }]);
+  } finally {
+    rmSync(historyDir, { recursive: true, force: true });
+  }
+});

@@ -108,6 +108,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- An option with an empty value, such as `--url "$PREVIEW"` where the variable is not set, stops with exit code 2. It was left out without a word, so the address of the config was checked.
+- With the Playwright plugin, a `mask` selector that the browser cannot read stops the test. It was left out without a word.
 - With `auth.storageState`, the search for pages opened the "Log out" link of the app. The server ended the session, and every screenshot showed the login page. Links such as `/logout` are not opened now, unless `routes` lists them, and a run stops when another link has ended the login. Links such as `/items/7/delete` are not followed either. If the baselines of pages behind a login show the login page, save a new login and save them again.
 - A route that asks for a mode the config does not have, such as `modes: ['nigth']`, is a config error. It was compared without the settings of the mode, and passed.
 - `init --ci` finds the port of the server when `dev` runs another script.

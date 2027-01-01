@@ -381,6 +381,22 @@ describe.skipIf(skipBrowserTests)('visualTest real-browser integration', () => {
     }
   }, 60_000);
 
+  // R-1289, R-1293
+  it('leaves what a mask hides out of the text, and stops at a mask that the browser cannot read', async () => {
+    const options = { baselineDir, mask: ['.live'], textSnapshot: { markdown: '#notes' } };
+    const page = await browser.newPage({ viewport: { width: 400, height: 300 } });
+    try {
+      await page.setContent('<p id="notes">a<b class="live">1</b></p>');
+      await visualTest(page, 'masked-text', { ...options, update: true });
+      await page.setContent('<p id="notes">a<b class="live">2</b></p>');
+      expect(await visualTest(page, 'masked-text', options)).toMatchObject({ passed: true, textSnapshots: [{ status: 'match' }] });
+      await expect(visualTest(page, 'masked-text', { ...options, mask: ['.live', 'bad[['] })).rejects.toThrow('mask has a selector that the browser cannot read: bad[[');
+      expect(await page.locator('.live').evaluate((el) => getComputedStyle(el).visibility)).toBe('visible');
+    } finally {
+      await page.close();
+    }
+  });
+
   it('has no text for an element that is not on the page, and says when a saved one is gone', async () => {
     const options = { baselineDir, textSnapshot: { markdown: '#notes' } };
     const page = await browser.newPage({ viewport: { width: 400, height: 300 } });

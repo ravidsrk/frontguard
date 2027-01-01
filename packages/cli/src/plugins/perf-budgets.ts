@@ -76,10 +76,12 @@ const TRACKED_METRICS: Array<{
   valueOf: (m: PerfMetrics) => number | undefined;
   /** From here on, a value counts as worse when the last one was 0. Without it, 0 says that nothing was measured. */
   worseThanNone?: number;
+  /** A smaller rise is chance, however many percent it is. */
+  minRise?: number;
 }> = [
-  { key: 'lcp', unit: 'ms', valueOf: (m) => m.lcp },
-  { key: 'cls', unit: '', valueOf: (m) => m.cls, worseThanNone: 0.01 },
-  { key: 'ttfb', unit: 'ms', valueOf: (m) => m.ttfb },
+  { key: 'lcp', unit: 'ms', valueOf: (m) => m.lcp, minRise: 50 },
+  { key: 'cls', unit: '', valueOf: (m) => m.cls, worseThanNone: 0.01, minRise: 0.01 },
+  { key: 'ttfb', unit: 'ms', valueOf: (m) => m.ttfb, minRise: 50 },
   { key: 'pageWeight', unit: 'KB', valueOf: (m) => (m.pageWeight !== undefined ? m.pageWeight / 1024 : undefined) },
 ];
 
@@ -260,7 +262,7 @@ export function computePerfRegressions(
   for (const t of TRACKED_METRICS) {
     const prevV = t.valueOf(prev);
     const currV = t.valueOf(curr);
-    if (prevV === undefined || currV === undefined || (prevV <= 0 && currV < (t.worseThanNone ?? Infinity))) continue;
+    if (prevV === undefined || currV === undefined || (prevV <= 0 && currV < (t.worseThanNone ?? Infinity)) || currV - prevV < (t.minRise ?? 0)) continue;
     const deltaPct = prevV > 0 ? (currV - prevV) / prevV : null;
     if (deltaPct === null || deltaPct > threshold) {
       regressions.push({ metric: t.key, previous: prevV, current: currV, deltaPct, unit: t.unit });

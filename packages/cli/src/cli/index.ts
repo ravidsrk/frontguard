@@ -365,7 +365,12 @@ export async function main(argv?: string[]): Promise<number> {
     .description('Local visual regression testing with reviewed git baselines and optional model-assisted analysis')
     .version(VERSION)
     .option('--no-telemetry', 'Disable anonymous usage telemetry')
-    .option('--no-color', 'Print without colors, as NO_COLOR=1 does');
+    .option('--no-color', 'Print without colors, as NO_COLOR=1 does')
+    .hook('preAction', (_program, command) => {
+      // Without the value, something else would be checked than what was asked for.
+      const empty = command.options.find((option) => [command.getOptionValue(option.attributeName())].flat().includes(''));
+      if (empty) command.error(`${empty.long} is empty. If its value comes from a variable, that one is not set.`);
+    });
 
   /** Reads `telemetry` from config if present; fails closed to `false` on unreadable config. */
   const readTelemetryConfig = async (configPath?: string): Promise<boolean | undefined> => {

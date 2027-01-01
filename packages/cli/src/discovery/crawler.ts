@@ -137,6 +137,8 @@ function isDeletingFile(part: string): boolean {
 }
 /** Three or more words of which the last is no verb, such as `remove-old-paint.php`. */
 const ARTICLE_FILE = /^[a-z\d]+(?:-[a-z\d]+)+-(?!(?:del|delete|remove|destroy|unsubscribe)\.)[a-z\d]+\.\w+$/i;
+/** As in `?route=account/address/delete`. One with a slash in front is an address to go on to. */
+const ROUTE_VALUE = /^\w[\w-]*(?:\/[\w-]+)*\/(?:delete|remove|destroy)$/i;
 /** What tells one part of a list from another is no id. */
 const LIST_PART = /(?:^|&)(?:page|offset|limit|sort)=[^&]*/gi;
 
@@ -147,7 +149,7 @@ const LIST_PART = /(?:^|&)(?:page|offset|limit|sort)=[^&]*/gi;
  */
 export function deletesSomething(name: string, hasLogin: boolean): boolean {
   const [, path = '', query = '', hash = ''] = /^([^?#]*)(?:\?([^#]*))?(.*)$/s.exec(name) ?? [];
-  if (query.split(/[&=]/).some((part) => DELETES.test(part) || part === 'del')) return true;
+  if (query.split(/[&=]/).some((part) => DELETES.test(part) || part === 'del' || ROUTE_VALUE.test(part))) return true;
   const parts = [...path.split('/'), ...hash.split(/[#/?&=]/)].filter(Boolean);
   return parts.some((part, i) => {
     const isBeforeId = [...parts.slice(i + 1), ...query.replace(LIST_PART, '').split(/[&=]/)].some(hasId);

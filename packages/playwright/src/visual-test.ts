@@ -284,7 +284,8 @@ async function compareVisual(
 
     // Mask elements
     if (opts.mask?.length) {
-      await page.evaluate((selectors: string[]) => {
+      const wrong = await page.evaluate((selectors: string[]) => {
+        const unread: string[] = [];
         for (const sel of selectors) {
           try {
             document.querySelectorAll(sel).forEach((el) => {
@@ -297,10 +298,12 @@ async function compareVisual(
               }
             });
           } catch {
-            // Ignore malformed individual mask selector
+            unread.push(sel);
           }
         }
+        return unread;
       }, opts.mask);
+      if (wrong?.length) throw new Error(`mask has a selector that the browser cannot read: ${wrong.join(', ')}`);
     }
 
     // Redact sensitive elements across Document, open Shadow DOM, and same-origin iframes.
@@ -413,12 +416,12 @@ async function compareVisual(
       }
     }
     if (opts.textSnapshot?.json) {
-      const read = await readOptionalPageText(page, opts.textSnapshot.json);
+      const read = await readOptionalPageText(page, opts.textSnapshot.json, opts.mask);
       if ('error' in read) textErrors.push({ kind: 'json', ext: '.json', message: read.error });
       else jsonText = read;
     }
     if (opts.textSnapshot?.markdown) {
-      const read = await readOptionalPageText(page, opts.textSnapshot.markdown);
+      const read = await readOptionalPageText(page, opts.textSnapshot.markdown, opts.mask);
       if ('error' in read) textErrors.push({ kind: 'markdown', ext: '.md', message: read.error });
       else markdownText = read;
     }
@@ -733,10 +736,11 @@ Difference: ${result.diffPath ?? result.currentPath}`;
 async function readOptionalPageText(
   page: Page,
   selector: string,
+  masks: string[] | undefined,
 ): Promise<{ body: string; missing?: string } | { error: string }> {
   if (typeof page.locator !== 'function') return { body: '' };
   try {
-    const body = await elementText(page, selector);
+    const body = await elementText(page, selector, masks);
     if (body !== undefined) return { body };
     return { body: '', missing: selector };
   } catch (err) {

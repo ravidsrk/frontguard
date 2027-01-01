@@ -83,6 +83,16 @@ it('refuses to save when a selector is wrong, and names it and the page', { time
   expect(app.printed.join('\n')).not.toContain('typing mistake');
 });
 
+// R-1289
+it('leaves what ignore hides out of the texts too', { timeout: 60_000 }, async () => {
+  const changing = (n: number) => ({ text: `<div id="notes">a<b class="live">${n}<i>${n}</i></b>b</div>` });
+  const all = async () => ({ ...(await config({ markdown: '#notes' })), ignore: [{ selector: 'body .live' }] });
+  app.site!['/'] = changing(1);
+  await updateBaselines(await all(), quiet);
+  app.site!['/'] = changing(2);
+  expect(rows(await runPipeline(await all(), quiet))).toEqual(['/ markdown match']);
+});
+
 // R-973
 it('leaves an element of ignore out of the accessibility tree, and not out of a text that names it', { timeout: 60_000 }, async () => {
   const changing = (n: number) => ({ text: `<div class="live"><p id="notes">note ${n}</p></div><p>rest</p>` });

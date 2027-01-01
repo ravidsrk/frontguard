@@ -488,6 +488,12 @@ describe('computePerfRegressions', () => {
     expect(computePerfRegressions(prev, curr, 0.2)).toEqual([]);
   });
 
+  // R-1290
+  it('takes a few milliseconds for chance, however many percent they are', () => {
+    expect(computePerfRegressions({ ...base, ttfb: 1, lcp: 40 }, { ...base, ttfb: 15, lcp: 80 }, 0.2)).toEqual([]);
+    expect(computePerfRegressions({ ...base, ttfb: 1 }, { ...base, ttfb: 60 }, 0.2)).toHaveLength(1);
+  });
+
   it('ignores improvements (faster than before)', () => {
     const prev = { ...base, ttfb: 600 };
     const curr = { ...base, ttfb: 400 };

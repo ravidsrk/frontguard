@@ -1870,7 +1870,7 @@ export default {
         ['maxRequests', 'count', 'Number of files the page loads, without the HTML itself.'],
       ],
     )}${h2('Compare with the last run')}${p(
-      `Set ${ic('trackRegressions: true')} to also hear when LCP, CLS, TTFB or the page weight got more than 20% worse since the last run, or when the page did not shift before and now does. ${ic('regressionThreshold')} changes the 20%.`,
+      `Set ${ic('trackRegressions: true')} to also hear when LCP, CLS, TTFB or the page weight got more than 20% worse since the last run (and a time at least 50 ms), or when the page did not shift before and now does. ${ic('regressionThreshold')} changes the 20%.`,
     )}${p(
       `${ic('failOnBudgetExceeded: true')} makes the run fail, and ${ic('frontguard monitor')} too. Your laptop, your CI and your users are not equally fast, so expect numbers to move, and keep the performance check you trust for releases.`,
     )}`,
@@ -1955,8 +1955,8 @@ export default {
       ['Option', 'Default', 'What it does'],
       [
         ['aria', 'false', `Saves the names and roles a screen reader gets, and what is in the form fields. Elements that ${ic('ignore')} hides are not in it. Set ${ic('redactSensitive')} if a page shows a password or a card number.`],
-        ['json', 'none', `Saves the text of this selector as ${ic('.json')}.`],
-        ['markdown', 'none', `Saves the text of this selector as ${ic('.md')}.`],
+        ['json', 'none', `Saves the text of this selector as ${ic('.json')}. Elements below it that ${ic('ignore')} hides are not in it.`],
+        ['markdown', 'none', `Saves the text of this selector as ${ic('.md')}, also without what ${ic('ignore')} hides.`],
       ],
     )}${p(
       'A page without the element has no such text, and that is not an error. If a page had one and the element is gone, the report says that the text changed. If you check all pages and none has the element or a saved text, Frontguard warns you, because the selector may have a typing mistake. When you save, it names the pages without the element. If a text comes late, wait for it first.',

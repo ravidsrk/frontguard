@@ -239,13 +239,14 @@ async function captureShot(
     if (shot.route.discoveredVia === 'storybook') await waitForStorybook(page, shot, timeoutMs);
     const redactSelectors = resolveRedactSelectors(ctx.config.redactSensitive);
     await scrubPage(page, redactSelectors);
+    const ignored = [...(ctx.config.ignore ?? []), ...(shot.route.ignore ?? [])];
     const texts = await Promise.all([
-      ...(config.json ? [readText(page, 'json', config.json)] : []),
-      ...(config.markdown ? [readText(page, 'markdown', config.markdown)] : []),
+      ...(config.json ? [readText(page, 'json', config.json, ignored)] : []),
+      ...(config.markdown ? [readText(page, 'markdown', config.markdown, ignored)] : []),
     ]);
     if (!config.aria) return texts;
     // After the texts, whose element may be hidden on purpose.
-    await hideIgnored(page, [...(ctx.config.ignore ?? []), ...(shot.route.ignore ?? [])]);
+    await hideIgnored(page, ignored);
     return [await readAria(page), ...texts];
   } finally {
     await context.close();
@@ -276,9 +277,9 @@ async function readAria(page: Page): Promise<Captured> {
   }
 }
 
-async function readText(page: Page, kind: 'json' | 'markdown', selector: string): Promise<Captured> {
+async function readText(page: Page, kind: 'json' | 'markdown', selector: string, ignored: readonly { selector?: string }[]): Promise<Captured> {
   try {
-    const body = await elementText(page, selector);
+    const body = await elementText(page, selector, ignored.flatMap((rule) => rule.selector ?? []));
     return body === undefined ? { kind, body: '', missing: selector } : { kind, body };
   } catch (err) {
     return { kind, error: `${selector}: ${firstLine(err)}` };

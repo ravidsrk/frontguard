@@ -126,7 +126,7 @@ test('checkout flow', async ({ page }) => {
 | `threshold` | `number` | `0.01` | Whole-image changed-pixel fraction (0.01 = 1%). The pixelmatch color distance is a separate 0.1, and in a large even area a step of 4 of the 255 levels of a color counts too. Playwright's own per-pixel default is 0.2. A 16×16 window with more than 64 differing pixels fails. |
 | `selector` | `string` | `undefined` | Optional CSS selector to capture a single element/component bounding box instead of the full page |
 | `fullPage` | `boolean` | `true` | Capture full page vs viewport only |
-| `mask` | `string[]` | `[]` | CSS selectors to hide before screenshot |
+| `mask` | `string[]` | `[]` | CSS selectors to hide before the screenshot, and to leave out of the text snapshots. A selector that the browser cannot read stops the test |
 | `maskRegions` | `Rect[]` | `[]` | Regions to cover with gray. Coordinates count from the top left of the page, also when the test has scrolled. With `fullPage: false` they count from the top left of the visible part |
 | `redactSensitive` | `boolean \| string[]` | `false` | Automatically redact password, payment, and `[data-frontguard-redact]` inputs (plus optional custom selectors) before capture. A selector that the browser cannot read stops the test |
 | `waitForStable` | `boolean \| { maxAttempts?: number; intervalMs?: number }` | `false` | Wait for two consecutive animation frames to converge before capturing |

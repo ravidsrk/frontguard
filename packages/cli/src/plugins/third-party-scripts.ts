@@ -159,16 +159,19 @@ export function createThirdPartyScriptPlugin(
       const next: ScriptInventory = { ...previous };
       const results: ThirdPartyScriptResult[] = [];
 
-      // De-duplicate by route+viewport (script set is browser-independent).
-      const seen = new Set<string>();
+      // One entry for each route and viewport, because browsers load the same scripts.
+      // Each mode of a page can load other scripts, and the page has all of them.
+      const pages = new Map<string, { shot: ScreenshotResult; modes: Map<string, string> }>();
       for (const shot of shots) {
-        // A capture that failed has no page to read. An empty list would say that every script is gone.
-        if (!shot.domSnapshot) continue;
         const key = inventoryKey(shot.route.path, shot.viewport);
-        if (seen.has(key)) continue;
-        seen.add(key);
-
-        const { thirdParty } = extractScriptOrigins(shot.domSnapshot, baseUrl);
+        const { modes } = pages.get(key) ?? pages.set(key, { shot, modes: new Map() }).get(key)!;
+        const mode = shot.mode ?? shot.route.mode ?? '';
+        modes.set(mode, modes.get(mode) || (shot.domSnapshot ?? ''));
+      }
+      for (const [key, { shot, modes }] of pages) {
+        // A capture that failed has no page to read. Without it a script could seem to be gone.
+        if ([...modes.values()].includes('')) continue;
+        const thirdParty = [...new Set([...modes.values()].flatMap((html) => extractScriptOrigins(html, baseUrl).thirdParty))].sort();
         const prior = previous[key];
         // First run for this page establishes a baseline — no diff reported.
         const { added, removed } =

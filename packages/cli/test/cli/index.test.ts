@@ -119,6 +119,16 @@ describe('CLI', () => {
     expect(stdout + stderr).toContain(message);
   });
 
+  // R-1287, R-1288
+  it.each([
+    ['run', '--url'], ['run', '--preview-url'], ['run', '--config'], ['run', '--routes'], ['run', '--threshold'], ['run', '--viewports'],
+    ['update-baselines', '--url'], ['monitor', '--url'], ['monitor', '--webhook'], ['run', '--block-urls'],
+  ])('%s %s with nothing in it is not left out without a word', (command, option) => {
+    const { exitCode, stdout, stderr } = runCli([command, option, '']);
+    expect([exitCode, stdout]).toEqual([2, '']);
+    expect(stderr).toContain(`${option} is empty`);
+  });
+
   // R-1271: in a folder of its own, because it changes baselines when it is not refused.
   it('does not take back a whole save when only one page is asked for', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'frontguard-undo-'));
