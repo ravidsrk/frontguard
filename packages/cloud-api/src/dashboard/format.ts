@@ -4,7 +4,7 @@
  * @module dashboard/format
  */
 
-import { countResults, errorReason, isChange, isNewPage, isRegression, isResultError, NO_COMPARISON_ERROR, partlyChecked } from '../outcome.js';
+import { countResults, errorReason, isChange, isNewPage, isRegression, isResultError, morePages, NO_COMPARISON_ERROR, partlyChecked } from '../outcome.js';
 import { count } from '../count.js';
 import { breakable } from '../page-text.js';
 import { differsPercent } from '../threshold.js';
@@ -112,7 +112,7 @@ export function pagesNotChecked({ notChecked = [], notCheckedReasons = {} }: Pic
 
 /** Names that fill more than a line or two open on a click. Not for a `<p>`, which cannot hold that. */
 export const foldedNames = (names: string[], atOnce: number): string =>
-  names.length <= atOnce + 1 ? names.join(', ') : `${names.slice(0, atOnce).join(', ')}<details><summary>and ${names.length - atOnce} more</summary>${names.slice(atOnce).join(', ')}</details>`;
+  names.length <= atOnce + 1 ? names.join(', ') : `${names.slice(0, atOnce).join(', ')}<details><summary>and ${morePages(names.length - atOnce)}</summary>${names.slice(atOnce).join(', ')}</details>`;
 
 /** The pages of which the screenshots show only a part, as HTML. */
 export const pagesCutOff = (results: Run['results']): string[] =>

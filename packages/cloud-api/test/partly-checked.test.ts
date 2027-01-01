@@ -59,10 +59,10 @@ it('names every page on the run, the rest on a click, and ten in the text of a c
   const results = many.flatMap((route) => [375, 1440].flatMap((width) => [7278, 7311, 7290].map((truncatedHeight, i) => ({ ...result(route, 'pass', width), browser: ['chromium', 'firefox', 'webkit'][i]!, truncatedHeight }))));
   const [notice, ...others] = pagesCutOff(results);
   expect(others).toEqual([]);
-  expect(notice).toContain('<summary>and 27 more</summary>');
+  expect(notice).toContain('<summary>and 27 more pages</summary>');
   expect(notice!.match(/7311 px tall/g)).toHaveLength(60);
   expect(notice).not.toContain('7278');
   for (const route of many) expect(notice).toContain(`>${route}<`);
   const { summary } = runVerdict({ status: 'completed', results });
-  expect(summary).toMatch(/`\/p9`\S* at 375px \(7311 px tall\) and 1440px \(7311 px tall\) and 20 more\.$/);
+  expect(summary).toMatch(/`\/p9`\S* at 375px \(7311 px tall\) and 1440px \(7311 px tall\) and 20 more pages\.$/);
 });

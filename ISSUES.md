@@ -1676,3 +1676,5 @@ Paths without a package are under packages/cli/src.
 | R-1430 | cloud-api outcome | The first run does not say that pages are checked only in part, where people save the pictures | Audit 70, against openapi.json | Low | Fixed: packages/cloud-api/test/partly-checked.test.ts |
 | R-1431 | cli AI, docs | No document says that a custom base URL needs its version, and a 404 there blames the model | Audit 70 | Low | Fixed: packages/cli/test/diff/ai-provider.test.ts |
 | R-1432 | skill, create-frontguard-plugin | The lists of redacted fields miss password names, and the scaffold links to the wrong guide | Audit 70 | Low | Fixed: skills/frontguard/references, templates.ts |
+| R-1433 | cli report, terminal | The notice about pages that go on below names a page once for each width and hides most pages | Audit 70: 2 of 6 pages named | Low | Fixed: packages/cli/test/report/cut-pages.test.ts |
+| R-1434 | cloud-api outcome | "and 1 more" after a list of widths reads like one more width | Audit 70 | Cosmetic | Fixed: packages/cloud-api/test/partly-checked.test.ts |

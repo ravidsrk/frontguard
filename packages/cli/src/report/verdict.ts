@@ -150,18 +150,37 @@ export function sharedError(result: RunResult): string | undefined {
   return reasons.size === 1 ? [...reasons][0] || undefined : undefined;
 }
 
-/** Pages that go on below the screenshots of them. Nothing in the pictures shows that. */
-export function cutPagesNote(result: RunResult): string | undefined {
-  /** The pages where `height` gives a number, as text. */
-  const pagesWith = (height: 'truncatedHeight' | 'hiddenBelow', unit: string): string => {
-    const names = [...new Map(result.diffs.flatMap((diff): [string, string][] =>
-      diff[height] ? [[`${isolate(diff.route.path)} at ${diff.viewport}px`, `${diff[height]} px ${unit}`]] : []))].map(([name, text]) => `${name} (${text})`);
-    return names.slice(0, 5).join(', ') + (names.length > 5 ? ` and ${names.length - 5} more` : '');
+const NAMED = 5;
+
+/** Each page where `height` gives a number, with its widths. Browsers can draw it a little higher or lower, and the highest counts. */
+function pagesOver({ diffs }: RunResult, height: 'truncatedHeight' | 'hiddenBelow'): string[] {
+  const pages = new Map<string, Map<number, number>>();
+  for (const { route, viewport, [height]: pixels } of diffs) {
+    if (!pixels) continue;
+    const widths = pages.get(route.path) ?? new Map<number, number>();
+    pages.set(route.path, widths.set(viewport, Math.max(pixels, widths.get(viewport) ?? 0)));
+  }
+  const unit = height === 'hiddenBelow' ? 'more' : 'tall';
+  return [...pages].map(([path, widths]) => `${isolate(path)} at ${[...widths].map(([width, pixels]) => `${width}px (${pixels} px ${unit})`).join(' and ')}`);
+}
+
+/** All of the pages when they are too many for {@link cutPagesNote} to name. */
+export function cutPages(result: RunResult): string[] {
+  const lists = [pagesOver(result, 'truncatedHeight'), pagesOver(result, 'hiddenBelow')];
+  return lists.some((pages) => pages.length > NAMED) ? lists.flat() : [];
+}
+
+/** Pages that go on below the screenshots of them. Nothing in the pictures shows that. With `isListed`, {@link cutPages} stands below. */
+export function cutPagesNote(result: RunResult, isListed = false): string | undefined {
+  const pagesWith = (height: 'truncatedHeight' | 'hiddenBelow'): string => {
+    const names = pagesOver(result, height);
+    if (isListed && names.length > 1) return `${names.length} pages, listed here`;
+    return names.slice(0, NAMED).join(', ') + (names.length > NAMED ? ` and ${names.length - NAMED} more page${names.length - NAMED === 1 ? '' : 's'}` : '');
   };
   const { maxHeight } = result.config;
-  const cut = pagesWith('truncatedHeight', 'tall');
+  const cut = pagesWith('truncatedHeight');
   const advice = maxHeight < MAX_PNG_DIMENSION ? 'Raise maxHeight in your config to check more of them.' : 'A screenshot cannot be taller. Check the rest as a page of its own, or with a selector in the Playwright plugin.';
-  const inside = pagesWith('hiddenBelow', 'more');
+  const inside = pagesWith('hiddenBelow');
   return [
     cut && `Only the first ${maxHeight} px of a page are checked${maxHeight * Math.max(...result.diffs.map(({ viewport }) => viewport)) > MAX_PNG_PIXELS ? ', or fewer where the page is wide' : ''}. These go on below that: ${cut}. ${advice}`,
     inside && `These pages scroll inside a part of the page, and only what shows without scrolling is checked: ${inside}. Raise viewportHeight in your config by that much to check all of it.`,

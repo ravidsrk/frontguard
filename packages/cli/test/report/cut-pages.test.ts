@@ -1,9 +1,10 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import type { DiffResult, FrontguardConfig, RunResult } from '../../src/core/types.js';
 import { ConsoleReporter } from '../../src/report/console.js';
+import { HTMLReporter } from '../../src/report/html.js';
 import { JSONReporter } from '../../src/report/json.js';
 import { renderComment } from '../../src/report/pr-comment.js';
-import { cutPagesNote } from '../../src/report/verdict.js';
+import { cutPages, cutPagesNote } from '../../src/report/verdict.js';
 
 const result = (heights: (number | undefined)[]): RunResult => ({
   summary: { total: heights.length, passed: heights.length, regressions: 0, warnings: 0, newPages: 0, errors: 0 },
@@ -46,7 +47,7 @@ it('says in every output that a page scrolls inside an element', () => {
 });
 
 it('names five pages at most, and says nothing when every page is whole', () => {
-  expect(cutPagesNote(result(Array.from({ length: 7 }, () => 9000)))).toContain('/p4 at 375px (9000 px tall) and 2 more.');
+  expect(cutPagesNote(result(Array.from({ length: 7 }, () => 9000)))).toContain('/p4 at 375px (9000 px tall) and 2 more pages.');
   expect(cutPagesNote(result([undefined]))).toBeUndefined();
 });
 
@@ -63,4 +64,17 @@ it('keeps the size beside a name in Arabic in its place', () => {
   const run = result([9000]);
   run.diffs[0]!.route.path = '/المنتجات';
   expect(cutPagesNote(run)).toContain('\u2068/المنتجات\u2069 at 375px');
+});
+
+// R-1433
+it('names a page once with its widths, and every page in the report', () => {
+  const run = result([]);
+  run.diffs = Array.from({ length: 6 }, (_, page) => [375, 768].flatMap((viewport) => ['chromium', 'firefox'].map((browser, i) => ({
+    ...result([7278 + i]).diffs[0]!, route: { path: `/p${page}` }, viewport, browser,
+  } as DiffResult)))).flat();
+  expect(cutPagesNote(run)).toContain('/p4 at 375px (7279 px tall) and 768px (7279 px tall) and 1 more page.');
+  expect(cutPages(run)).toHaveLength(6);
+  const html = new HTMLReporter().generateReport(run);
+  expect(html).toContain('These go on below that: 6 pages, listed here. Raise maxHeight');
+  expect(html).toContain('<li>/p5 at 375px (7279 px tall) and 768px (7279 px tall)</li>');
 });

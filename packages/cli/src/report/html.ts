@@ -31,7 +31,7 @@ import {
   safeCssToken,
   statusIcon,
 } from './html-util.js';
-import { cutPagesNote, designNote, notCheckedGroups, runFailed, tally, verdict, verdictNote } from './verdict.js';
+import { cutPages, cutPagesNote, designNote, notCheckedGroups, runFailed, tally, verdict, verdictNote } from './verdict.js';
 import { arePushedByAction, beforePush, pushCommand } from '../storage/baseline-state.js';
 import { baselineRemote, gitIn } from '../storage/saved-from.js';
 
@@ -361,8 +361,12 @@ function renderNotices(result: RunResult, errors: readonly Error[]): string {
   if (result.otherPages) {
     notices.push(`<div class="notice notice-fail"><strong>The app showed another page.</strong> ${escapeHtml(result.otherPages.join(' '))}</div>`);
   }
-  const cut = cutPagesNote(result);
-  if (cut) notices.push(`<div class="notice"><strong>Not every page was checked to its end.</strong> ${escapeHtml(cut)}</div>`);
+  const all = cutPages(result);
+  const cut = cutPagesNote(result, all.length > 0);
+  if (cut) {
+    const text = `<strong>Not every page was checked to its end.</strong> ${escapeHtml(cut)}`;
+    notices.push(all.length > 0 ? `<details class="notice"><summary>${text}</summary><ul>${all.map((page) => `<li>${escapeHtml(page)}</li>`).join('')}</ul></details>` : `<div class="notice">${text}</div>`);
+  }
   if (result.accessibilityFailure) {
     notices.push(`<div class="notice notice-fail"><strong>The accessibility check failed.</strong> ${escapeHtml(result.accessibilityFailure)}</div>`);
   }

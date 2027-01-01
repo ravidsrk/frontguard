@@ -132,8 +132,10 @@ export function runVerdict(run: Judged): RunVerdict {
 export const onlyInPart = (pages: number): string =>
   `Only a part of ${count(pages, 'page')} was checked, because ${pages === 1 ? 'it is' : 'they are'} taller than a screenshot or ${pages === 1 ? 'scrolls' : 'scroll'} inside an element. The run names ${pages === 1 ? 'it' : 'them'}.`;
 
+export const morePages = (pages: number): string => `${pages} more page${pages === 1 ? '' : 's'}`;
+
 /** The first {@link MAX_NAMED}, and how many there are more. */
-const firstFew = (names: string[]): string => names.slice(0, MAX_NAMED).join(', ') + (names.length > MAX_NAMED ? ` and ${names.length - MAX_NAMED} more` : '');
+const firstFew = (names: string[]): string => names.slice(0, MAX_NAMED).join(', ') + (names.length > MAX_NAMED ? ` and ${morePages(names.length - MAX_NAMED)}` : '');
 
 /** Names the pages of which the screenshots show only a part. No picture fails because of that. `name` writes a page, `list` all of them. */
 export function partlyChecked(results: Judged['results'], name: (route: string) => string, list: (names: string[]) => string = firstFew): string[] {
