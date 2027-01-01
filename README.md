@@ -87,13 +87,13 @@ This is a real run on a small sample shop, where a CSS change made the Pay butto
 
     /checkout @ 390px
     3.86% of pixels changed (limit 10%)
-    Within the limit, but packed into one spot: 256 of 256 pixels in a 16×16 square (limit 64)
+    Within the limit, but packed into one spot: 256 of 256 pixels in 16×16 (limit 64)
     button.pay 314×55px at (38, 851)
     Similarity: SSIM 96.8% · Chroma SSIM 3.0% · CW-SSIM 0.0%
 
     /checkout @ 1280px
     1.51% of pixels changed (limit 10%)
-    Within the limit, but packed into one spot: 256 of 256 pixels in a 16×16 square (limit 64)
+    Within the limit, but packed into one spot: 256 of 256 pixels in 16×16 (limit 64)
     button.pay 316×56px at (804, 399)
     Similarity: SSIM 98.8% · Chroma SSIM 3.0% · CW-SSIM 0.0%
 

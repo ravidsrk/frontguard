@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { chromium, type Browser, type Page } from 'playwright';
 import { PNG } from 'pngjs';
-import { hideShownParts, showHiddenParts } from '../../src/render/hidden-parts.js';
+import { describeHidden, hideShownParts, showHiddenParts } from '../../src/render/hidden-parts.js';
 import { executeTask } from '../../src/render/playwright.js';
 import type { FrontguardConfig } from '../../src/core/types.js';
 import { logger } from '../../src/utils/logger.js';
@@ -90,7 +90,7 @@ it('leaves the page alone: no scroll, no new styles, and as before in the end', 
   const page = await open(sections(2) + ONCE);
   const look = () => page.evaluate(() => [document.documentElement.outerHTML, ...[...document.querySelectorAll('.reveal')].map((el) => getComputedStyle(el).opacity)].join('|') + ` ${scrollY} ${scrolls}`);
   const before = await look();
-  expect(await showHiddenParts(page)).toBe(0);
+  expect(await showHiddenParts(page)).toEqual([]);
   expect(await page.evaluate(() => [...document.querySelectorAll('.reveal')].map((el) => getComputedStyle(el).opacity))).toEqual(['1', '1']);
   await hideShownParts(page);
   expect(await look()).toBe(before);
@@ -104,12 +104,13 @@ it('does not show what lies over something else, or shows under the pointer or w
   const page = await open(`${style}<section></section><div class="row"><b></b><i></i><span class="u"></span><s></s></div>
     <div class="stack"><p class="on"></p><p></p><p></p></div>
     <section style="position:relative"><div style="position:absolute;inset:0;opacity:0">menu</div><input style="opacity:0;width:50px;height:50px"></section>`);
-  expect(await showHiddenParts(page)).toBe(0);
+  expect(await showHiddenParts(page)).toEqual([]);
   expect(await page.evaluate(() => document.getAnimations().length)).toBe(0);
   await page.close();
 }, 60_000);
 
-it('counts a part that the page insists to hide', async () => {
-  const { warnings } = await capture('<section></section><section style="opacity:0!important"></section>');
-  expect(warnings).toEqual(['/ @ 300px: 1 part further down the page is see-through until a visitor scrolls there, so it is not checked']);
+it('names a part that the page insists to hide', async () => {
+  const { warnings } = await capture('<section></section><section class="late one" style="opacity:0!important"></section>');
+  expect(warnings).toEqual(['/ @ 300px: section.late.one is see-through until a visitor scrolls there, so it is not checked. A style of the page with !important does that. Leave it out while you test']);
+  expect(describeHidden(['a', 'b', 'c'])).toMatch(/^a, b and 1 more are see-through until a visitor scrolls there, so they are not checked/);
 }, 60_000);

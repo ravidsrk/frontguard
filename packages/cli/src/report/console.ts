@@ -389,7 +389,7 @@ export class ConsoleReporter implements Reporter {
       : `    ${percent}% of pixels changed ${chalk.dim(`(limit ${limitText})`)}`);
     if (diff.windowMax !== undefined && diff.diffPercentage <= limit) {
       console.log(
-        chalk.dim(`    Within the limit, but packed into one spot: ${diff.windowMax} of 256 pixels in a 16×16 square (limit 64)`),
+        chalk.dim(`    Within the limit, but packed into one spot: ${diff.windowMax} of 256 pixels in 16×16 (limit 64)`),
       );
     }
 

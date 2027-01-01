@@ -27,7 +27,7 @@ export function renderDocument(title: string, main: string, { home, bar = '' }: 
 <meta name="color-scheme" content="light dark"/>
 <title>${escapeHtml(title)} · Frontguard</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-2 0 28 28'%3E%3Cpath fill='%23e8862e' d='M0 0h24v17.36L12 28 0 17.36z'/%3E%3C/svg%3E"/>
-<style>${home ? FONT_FACE : ''}${DASHBOARD_STYLES}</style>
+${home ? '<link rel="preload" href="/dashboard/archivo.woff2" as="font" type="font/woff2" crossorigin/>\n' : ''}<style>${home ? FONT_FACE : ''}${DASHBOARD_STYLES}</style>
 </head>
 <body>
 <a class="skip-link" href="#main-content">Skip to main content</a>

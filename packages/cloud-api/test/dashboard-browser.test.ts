@@ -1332,6 +1332,16 @@ describe('a person with a browser', () => {
     await page.context().close();
   });
 
+  // R-1318: without it the headline is drawn in another typeface first, and has another number of lines.
+  it('asks for the typeface before it is needed, so that a page does not jump', async () => {
+    const { page, problems } = await open('/dashboard/runs/mixed', { width: 1024, scheme: 'light' });
+    await page.evaluate(() => document.fonts.ready);
+    const starts = await page.evaluate(() => performance.getEntriesByType('resource').filter(({ name }) => name.endsWith('.woff2')).map((one) => (one as PerformanceResourceTiming).initiatorType));
+    expect(starts).toEqual(['link']);
+    expect(problems).toEqual([]);
+    await page.context().close();
+  });
+
   // R-1300
   it('zooms the picture with two fingers in Swipe', async () => {
     const { page } = await open('/dashboard/runs/r1/diffs/r1-checkout-diff', { width: 390, scheme: 'light', touch: true });

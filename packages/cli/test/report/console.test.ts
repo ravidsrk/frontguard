@@ -669,7 +669,7 @@ describe('ConsoleReporter', () => {
     ]));
     const output = collectOutput(logSpy);
     expect(output).toContain('0.31% of pixels changed (limit 10%)');
-    expect(output).toContain('Within the limit, but packed into one spot: 220 of 256 pixels in a 16×16 square (limit 64)');
+    expect(output).toContain('Within the limit, but packed into one spot: 220 of 256 pixels in 16×16 (limit 64)');
     expect(output).toContain('button.pay 30×40px at (1, 2)');
     expect(output).toContain('and 2 more areas');
   });

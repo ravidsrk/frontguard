@@ -903,7 +903,7 @@ export function renderScreenshotComparison(
   const facts = opts.run
     ? `<dl class="facts">
     <div class="wide"><dt>Site</dt><dd class="mono">${escapeHtml(opts.run.url)}</dd></div>
-    <div><dt>Run</dt><dd>${runOutcomeBadge(opts.run, countWaiting(opts.run, opts.notCompared ?? []))}</dd></div>
+    <div class="wide"><dt>Run</dt><dd>${runOutcomeBadge(opts.run, countWaiting(opts.run, opts.notCompared ?? []))}</dd></div>
     <div><dt>Started</dt><dd><time datetime="${escapeHtml(opts.run.createdAt)}">${escapeHtml(dateTime(opts.run.createdAt))}</time></dd></div>
     <div><dt>Name</dt><dd class="mono">${rid}</dd></div>
   </dl>`

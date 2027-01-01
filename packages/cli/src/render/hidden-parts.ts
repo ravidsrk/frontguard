@@ -14,10 +14,18 @@ const SHOWN = 'frontguard-shown';
  * of the whole page, and nobody would see a change in them. The page is not scrolled: that would start counters and load
  * more content, which are different in each picture, and close open menus.
  *
- * @returns How many are still hidden, because the page insists on it.
+ * @returns The ones that are still hidden, because the page insists on it, such as `section.reveal`.
  */
-export async function showHiddenParts(page: Pick<Page, 'evaluate'>): Promise<number> {
-  return (await page.evaluate(inPage(showHiddenPartsInPage, SHOWN))) as number;
+export async function showHiddenParts(page: Pick<Page, 'evaluate'>): Promise<string[]> {
+  return (await page.evaluate(inPage(showHiddenPartsInPage, SHOWN))) as string[];
+}
+
+/** What to say about the parts that are still hidden. */
+export function describeHidden(left: string[] | undefined): string | undefined {
+  if (!left?.length) return undefined;
+  const names = left.slice(0, 2).join(', ') + (left.length > 2 ? ` and ${left.length - 2} more` : '');
+  const [it, is] = left.length === 1 ? ['it', 'is'] : ['they', 'are'];
+  return `${names} ${is} see-through until a visitor scrolls there, so ${it} ${is} not checked. A style of the page with !important does that. Leave it out while you test`;
 }
 
 /** Leaves the page as it was before {@link showHiddenParts}. */
@@ -33,7 +41,7 @@ export function hideShownPartsInPage(name: string): void {
   }
 }
 
-export function showHiddenPartsInPage(name: string): number {
+export function showHiddenPartsInPage(name: string): string[] {
   const opacity = (el: Element): number => Number(getComputedStyle(el).opacity);
 
   /** Selectors of what the page shows under the pointer or with the focus. A visitor who only reads never sees that. */
@@ -64,7 +72,7 @@ export function showHiddenPartsInPage(name: string): number {
     }
   };
 
-  let left = 0;
+  const left: string[] = [];
   const roots: (Document | ShadowRoot)[] = [document];
   for (const root of roots) {
     let selectors: string[] | undefined;
@@ -95,7 +103,7 @@ export function showHiddenPartsInPage(name: string): number {
       });
       // Slides can lie on each other without a position.
       if (isCovering) shown.cancel();
-      else if (opacity(el) <= 0.01) left++;
+      else if (opacity(el) <= 0.01) left.push(el.localName + (el.id ? `#${el.id}` : [...el.classList].map((one) => `.${one}`).join('')));
     }
   }
   return left;

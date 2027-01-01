@@ -2,6 +2,15 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[05:25] Phase 7 of 7: Fix until done
+Done: audit 61 with four fresh reviewers, all 19 findings fixed
+Now: full check run on all packages
+Next: audit 62 (clean audits in a row: 0 of 2)
+Issues: 1511 fixed / 0 open / 3 blocked / 1 on the roadmap / 1515 total
+Checks: lint, types and tests of the changed parts pass; the full run follows
+Decisions or problems: at least 12 of the 19 came from fixes of the last round. Parts that fade in are now shown without a scroll, see DECISIONS.md
+Commit: see the log
+
 [04:33] Phase 7 of 7: Fix until done
 Done: audit 60, all 11 findings fixed with tests (the Slack app did not start as a Worker; parts that fade in on scroll were blank in the picture)
 Now: full check run on all packages

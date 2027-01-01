@@ -144,6 +144,33 @@ function brokenWords(within) {
 }
 
 const JOURNEYS = {
+  // R-1317, R-1320, R-1321
+  'the comparison has room in its columns, the top bar shows its focus, and a printed strip has no holes': async (browser, base, faults) => {
+    for (const width of [320, 360, 390]) {
+      const page = await open(browser, 'phone', faults, { viewport: { width, height: 740 } });
+      await page.goto(`${base}/comparisons`);
+      const room = await page.locator('.fg-matrix :is(th, td):visible').evaluateAll((cells) => Math.min(...cells.map((cell) => {
+        const range = document.createRange();
+        range.selectNodeContents(cell);
+        return cell.getBoundingClientRect().right - range.getBoundingClientRect().right;
+      })));
+      assert.ok(room >= 3.5, `${room} px beside the text at ${width} px`);
+      await page.context().close();
+    }
+    const page = await open(browser, 'desktop', faults);
+    await page.goto(base);
+    await page.keyboard.press('Tab');
+    await page.locator('.fg-nav-links a').first().focus();
+    const ring = await page.locator('.fg-nav-links a').first().evaluate((el) => {
+      const { outlineOffset, outlineWidth } = getComputedStyle(el);
+      return el.getBoundingClientRect().top - Number.parseFloat(outlineOffset) - Number.parseFloat(outlineWidth);
+    });
+    assert.ok(ring >= 0, `the ring begins at ${ring} px`);
+    await page.setViewportSize({ width: 718, height: 1000 });
+    await page.emulateMedia({ media: 'print' });
+    const gaps = await page.locator('.fg-hero .fg-frame').evaluateAll((all) => all.slice(1).map((el, i) => el.getBoundingClientRect().left - all[i].getBoundingClientRect().right));
+    assert.ok(Math.max(...gaps) < 40, `gaps of ${gaps} px in the printed strip`);
+  },
   'two fingers zoom the comparison, and the strip stays one on a wide screen': async (browser, base, faults) => {
     const page = await open(browser, 'phone', faults, { hasTouch: true, isMobile: true });
     await page.goto(base);

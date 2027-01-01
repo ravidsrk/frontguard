@@ -758,9 +758,9 @@ export async function executeTask(
     }
 
     // --- Load what is further down the page ------------------------------------
-    const { showHiddenParts } = await loadSibling<typeof HiddenParts>('hidden-parts', 'render/hidden-parts');
-    const blank = await showHiddenParts(page);
-    if (blank > 0) logger.warn(`${task.route.path} @ ${task.viewport}px: ${plural(blank, 'part')} further down the page ${blank === 1 ? 'is' : 'are'} see-through until a visitor scrolls there, so ${blank === 1 ? 'it is' : 'they are'} not checked`);
+    const { describeHidden, showHiddenParts } = await loadSibling<typeof HiddenParts>('hidden-parts', 'render/hidden-parts');
+    const hidden = describeHidden(await showHiddenParts(page));
+    if (hidden) logger.warn(`${task.route.path} @ ${task.viewport}px: ${hidden}`);
     const late = await loadLazyPictures(page, { maxHeight: config.maxHeight, timeout: config.pageTimeout });
     if (late > 0) {
       logger.warn(
