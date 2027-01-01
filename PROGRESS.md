@@ -2,6 +2,13 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[14:40] Phase 7 of 7: Fix until done
+Done: audit 70 found 11 problems (R-1426 to R-1436), all fixed. The two serious ones came from R-1421 of the same day: a page's own styles for popovers and backdrops reached the covers of private areas. They are in a shadow root now.
+Now: full gate g74, then audit 71
+Next: fix what it finds. Two clean audits in a row are needed, 0 so far
+Issues: 1624 fixed / 0 open / 3 blocked / 1 on the roadmap / 1628 total
+Checks: types, lint, the hosted service's suite and the tests of the changed parts pass. Build, all CLI tests and browser run now
+
 [14:16] Phase 7 of 7: Fix until done
 Done: audit 69 found 12 problems (R-1414 to R-1425), all fixed. `maxHeight` and `viewportHeight` are gone from hosted runs again, because they broke the monitors of the same project. Covers of `ignore` and `maskRegions` now lie over open dialogs. Full gate g73 at c6f48a28.
 Now: audit 70 with four fresh reviewers

@@ -1678,3 +1678,5 @@ Paths without a package are under packages/cli/src.
 | R-1432 | skill, create-frontguard-plugin | The lists of redacted fields miss password names, and the scaffold links to the wrong guide | Audit 70 | Low | Fixed: skills/frontguard/references, templates.ts |
 | R-1433 | cli report, terminal | The notice about pages that go on below names a page once for each width and hides most pages | Audit 70: 2 of 6 pages named | Low | Fixed: packages/cli/test/report/cut-pages.test.ts |
 | R-1434 | cloud-api outcome | "and 1 more" after a list of widths reads like one more width | Audit 70 | Cosmetic | Fixed: packages/cloud-api/test/partly-checked.test.ts |
+| R-1435 | cli ignore rect, plugin maskRegions | With a page style for ::backdrop, each cover darkens the whole picture, so a real change passes | Audit 70, new with R-1421 | High | Fixed: packages/cli/test/render/page-scripts.test.ts |
+| R-1436 | cli plugins | A plugin whose beforeDiscover returns an incomplete config stops the run with a message about baseUrl | Audit 70 | Low | Fixed: packages/cli/test/core/plugins.test.ts |

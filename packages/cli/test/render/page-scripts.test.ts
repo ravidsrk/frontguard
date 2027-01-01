@@ -117,7 +117,7 @@ describe('scripts that run in the page', () => {
   // R-1428: the page's own look of popovers must not change the cover.
   it.each(['dialog', 'div popover'])('covers an ignored rectangle over an open <%s>', async (tag) => {
     const app = createServer((_, res) =>
-      res.end(`<!doctype html><style>#top::backdrop{background:none}#top{max-width:none!important;opacity:1!important}[popover]{max-width:40px;opacity:0;border-radius:9px}[popover]::backdrop{background:#00f8}</style><body style="margin:0;height:400px"><${tag} id="top" style="margin:0;inset:0;width:200px;height:200px;border:0;padding:0;background:red"></${tag.split(' ')[0]}><script>document.querySelector('#top').${tag === 'dialog' ? 'showModal' : 'showPopover'}()</script>`),
+      res.end(`<!doctype html><style>#top::backdrop{background:none}#top{max-width:none!important;opacity:1!important}[popover]{max-width:40px;opacity:0;border-radius:9px}::backdrop{background:#00f8}</style><body style="margin:0;height:400px"><${tag} id="top" style="margin:0;inset:0;width:200px;height:200px;border:0;padding:0;background:red"></${tag.split(' ')[0]}><script>document.querySelector('#top').${tag === 'dialog' ? 'showModal' : 'showPopover'}()</script>`),
     );
     await new Promise<void>((done) => app.listen(0, '127.0.0.1', done));
     const shot = await capture({}, { baseUrl: `http://127.0.0.1:${(app.address() as AddressInfo).port}`, ignore: [{ rect: { x: 20, y: 30, width: 100, height: 50 } }] });

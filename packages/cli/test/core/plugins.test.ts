@@ -455,6 +455,11 @@ describe('an error in a plugin', () => {
     expect(unfinishedHook()).toBeUndefined();
   });
 
+  // R-1436
+  it.each([{ threshold: 0.05 }, [], true])('says that beforeDiscover has to return the whole config, and not %j', async (answer) => {
+    await expect(run('beforeDiscover', () => answer)).rejects.toThrow('The plugin "mine" failed in beforeDiscover: it has to return the whole config or nothing');
+  });
+
   it.each(['afterDiscover', 'afterRender', 'afterCompare'])('says that %s has to return a list', async (hook) => {
     await expect(run(hook, () => ({ routes: [] }))).rejects.toThrow(`The plugin "mine" failed in ${hook}: it has to return a list or nothing`);
     expect(await run(hook, () => null)).toEqual([]);

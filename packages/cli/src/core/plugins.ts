@@ -150,6 +150,10 @@ export async function callHook<T>(plugin: FrontguardPlugin, hook: string, call: 
     if (LIST_HOOKS.includes(hook) && (result ?? undefined) !== undefined && !Array.isArray(result)) {
       throw new Error(`it has to return a list or nothing, and returned a value of the type ${typeof result}.`);
     }
+    const config = result as Partial<FrontguardConfig> | null | undefined;
+    if (hook === 'beforeDiscover' && (config ?? undefined) !== undefined && !(config!.baseUrl && config!.viewports && config!.browsers)) {
+      throw new Error('it has to return the whole config or nothing, for example { ...config, threshold: 0.05 }.');
+    }
     return result;
   } catch (err) {
     const cause = causeOf(err);
