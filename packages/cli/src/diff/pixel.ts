@@ -89,11 +89,7 @@ export function compareScreenshot(
       currentImage: current.buffer,
       comparisonMethod: 'byte-identical',
       comparedAgainstBaseline,
-      ...(current.stability ? { stability: current.stability } : {}),
-      ...(current.redactedCount !== undefined ? { redactedCount: current.redactedCount } : {}),
-      ...(current.truncatedHeight ? { truncatedHeight: current.truncatedHeight } : {}),
-      ...(current.hiddenBelow ? { hiddenBelow: current.hiddenBelow } : {}),
-      ...(current.blockedRequestsCount !== undefined ? { blockedRequestsCount: current.blockedRequestsCount } : {}),
+      ...notedOf(current),
     };
   }
 
@@ -212,11 +208,7 @@ export function compareScreenshot(
     currentImage: current.buffer,
     comparisonMethod: 'pixelmatch',
     comparedAgainstBaseline,
-    ...(current.stability ? { stability: current.stability } : {}),
-    ...(current.redactedCount !== undefined ? { redactedCount: current.redactedCount } : {}),
-    ...(current.truncatedHeight ? { truncatedHeight: current.truncatedHeight } : {}),
-    ...(current.hiddenBelow ? { hiddenBelow: current.hiddenBelow } : {}),
-    ...(current.blockedRequestsCount !== undefined ? { blockedRequestsCount: current.blockedRequestsCount } : {}),
+    ...notedOf(current),
   };
   if (wmax > 64) result.windowMax = wmax;
   if (onlyListed) {
@@ -315,17 +307,22 @@ export function createNewPageResult(current: ScreenshotResult): DiffResult {
     diffImage: undefined,
     baselineImage: undefined,
     currentImage: current.buffer,
-    ...(current.stability ? { stability: current.stability } : {}),
-    ...(current.redactedCount !== undefined ? { redactedCount: current.redactedCount } : {}),
-    ...(current.truncatedHeight ? { truncatedHeight: current.truncatedHeight } : {}),
-    ...(current.hiddenBelow ? { hiddenBelow: current.hiddenBelow } : {}),
-    ...(current.blockedRequestsCount !== undefined ? { blockedRequestsCount: current.blockedRequestsCount } : {}),
+    ...notedOf(current),
   };
 }
 
 // ---------------------------------------------------------------------------
 // Internal helpers
 // ---------------------------------------------------------------------------
+
+/** What was noted while the picture was taken, for every kind of result. */
+const notedOf = ({ stability, redactedCount, truncatedHeight, hiddenBelow, blockedRequestsCount }: ScreenshotResult): Partial<DiffResult> => ({
+  ...(stability ? { stability } : {}),
+  ...(redactedCount !== undefined ? { redactedCount } : {}),
+  ...(truncatedHeight ? { truncatedHeight } : {}),
+  ...(hiddenBelow ? { hiddenBelow } : {}),
+  ...(blockedRequestsCount !== undefined ? { blockedRequestsCount } : {}),
+});
 
 /**
  * Build an error DiffResult from a screenshot and a message.
@@ -341,11 +338,7 @@ function errorResult(current: ScreenshotResult, message: string): DiffResult {
     baselineImage: undefined,
     currentImage: current.buffer,
     error: message,
-    ...(current.stability ? { stability: current.stability } : {}),
-    ...(current.redactedCount !== undefined ? { redactedCount: current.redactedCount } : {}),
-    ...(current.truncatedHeight ? { truncatedHeight: current.truncatedHeight } : {}),
-    ...(current.hiddenBelow ? { hiddenBelow: current.hiddenBelow } : {}),
-    ...(current.blockedRequestsCount !== undefined ? { blockedRequestsCount: current.blockedRequestsCount } : {}),
+    ...notedOf(current),
   };
 }
 
