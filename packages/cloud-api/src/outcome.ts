@@ -8,7 +8,6 @@
  * @module outcome
  */
 
-import { MAX_CHECKED_HEIGHT, MAX_WINDOW_HEIGHT } from './limits.js';
 import { cut, isolate } from './page-text.js';
 import { count } from './count.js';
 import type { Run, RunResult } from './types.js';
@@ -81,9 +80,11 @@ export interface RunVerdict extends ResultCounts {
   title: string;
   /** A few plain sentences in Markdown, with the pages that were not compared and why. */
   summary: string;
+  /** Pages of which the screenshots show only a part. */
+  partlyChecked?: number;
 }
 
-type Judged = Pick<Run, 'status' | 'error' | 'hasBaseline' | 'maxHeight' | 'viewportHeight'> & { results?: ReadonlyArray<Pick<RunResult, 'status'> & Partial<RunResult>> | null };
+type Judged = Pick<Run, 'status' | 'error' | 'hasBaseline'> & { results?: ReadonlyArray<Pick<RunResult, 'status'> & Partial<RunResult>> | null };
 
 /**
  * A regression, or a page that could not be compared, comes before everything else: a page that did
@@ -120,26 +121,27 @@ export function runVerdict(run: Judged): RunVerdict {
     run.error === NO_COMPARISON_ERROR && total > errors
       ? 'The other screenshots are new. Open the run to save them as baselines.'
       : '';
-  const summary = [[found, notCompared].filter(Boolean).join(' '), failedPages(run), others, ...partlyChecked(run, (route) => isolate(code(route)), code)].filter(Boolean).join('\n\n');
-  return { ...counts, conclusion, firstRun, title, summary };
+  const summary = [[found, notCompared].filter(Boolean).join(' '), failedPages(run), others, ...partlyChecked(run.results, (route) => isolate(code(route)))].filter(Boolean).join('\n\n');
+  const inPart = new Set((run.results ?? []).filter((r) => (r.truncatedHeight || r.hiddenBelow) && !isResultError(r)).map((r) => r.route)).size;
+  return { ...counts, conclusion, firstRun, title, summary, ...(inPart > 0 ? { partlyChecked: inPart } : {}) };
 }
 
-type PartlyChecked = Pick<Judged, 'results'> & Pick<Run, 'maxHeight' | 'viewportHeight'> & { monitorId?: string };
+/** The same without the names, for a message. */
+export const onlyInPart = (pages: number): string =>
+  `Only a part of ${count(pages, 'page')} was checked, because ${pages === 1 ? 'it is' : 'they are'} taller than a screenshot or ${pages === 1 ? 'scrolls' : 'scroll'} inside an element. The run names ${pages === 1 ? 'it' : 'them'}.`;
 
-/** Pages of which the screenshots show only a part. No picture fails because of that. `name` writes a page. */
-export function partlyChecked(run: PartlyChecked, name: (route: string) => string, setting: (name: string) => string): string[] {
-  const { results, monitorId } = run;
-  const pages = (height: 'truncatedHeight' | 'hiddenBelow', unit: string) => [
-    ...new Map((results ?? []).flatMap((r): [string, string][] => (r[height] && !isResultError(r) ? [[`${r.route} ${r.viewport}`, `${name(r.route ?? '')} at ${r.viewport}px (${r[height]} px ${unit})`]] : []))).values(),
-  ];
-  const list = (all: string[]) => all.slice(0, MAX_NAMED).join(', ') + (all.length > MAX_NAMED ? ` and ${all.length - MAX_NAMED} more` : '');
-  // A monitor has no such setting, and a run can have the most already. The report does not know of a monitor, so the words are true there too.
-  const more = (field: 'maxHeight' | 'viewportHeight', most: number) =>
-    monitorId || (run[field] ?? 0) >= most ? '' : ` A run from ${setting('POST /v1/run')} or the GitHub App can check more with a larger ${setting(field)}.`;
-  const [cutOff, inside] = [pages('truncatedHeight', 'tall'), pages('hiddenBelow', 'more')];
+/** Names the pages of which the screenshots show only a part. No picture fails because of that. `name` writes a page. */
+export function partlyChecked(results: Judged['results'], name: (route: string) => string): string[] {
+  const list = (height: 'truncatedHeight' | 'hiddenBelow', unit: string) => {
+    // Each page at each width, whatever the browser.
+    const pages = [...new Map((results ?? []).filter((r) => r[height] && !isResultError(r)).map((r) => [`${r.route} ${r.viewport}`, r])).values()];
+    const named = pages.slice(0, MAX_NAMED).map((r) => `${name(r.route ?? '')} at ${r.viewport}px (${r[height]} px ${unit})`);
+    return named.join(', ') + (pages.length > MAX_NAMED ? ` and ${pages.length - MAX_NAMED} more` : '');
+  };
+  const [cutOff, inside] = [list('truncatedHeight', 'tall'), list('hiddenBelow', 'more')];
   return [
-    ...(cutOff.length ? [`Only the top was checked of what is taller than a screenshot: ${list(cutOff)}.${more('maxHeight', MAX_CHECKED_HEIGHT)}`] : []),
-    ...(inside.length ? [`Only what shows without scrolling was checked where a part of the page scrolls by itself: ${list(inside)}.${more('viewportHeight', MAX_WINDOW_HEIGHT)}`] : []),
+    ...(cutOff ? [`Only the top was checked of what is taller than a screenshot: ${cutOff}.`] : []),
+    ...(inside ? [`Only what shows without scrolling was checked where a part of the page scrolls by itself: ${inside}.`] : []),
   ];
 }
 

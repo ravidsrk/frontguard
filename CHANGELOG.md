@@ -111,7 +111,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - `frontguard monitor --history`, the warning about a page that does not settle, and the Playwright plugin say "less than 0.01%" for a tiny change. Before, they said "0.00%".
-- Hosted service: runs, monitors and checks say which pages were checked only in part, because they are taller than a screenshot or scroll inside an element. Before, only the full report said so. `POST /v1/run` and the GitHub App take `maxHeight` (up to 20000) and `viewportHeight` to check more.
+- Hosted service: runs, monitors and checks say which pages were checked only in part, because they are taller than a screenshot or scroll inside an element. So do the messages in Slack and on Netlify. Before, only the full report said so.
 - `redactSensitive` also covers a field with "passw" in its name while the page shows what is typed. Before, only its type and `autocomplete` counted. Look at saved accessibility trees and pictures of such pages, and change a password that is in them.
 - Playwright plugin: `targetSelector` names the element that changed also with `fullPage: false` on a phone that shows a wide page smaller.
 - Playwright plugin: on a phone (`isMobile`) with a page that is wider than the screen, `selector` takes the right element, also a dialog, tab bar or other part that stays on the screen, and `maskRegions` with `fullPage: false` covers the right place. Before, the picture could show another part of the page, and a broken element passed. Look at such baselines and save them again.

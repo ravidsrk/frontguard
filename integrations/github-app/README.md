@@ -87,8 +87,7 @@ The app reads the first of these files from the base branch:
 2. `frontguard.config.json`
 3. `package.json`, when it has a `frontguard` key and there is no other config
 
-and passes on `routes`, `viewports`, `browsers`, `threshold`, `maxHeight`,
-`viewportHeight` and `projectId`. A `maxHeight` over 20000, which the CLI allows, counts as 20000. `previewMatch` stays
+and passes on `routes`, `viewports`, `browsers`, `threshold` and `projectId`. `previewMatch` stays
 with the app and [chooses the preview to test](#several-previews-of-one-commit). The check names
 other settings in the file, because cloud runs do not use them.
 

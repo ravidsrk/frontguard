@@ -3402,20 +3402,6 @@
             "default": 0.01,
             "description": "Maximum changed-pixel ratio. For example, 0.01 allows a 1% diff."
           },
-          "maxHeight": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 20000,
-            "default": 5000,
-            "description": "How many pixels of a tall page are checked, from the top. Save the baselines of taller pages again after a change."
-          },
-          "viewportHeight": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 10000,
-            "default": 720,
-            "description": "How tall the window is. An app that scrolls inside a part of its page is checked only as far as it shows. Save the baselines again after a change."
-          },
           "ai": {
             "anyOf": [
               {
@@ -3573,12 +3559,6 @@
             "maximum": 1,
             "description": "Maximum changed-pixel ratio. For example, 0.01 allows a 1% diff."
           },
-          "maxHeight": {
-            "type": "integer"
-          },
-          "viewportHeight": {
-            "type": "integer"
-          },
           "ai": {
             "anyOf": [
               {
@@ -3692,6 +3672,10 @@
           "warnings": {
             "type": "integer",
             "description": "Changes below the threshold."
+          },
+          "partlyChecked": {
+            "type": "integer",
+            "description": "Pages of which the screenshots show only a part. `summary` names them. Left out when there are none."
           },
           "errors": {
             "type": "integer",

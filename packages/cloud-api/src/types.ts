@@ -9,9 +9,6 @@ export interface Run {
   threshold: number;
   /** Without a `model`, the CLI uses its default for the provider. */
   ai: { provider: string; model?: string } | null;
-  /** How much of a page is checked, and how tall the window is. Without them, the CLI uses its defaults. */
-  maxHeight?: number;
-  viewportHeight?: number;
   createdAt: string;
   completedAt?: string;
   duration?: number;

@@ -10,16 +10,14 @@ import type { RepoConfig } from './github-api.js';
 
 /** The part of `POST /v1/run` a repo can configure. The API validates the values. */
 export interface CloudRunConfig {
-  settings: { routes?: unknown; viewports?: unknown; browsers?: unknown; threshold?: unknown; maxHeight?: unknown; viewportHeight?: unknown; projectId?: unknown };
+  settings: { routes?: unknown; viewports?: unknown; browsers?: unknown; threshold?: unknown; projectId?: unknown };
   /** Which preview to test: the environment of the deployment or its host, with `*` for any text. */
   previewMatch?: string;
   /** What the check has to say about the file. */
   note?: string;
 }
 
-const SETTINGS = ['routes', 'viewports', 'browsers', 'threshold', 'maxHeight', 'viewportHeight', 'projectId'] as const;
-/** The most that the Cloud API checks of a page. The CLI, which can read the same file, allows more. */
-const MAX_CHECKED_HEIGHT = 20_000;
+const SETTINGS = ['routes', 'viewports', 'browsers', 'threshold', 'projectId'] as const;
 /** Keys without a meaning for a cloud run: it always tests the preview. */
 const SILENT = ['version', 'baseUrl', '$schema'];
 
@@ -32,7 +30,7 @@ export function readRepoConfig(file: RepoConfig | null): CloudRunConfig {
       note:
         `\`${file.path}\` was not read, because the GitHub App does not execute code from a repository. ` +
         'This check used the default settings. To change them, add `.github/frontguard.yml` with ' +
-        '`routes`, `viewports`, `browsers`, `threshold`, `maxHeight`, `viewportHeight` or `projectId`.',
+        '`routes`, `viewports`, `browsers`, `threshold` or `projectId`.',
     };
   }
 
@@ -57,20 +55,16 @@ export function readRepoConfig(file: RepoConfig | null): CloudRunConfig {
       typeof route === 'string' ? { path: route } : { path: route?.path, name: route?.name ?? route?.label },
     );
   }
-  const notes: string[] = [];
-  if (typeof settings.maxHeight === 'number' && settings.maxHeight > MAX_CHECKED_HEIGHT) {
-    notes.push(`Cloud runs check at most the first ${MAX_CHECKED_HEIGHT} pixels of a page, and not the ${settings.maxHeight} of \`maxHeight\` in \`${file.path}\`.`);
-    settings.maxHeight = MAX_CHECKED_HEIGHT;
-  }
   const { previewMatch } = config;
   if (previewMatch != null && (typeof previewMatch !== 'string' || !previewMatch.trim())) {
     throw new Error(`\`previewMatch\` in \`${file.path}\` must be text: the environment of a deployment or its host, such as \`"*web*"\`.`);
   }
   const unused = Object.keys(config).filter((key) => ![...SETTINGS, ...SILENT, 'previewMatch'].includes(key));
-  if (unused.length) notes.push(`Cloud runs do not use these settings from \`${file.path}\`: ${unused.map((key) => `\`${key}\``).join(', ')}.`);
   return {
     settings,
     ...(typeof previewMatch === 'string' ? { previewMatch: previewMatch.trim() } : {}),
-    note: notes.join(' ') || undefined,
+    note: unused.length
+      ? `Cloud runs do not use these settings from \`${file.path}\`: ${unused.map((key) => `\`${key}\``).join(', ')}.`
+      : undefined,
   };
 }

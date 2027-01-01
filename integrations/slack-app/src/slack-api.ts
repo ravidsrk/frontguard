@@ -4,7 +4,7 @@
  * @module slack-api
  */
 
-import { verdictTitle } from '@frontguard/cloud-api/outcome';
+import { onlyInPart, verdictTitle } from '@frontguard/cloud-api/outcome';
 
 const SLACK_API_TIMEOUT_MS = 10_000;
 /** Slack allows 3000 characters in a section. */
@@ -25,6 +25,8 @@ export interface RunSummary {
   failed?: string[];
   /** Pages without a baseline. */
   added?: number;
+  /** Pages of which the screenshots show only a part. */
+  partlyChecked?: number;
   /** Nothing could be compared, because no baselines are saved yet. */
   firstRun?: boolean;
   reportUrl?: string;
@@ -100,6 +102,7 @@ export function buildVisualResultBlocks(summary: RunSummary): unknown[] {
       ],
     },
     ...(failed ? [{ type: 'section', text: { type: 'mrkdwn', text: failed } }] : []),
+    ...(summary.partlyChecked ? [{ type: 'section', text: { type: 'mrkdwn', text: onlyInPart(summary.partlyChecked) } }] : []),
     ...(summary.firstRun ? [{ type: 'section', text: { type: 'mrkdwn', text: FIRST_RUN_HELP } }] : []),
   ];
   if (isSafeButtonUrl(summary.reportUrl)) {

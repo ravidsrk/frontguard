@@ -616,7 +616,7 @@ export function renderMonitorDetail(
   ${notChecked && !stop ? `<p class="notice">Not checked. ${escapeHtml(notChecked)} <a href="https://frontguard.dev/pricing">About paid plans</a></p>` : ''}
   ${notCompared.length ? `<p class="notice">${pagesNotCompared(notCompared, mayAnswer ? undefined : 'a reviewer saves')} ${howToSave(toSave, !monitor.enabled)}</p>` : ''}
   ${stop ? `<p class="form-error">${escapeHtml(stopNotice(stop.reason, noMonitoring))}${noMonitoring ? ' <a href="https://frontguard.dev/pricing">About paid plans</a>' : ''}</p>` : ''}
-  ${pagesCutOff({ results: lastResults, monitorId: monitor.id }).map((note) => `<p class="notice">${note}</p>`).join('')}
+  ${pagesCutOff(lastResults).map((note) => `<p class="notice">${note}</p>`).join('')}
   ${lastError ? `<p class="form-error">The last check failed. ${escapeHtml(lastError)}${triedAgain}${lastCheck!.runId ? ` <a href="/dashboard/runs/${encodePathSegment(lastCheck!.runId)}">Look at that run</a>` : ''}</p>` : ''}
   ${snoozeBanner}
   ${hasChannel(monitor) ? '' : '<p class="notice">Nobody is alerted about this monitor. <a href="#alerts">Add an email address or a Slack webhook</a></p>'}
@@ -898,7 +898,7 @@ export function renderScreenshotComparison(
     ...(opts.notCompared?.length
       ? [`<p class="notice">${pagesNotCompared(opts.notCompared, opts.mayAnswer === false ? 'a reviewer saves' : undefined)}${firstRun || (opts.mayAnswer === false && opts.toSave === runId) ? '' : ` ${opts.toSave === runId ? 'Select the pictures below that look right and save them.' : howToSave(opts.toSave, !!opts.paused)}`}</p>`]
       : []),
-    ...[...pagesInError(errors.filter((result) => !isDone(result))), ...pagesNotChecked(opts.run ?? {}), ...(opts.run ? pagesCutOff({ ...opts.run, monitorId: opts.monitor?.id }) : [])].map((note) => `<p class="notice">${note}</p>`),
+    ...[...pagesInError(errors.filter((result) => !isDone(result))), ...pagesNotChecked(opts.run ?? {}), ...pagesCutOff(opts.run?.results ?? null)].map((note) => `<p class="notice">${note}</p>`),
     ...(alike > 0 && !missing
       ? [`<p class="same">${alike < results.length ? `${count(alike, 'page')} look${alike === 1 ? 's' : ''} the same. ` : ''}Pages without a difference keep no screenshots.</p>`]
       : []),

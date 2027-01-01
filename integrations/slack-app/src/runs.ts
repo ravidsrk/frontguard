@@ -351,7 +351,7 @@ export function summarizeRun(
   requestedUrl: string,
   apiBaseUrl?: string,
 ): RunSummary {
-  const { title, total, regressions, warnings, errors, firstRun } = verdictOf(run);
+  const { title, total, regressions, warnings, errors, firstRun, partlyChecked } = verdictOf(run);
   const added = (run.results ?? []).filter((r) => r?.status === 'new' || r?.status === 'new_baseline').length;
   const failed = (run.results ?? [])
     .filter((r) => (r?.status === 'error' || r?.status === 'failed') && r.route && r.error)
@@ -366,6 +366,7 @@ export function summarizeRun(
     warnings,
     ...(errors > 0 ? { errors } : {}),
     ...(added > 0 ? { added } : {}),
+    ...(partlyChecked ? { partlyChecked } : {}),
     ...(failed.length > 0 ? { failed } : {}),
     ...(firstRun ? { firstRun } : {}),
     reportUrl: apiBaseUrl ? runPageUrl(apiBaseUrl, run.id) : (run.reportUrl ?? undefined),

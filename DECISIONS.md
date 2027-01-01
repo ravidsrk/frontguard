@@ -514,7 +514,7 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
 
 ### What audit 68 changed in the hosted service
 
-- A page that was checked only in part does not fail a run, but the verdict, the run page, the monitor page and the report name it. `POST /v1/run` and the GitHub App take `maxHeight` (up to 20,000, less than the CLI, because all pictures of a run share one sandbox and one Worker) and `viewportHeight`. Monitors do not: that would need a migration, and their notice offers no setting. The GitHub App reads files that the CLI reads too, and the CLI allows 50,000. So the App sends 20,000 instead and says so, because refusing would block a pull request for a valid file.
+- A page that was checked only in part does not fail a run, but the verdict, the run page, the monitor page, the report and the messages name it. For a few hours `POST /v1/run` and the GitHub App also took `maxHeight` and `viewportHeight`. That is gone again: a monitor of the same project compares with the baselines of its runs, so a picture of another height would fail every check, and approving one side breaks the other. It needs a setting of the project that runs and monitors share.
 - Joining a team closes the person's other invitations up to the role they now have. One with a higher role stays, because the first may have been a mistake. Closed invitations count as accepted and are no longer deleted, so that a member who opens one hears that they are in the team.
 
 ### What audit 68 changed in the Playwright plugin

@@ -123,8 +123,6 @@ export async function processRun(
         viewports: run.viewports,
         browsers: run.browsers,
         threshold: run.threshold,
-        maxHeight: run.maxHeight,
-        viewportHeight: run.viewportHeight,
         ai: aiEnabled ? (run.ai ?? undefined) : undefined,
         ...(openaiKey ? { openaiKey } : {}),
         ...(anthropicKey ? { anthropicKey } : {}),

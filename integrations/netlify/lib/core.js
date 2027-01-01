@@ -33,7 +33,7 @@ import { randomUUID } from 'node:crypto';
  * @property {string} [error]
  * @property {Array<{ status?: string, route?: string, viewport?: number, diffPercentage?: number, error?: string }> | null} [results]
  * @property {string | null} [reportUrl]
- * @property {{ conclusion: string, firstRun: boolean, title: string, regressions?: number, errors?: number }} [outcome]
+ * @property {{ conclusion: string, firstRun: boolean, title: string, regressions?: number, errors?: number, partlyChecked?: number }} [outcome]
  */
 
 /**
@@ -593,7 +593,7 @@ export function escapeMarkdownInline(value) {
  * compared comes first, because it may have a baseline.
  *
  * @param {FinishedRun} run
- * @returns {{ conclusion: string, firstRun: boolean, title: string, regressions?: number, errors?: number }}
+ * @returns {{ conclusion: string, firstRun: boolean, title: string, regressions?: number, errors?: number, partlyChecked?: number }}
  */
 export function verdictOf(run) {
   if (run.outcome) return run.outcome;
@@ -670,7 +670,7 @@ export function renderSummary(run, previewUrl, apiUrl) {
   // Derive the icon from isFailingRun so a completed-with-regressions run shows
   // ❌, consistent with the commit status.
   const unfinished = run.status === 'timeout';
-  const { firstRun, title } = verdictOf(run);
+  const { firstRun, title, partlyChecked } = verdictOf(run);
   const icon = unfinished ? '⏳' : firstRun ? '★' : isFailingRun(run) ? '❌' : '✅';
   const safePreview = sanitizeMarkdownUrl(withoutQuery(previewUrl));
   const safeReport = runPageUrl(run, apiUrl);
@@ -704,6 +704,9 @@ export function renderSummary(run, previewUrl, apiUrl) {
     }
     if (pages.length > MAX_NAMED_PAGES) lines.push(`- and ${pages.length - MAX_NAMED_PAGES} more`);
   }
+  // In the words of `onlyInPart` in packages/cloud-api/src/outcome.ts.
+  if (partlyChecked === 1) lines.push('', 'Only a part of 1 page was checked, because it is taller than a screenshot or scrolls inside an element. The run names it.');
+  else if (partlyChecked) lines.push('', `Only a part of ${partlyChecked} pages was checked, because they are taller than a screenshot or scroll inside an element. The run names them.`);
   if (safeReport) lines.push('', `[View full report](${safeReport})`);
   return lines.join('\n');
 }

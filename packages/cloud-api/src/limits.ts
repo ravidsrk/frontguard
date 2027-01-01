@@ -85,8 +85,3 @@ export const byteLength = (text: string): number => new TextEncoder().encode(tex
 
 /** Pauses between looks for what the same request, sent twice at the same moment, is storing right now. */
 export const WAIT_FOR_SAME_REQUEST_MS = [0, 250, 750];
-
-/** The most that `maxHeight` of a run can be. All pictures of a run share one sandbox and one Worker. */
-export const MAX_CHECKED_HEIGHT = 20_000;
-/** The most that `viewportHeight` of a run can be, as in the CLI. */
-export const MAX_WINDOW_HEIGHT = 10_000;

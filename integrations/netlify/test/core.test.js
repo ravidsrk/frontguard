@@ -376,6 +376,12 @@ describe('summarizeResults', () => {
 });
 
 describe('renderSummary', () => {
+  it('says that only a part of a page was checked (R-1418)', () => {
+    const outcome = { conclusion: 'success', firstRun: false, title: 'No visual regressions' };
+    expect(renderSummary({ ...FIXTURE_PASSING, outcome: { ...outcome, partlyChecked: 2 } }, 'https://p')).toContain('Only a part of 2 pages was checked, because they are taller than a screenshot');
+    expect(renderSummary({ ...FIXTURE_PASSING, outcome }, 'https://p')).not.toContain('Only a part');
+  });
+
   it('renders a passing summary from the real cloud-api shape', () => {
     const s = renderSummary(FIXTURE_PASSING, 'https://p');
     expect(s).toContain('✅');

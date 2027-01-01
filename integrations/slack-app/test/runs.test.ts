@@ -1,3 +1,4 @@
+import { buildVisualResultBlocks } from '../src/slack-api.js';
 import { describe, it, expect } from 'vitest';
 import {
   submitCloudRun,
@@ -333,6 +334,12 @@ describe('summarizeRun + buildFollowUpResponse', () => {
     const { text, blocks } = buildFollowUpResponse(run, 'https://fallback');
     expect(text).toContain('1 screenshot could not be compared');
     expect(JSON.stringify(blocks)).toContain('Not compared');
+  });
+
+  it('says that only a part of a page was checked (R-1418)', () => {
+    const run = { id: 'r', status: 'completed', results: [{ route: '/', viewport: 1440, status: 'pass', truncatedHeight: 7278 }] } as unknown as Parameters<typeof summarizeRun>[0];
+    expect(JSON.stringify(buildVisualResultBlocks(summarizeRun(run, 'https://p')))).toContain('Only a part of 1 page was checked');
+    expect(JSON.stringify(buildVisualResultBlocks(summarizeRun({ ...run, results: [] }, 'https://p')))).not.toContain('Only a part');
   });
 
   it('[int-1] reports a clean run only for passed/new_baseline statuses', () => {

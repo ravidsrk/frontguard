@@ -64,8 +64,6 @@ export interface RunRequest {
   browsers: string[];
   /** Maximum changed-pixel ratio from 0 to 1. */
   threshold: number;
-  maxHeight?: number;
-  viewportHeight?: number;
   ai?: { provider: string; model?: string };
   openaiKey?: string;
   anthropicKey?: string;
@@ -422,8 +420,6 @@ export async function executeInSandbox(request: RunRequest): Promise<RunResult> 
       viewports: request.viewports,
       browsers: request.browsers || ['chromium'],
       threshold: request.threshold ?? 0.01,
-      ...(request.maxHeight ? { maxHeight: request.maxHeight } : {}),
-      ...(request.viewportHeight ? { viewportHeight: request.viewportHeight } : {}),
       outputDir,
       ...(request.ai ? { ai: request.ai } : {}),
     };
