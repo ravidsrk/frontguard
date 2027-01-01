@@ -22,7 +22,7 @@ import { withUserMutation } from './account-writes.js';
 import { historyKey, type KnownPageStore, type PageHistory } from './known-pages.js';
 import { deleteCasMemoryPrefix } from '../storage/cas-memory.js';
 import { clampLimit, clampOffset, MAX_RUNNING_MINUTES, SWEEP_AFTER_MINUTES } from '../limits.js';
-import { DELETED_RUN_ERROR, DELETED_RUNNING_ERROR, NO_COMPARISON_ERROR } from '../outcome.js';
+import { DELETED_RUN_ERROR, DELETED_RUNNING_ERROR, NO_COMPARISON_ERROR, isNewPage, isRegression } from '../outcome.js';
 import { shotKey } from '../expected-pages.js';
 import { pageOf } from '../monitor-screenshots.js';
 import { pageKey, pageName } from '../page-spelling.js';
@@ -2117,6 +2117,15 @@ export class InMemoryStore implements Store {
       }
     }
     return [...newest.values()];
+  }
+  async getLastAcceptedChange(projectId: string, page: Pick<ScreenshotRecord, 'route' | 'viewport' | 'browser'>): Promise<string | undefined> {
+    const key = shotKey(page);
+    return this.projectRuns(projectId).find(
+      (run) =>
+        run.baselinesApproved &&
+        (this.screenshots.get(run.id) ?? []).some((shot) => shot.type === 'current' && !shot.leftOut && shotKey(shot) === key) &&
+        run.results?.some((result) => shotKey({ ...result, browser: result.browser ?? page.browser }) === key && (isRegression(result) || isNewPage(result))),
+    )?.id;
   }
   /** Newest first. A registered project's runs belong to its team, any other name to one user. */
   private projectRuns(projectId: string, userId?: string): Run[] {

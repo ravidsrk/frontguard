@@ -21,7 +21,7 @@ import { isolate } from './page-text.js';
 import { count } from './count.js';
 import { getStore, type Bindings, type RunQueueMessage } from './db/factory.js';
 import { isOfThisAddress, newsOfCheck, newStop, type DueMonitor, type Monitor, type MonitorRun, type MonitorRunStatus } from './db/monitors.js';
-import type { Store } from './db/store.js';
+import type { ScreenshotRecord, Store } from './db/store.js';
 import { currentMonth } from './db/store.js';
 import { can, type PayerReads } from './db/teams.js';
 import { processRun, usedNoSandbox, type ProcessorEnv } from './processor.js';
@@ -127,8 +127,8 @@ interface CheckAttempt {
   seen: string[];
   /** No page can be compared until somebody saves a picture, so a second try would end the same. */
   mustWait: boolean;
-  /** For each page the run whose picture it was compared with. */
-  runOf?: ReadonlyMap<string, string>;
+  /** For each page that fails, the run in which its baseline was accepted. */
+  acceptedIn: ReadonlyMap<string, string>;
 }
 
 
@@ -186,14 +186,14 @@ function buildErrorAlert(monitor: Monitor, message: string, problem?: string): M
  * One alert per regression, plus one for all pages that could not be compared.
  * Those pages were not checked, so the monitor must not report them as passing.
  */
-function alertsFromResults(monitor: Monitor, results: RunResult[], runOf?: ReadonlyMap<string, string>): MonitorAlert[] {
+function alertsFromResults(monitor: Monitor, results: RunResult[], acceptedIn?: ReadonlyMap<string, string>): MonitorAlert[] {
   const alerts: MonitorAlert[] = results.filter(isRegression).map((r) => ({
     url: monitor.url,
     route: r.route,
     viewport: r.viewport,
     diffPercentage: r.diffPercentage,
     threshold: monitor.alertThreshold,
-    ...(runOf?.has(pageOf(r)) ? { baseline: runOf.get(pageOf(r)) } : {}),
+    ...(acceptedIn?.has(pageOf(r)) ? { baseline: acceptedIn.get(pageOf(r)) } : {}),
   }));
   const failed = results.filter(isResultError);
   if (failed.length > 0) {
@@ -210,10 +210,11 @@ function alertsFromResults(monitor: Monitor, results: RunResult[], runOf?: Reado
   return alerts;
 }
 
-/** What a check is compared with. `runOf` says for each page which run took the picture. */
+/** What a check is compared with. `runOf` says for each page which run took the picture, `ofProject` which ones its project has. */
 interface MonitorBaseline {
   restore: BaselineRestore & { missing: MissingBaseline[] };
   runOf: Map<string, string>;
+  ofProject: Map<string, ScreenshotRecord>;
 }
 
 /**
@@ -237,6 +238,7 @@ async function resolveMonitorBaseline(
   const missing = new Map<string, MissingBaseline>();
   const found = new Map<string, BaselineRestore['baselines'][number]>();
   const runOf = new Map<string, string>();
+  const ofProject = new Map<string, ScreenshotRecord>();
   const complete = () => found.size >= monitor.routes.length * monitor.viewports.length;
   const add = async (runId: string, refs: MonitorScreenshotRef[]): Promise<void> => {
     for (const baseline of baselineRestoreFromRefs(refs, bucket)?.baselines ?? []) {
@@ -261,10 +263,12 @@ async function resolveMonitorBaseline(
     if (!member || !can(member.role, 'run_tests')) {
       // Taken away since the check began. The next one says so and turns the monitor off.
       const reason = 'The baselines of its project cannot be read any more';
-      return { restore: { bucket, baselines: [], missing: pages.map((page) => ({ ...page, reason })) }, runOf };
+      return { restore: { bucket, baselines: [], missing: pages.map((page) => ({ ...page, reason })) }, runOf, ofProject };
     }
     for (const shot of await store.listProjectBaselineScreenshots(monitor.projectId, monitor.userId)) {
-      await add(shot.runId, buildMonitorScreenshotRefs(monitor.routes, [shot]));
+      const refs = buildMonitorScreenshotRefs(monitor.routes, [shot]);
+      await add(shot.runId, refs);
+      for (const page of refs.map(pageOf)) if (runOf.get(page) === shot.runId) ofProject.set(page, shot);
     }
   }
 
@@ -288,7 +292,7 @@ async function resolveMonitorBaseline(
   const known = await store.listKnownPages([pagesOf(monitor), ...(monitor.projectId ? [{ projectId: monitor.projectId }] : [])]);
   const notNew = pagesNotNew(pages, { found: new Set([...found.values()].map(shotKey)), known, missing: [...missing.values()], opens: monitor.opens });
   if (found.size + notNew.length === 0) return undefined;
-  return { restore: { bucket, baselines: [...found.values()], missing: notNew }, runOf };
+  return { restore: { bucket, baselines: [...found.values()], missing: notNew }, runOf, ofProject };
 }
 
 /** The pages of a monitor that are in `awaiting`, as `pageOf` names them. */
@@ -320,6 +324,20 @@ export async function findRunToSave(store: Store, monitor: Monitor, pages: Monit
     (check) => check.runId && isOfThisAddress(monitor, check) && parseMonitorScreenshots(check.screenshots, monitor.routes)
       .some((shot) => shot.type !== 'diff' && shot.answer !== 'no' && wanted.has(pageOf(shot))),
   )?.runId;
+}
+
+/**
+ * For each page that fails, the run in which somebody accepted its baseline. Each approved pull request in which the page
+ * differs a little saves a new picture, but nobody said yes to another look of it, so an open problem is still the same one.
+ */
+async function findAcceptedIn(store: Store, monitor: Monitor, results: RunResult[], baseline: MonitorBaseline | undefined): Promise<Map<string, string>> {
+  const found = new Map<string, string>();
+  for (const page of results.filter(isRegression).map(pageOf)) {
+    const shot = baseline?.ofProject.get(page);
+    const runId = shot ? await store.getLastAcceptedChange(monitor.projectId!, shot) : baseline?.runOf.get(page);
+    if (runId) found.set(page, runId);
+  }
+  return found;
 }
 
 /** Executes a single check attempt against a monitor's URL (REL-2 baseline wiring). */
@@ -377,7 +395,7 @@ async function attemptCheck(
   const reasons = new Map(baseline?.restore.missing.map((page) => [pageOf(page), page.reason]));
   const mustWait = run.results?.every((r) => r.error !== undefined && (r.error === reasons.get(pageOf(r)) || isElsewhere(r.error))) ?? false;
   const seen = [...(baseline?.restore.baselines ?? []), ...screenshotRefs.filter((ref) => ref.first)].map(shotKey);
-  return { run, screenshotRefs, hasPriorBaseline, mustWait, seen, runOf: baseline?.runOf };
+  return { run, screenshotRefs, hasPriorBaseline, mustWait, seen, acceptedIn: await findAcceptedIn(store, monitor, run.results ?? [], baseline) };
 }
 
 /** Counts a check against the pool that pays for it, unless the user's account has been closed for erasure. */
@@ -573,7 +591,7 @@ export async function runMonitor(
         throw new Error(notCompared?.message ?? run.error ?? 'check failed');
       }
 
-      alerts = alertsFromResults(monitor, run.results ?? [], attempt.runOf);
+      alerts = alertsFromResults(monitor, run.results ?? [], attempt.acceptedIn);
       const regressed = alerts.some((a) => a.kind !== 'error');
       status = regressed ? 'regression' : alerts.length > 0 ? 'error' : 'passed';
       lastError = regressed ? undefined : alerts[0]?.message;

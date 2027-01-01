@@ -2654,6 +2654,26 @@ export class D1Store implements Store {
     }
     return [...newest.values()];
   }
+  async getLastAcceptedChange(projectId: string, { route, viewport, browser }: Pick<ScreenshotRecord, 'route' | 'viewport' | 'browser'>): Promise<string | undefined> {
+    const row = await this.db
+      .prepare(
+        `SELECT r.id FROM runs r
+         WHERE r.project_id = ?1 AND r.baselines_approved = 1
+           AND EXISTS (
+             SELECT 1 FROM screenshots s
+             WHERE s.run_id = r.id AND s.type = 'current' AND s.left_out = 0 AND s.route = ?2 AND s.viewport = ?3 AND s.browser = ?4
+           )
+           AND EXISTS (
+             SELECT 1 FROM json_each(r.results) j
+             WHERE j.value ->> 'route' = ?2 AND j.value ->> 'viewport' = ?3 AND ifnull(j.value ->> 'browser', ?4) = ?4
+               AND j.value ->> 'status' IN ('regression', 'new', 'new_baseline')
+           )
+         ORDER BY r.created_at DESC, r.id LIMIT 1`,
+      )
+      .bind(projectId, route, viewport, browser)
+      .first<{ id: string }>();
+    return row?.id;
+  }
   /** A registered project's runs belong to its team. Any other id is a name private to one user. */
   private async projectRunsFilter(
     projectId: string,

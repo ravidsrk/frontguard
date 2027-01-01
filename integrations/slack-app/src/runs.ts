@@ -40,7 +40,7 @@ export const DEFAULT_SUBMIT_TIMEOUT_MS = 1_500;
 export const RETRY_SUBMIT_TIMEOUT_MS = 10_000;
 /** Poll budget after a second try. Both together stay below the 30 s a Worker may take. */
 export const RETRY_POLL_MAX_WAIT_MS = 15_000;
-/** Timeout of the second look-up, after the command was answered. */
+/** Timeout of the second look-up, after the command was answered. The poll budget is that much shorter then. */
 export const RETRY_DNS_TIMEOUT_MS = 5_000;
 /** Default ack-path timeout for DoH resolution. */
 export const DEFAULT_DNS_TIMEOUT_MS = 800;

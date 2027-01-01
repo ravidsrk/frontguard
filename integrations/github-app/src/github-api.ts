@@ -384,6 +384,20 @@ export async function getRepo(
   return toRepo((await res.json()) as RepoPayload);
 }
 
+/**
+ * The installation that a repository belongs to now, as the app itself sees it. GitHub leads on from the name it had before,
+ * also to another owner. Undefined when the app is not installed there.
+ */
+export async function getRepoInstallation(jwt: string, owner: string, repo: string, fetchImpl: typeof fetch = fetch): Promise<number | undefined> {
+  const res = await fetchImpl(`https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/installation`, {
+    headers: ghHeaders(jwt),
+    signal: AbortSignal.timeout(DEFAULT_GITHUB_TIMEOUT_MS),
+  });
+  if (res.status === 404) return undefined;
+  if (!res.ok) throw new Error(`Failed to read the installation of ${owner}/${repo}: ${res.status}`);
+  return ((await res.json()) as { id: number }).id;
+}
+
 /** Contents of a file in a repo (decoded). */
 export interface FileContents {
   path: string;

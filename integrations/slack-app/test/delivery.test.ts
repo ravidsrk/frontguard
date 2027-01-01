@@ -251,6 +251,23 @@ describe('an address that cannot be looked up in time', () => {
     expect(submitted).toHaveLength(1);
   });
 
+  // R-1297: Cloudflare stops what runs in the background after 30 s.
+  it('leaves less time for the result', async () => {
+    vi.useFakeTimers();
+    try {
+      withDns((attempt) => (attempt <= 2 ? new Response('', { status: 503 }) : found()));
+      run = () => Response.json({ id: 'run_1', status: 'running' });
+      const { background } = await command(pinned);
+      const began = Date.now();
+      await vi.advanceTimersByTimeAsync(10_000);
+      await Promise.all(background);
+      expect(Date.now() - began).toBeLessThanOrEqual(10_000);
+      expect(replies).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('is never sent on when it turns out to be private', async () => {
     withDns((attempt) => (attempt <= 2 ? new Response('', { status: 503 }) : Response.json({ Status: 0, Answer: [{ type: 1, data: '10.0.0.1' }] })));
     const { background } = await command(pinned);

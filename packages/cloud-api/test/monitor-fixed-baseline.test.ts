@@ -4,8 +4,9 @@ import { approveRun, rejectRun } from '../src/approve-run.js';
 import { getMemoryStore, resetMemoryStore, type Bindings } from '../src/db/factory.js';
 import type { Store } from '../src/db/store.js';
 import { deleteLeftoverMonitorRuns } from '../src/monitor-cleanup.js';
+import { executeRun } from '../src/run-pipeline.js';
 import { runScheduledChecks } from '../src/scheduler.js';
-import { browserFor, image, makeMonitor, MemoryBucket, result, sandboxAnswer, SESSION_SECRET, setupApp } from './helpers/d1-app.js';
+import { browserFor, image, makeMonitor, makeRun, MemoryBucket, result, sandboxAnswer, SESSION_SECRET, setupApp } from './helpers/d1-app.js';
 import { nodeSqliteAvailable } from './helpers/node-sqlite-d1.js';
 
 const executeInSandbox = vi.hoisted(() => vi.fn());
@@ -207,4 +208,49 @@ it('tells of a change after a yes to another change, although it is as large', a
   expect(await check(4)).toMatchObject({ status: 'regression', comparedWith: { '/': 40 } });
   await check(5);
   expect(said).toHaveBeenCalledTimes(2);
+});
+
+// R-1295: each pull request saves a new picture of the page, but nobody accepted another look of it.
+describeBase.each(stores)('an open problem of a project (%s)', (kind) => {
+  it('is told again after a yes to that page, and not after a yes to others', async () => {
+    await setup(kind, undefined);
+    if (kind === 'memory') {
+      await store.createTeam({ id: 't', name: 'Acme', plan: 'business', createdAt: '2026-01-01T00:00:00Z' }, 'ann');
+      await store.createProject({ id: 'p', teamId: 't', name: 'shop', createdAt: '2026-01-01T00:00:00Z' });
+    }
+    const said = vi.fn();
+    vi.stubGlobal('fetch', async (input: string) => {
+      if (String(input).startsWith('https://hooks.slack.com')) said();
+      return Response.json({ Status: 0, Answer: [{ type: 1, data: '93.184.216.34' }] });
+    });
+    let runs = 0;
+    /** Somebody tests a pull request in which the pages look like this, and accepts it. */
+    const pullRequest = async (pages: typeof site) => {
+      const live = site;
+      site = pages;
+      vi.setSystemTime(Date.now() + 60_000);
+      const id = `pr${++runs}`;
+      await store.createRun(makeRun(id, { projectId: 'p', createdAt: new Date().toISOString() }), 'ann');
+      await executeRun(env, id, store);
+      await approve(id);
+      site = live;
+    };
+    vi.setSystemTime(onDay(1));
+    await pullRequest({ '/': 10, '/b': 10 });
+    await store.updateMonitor('m', { projectId: 'p', routes: ['/', '/b'], alerts: { slack: 'https://hooks.slack.com/services/T/B/x' } });
+    site = { '/': 90, '/b': 10 };
+    expect(await check(2)).toMatchObject({ status: 'regression' });
+    expect(said).toHaveBeenCalledTimes(1);
+    for (const day of [3, 4, 5]) {
+      vi.setSystemTime(onDay(day - 1).getTime() + 3_600_000);
+      await pullRequest({ '/': day % 2 ? 11 : 10, '/b': day * 10 });
+      site['/b'] = day * 10;
+      expect(await check(day)).toMatchObject({ status: 'regression', comparedWith: { '/': day % 2 ? 11 : 10 } });
+    }
+    expect(said).toHaveBeenCalledTimes(1);
+    vi.setSystemTime(onDay(5).getTime() + 3_600_000);
+    await pullRequest({ '/': 50, '/b': 50 });
+    expect(await check(6)).toMatchObject({ status: 'regression', comparedWith: { '/': 50 } });
+    expect(said).toHaveBeenCalledTimes(2);
+  });
 });

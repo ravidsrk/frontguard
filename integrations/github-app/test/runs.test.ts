@@ -1125,6 +1125,32 @@ it('moves the run that waits to the installation of the new owner', async () => 
   expect(runs).toMatchObject([{ auth: 'Bearer fg_new', body: { github: { owner: 'newco', repo: 'web' } } }]);
 });
 
+// R-1296
+it('ends the check of a run that was under way when the repository got another owner', async () => {
+  const bindings = { ...withTemplate, KV: memoryKv() };
+  await send('pull_request', pullRequest, bindings);
+  expect(checks).toMatchObject([{ status: 'in_progress' }]);
+  const inner = globalThis.fetch;
+  let isInstalled = false;
+  vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+    const { pathname } = new URL(String(input));
+    if (pathname === '/repos/acme/web/installation') return isInstalled ? json({ id: 456 }) : json({}, 404);
+    if (pathname.endsWith('/access_tokens')) return json({ token: pathname.includes('/456/') ? 'new' : 'old' }, 201);
+    if (pathname === '/repos/acme/web') return json({ name: 'web', owner: { login: 'newco' }, full_name: 'newco/web', default_branch: 'main' });
+    const isNew = new Headers(init?.headers).get('authorization') === 'Bearer new';
+    return pathname.startsWith('/repos/') && !(isNew && pathname.startsWith('/repos/newco/')) ? json({}, 404) : inner(input, init);
+  });
+  const end = () => createGitHubApp().request('/runs/1/complete', {
+    method: 'POST', headers: { authorization: 'Bearer cb' },
+    body: JSON.stringify({ owner: 'acme', repo: 'web', commitSha: SHA, installationId: 123, runId: 'run_1', conclusion: 'failure' }),
+  }, bindings);
+  expect((await end()).status).toBe(502);
+  isInstalled = true;
+  const done = await end();
+  expect([done.status, await done.json()]).toEqual([200, { completed: true, checkRunId: 1, conclusion: 'failure' }]);
+  expect(checks).toMatchObject([{ status: 'completed', conclusion: 'failure' }]);
+});
+
 describe('re-running a check', () => {
   const check = { head_sha: SHA, pull_requests: [{ number: 7, head: { ref: 'feature' }, base: { ref: 'main' } }] };
   const rerun = { action: 'rerequested', check_run: check, repository, installation: { id: 123 } };

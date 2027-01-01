@@ -5,7 +5,7 @@
  */
 
 import { timingSafeEqual } from './webhook.js';
-import { createAppJwt, getInstallationToken } from './github-api.js';
+import { createAppJwt, getInstallationToken, getRepo, getRepoInstallation } from './github-api.js';
 
 /** Minimal KV binding (Cloudflare Workers KV or compatible test stub). */
 export interface KVNamespace {
@@ -146,11 +146,22 @@ export async function resolveInstallationCredential(
   return isDamaged ? UNREADABLE : null;
 }
 
+function appJwt(env: GitHubAppEnv): Promise<string> {
+  if (!env.GITHUB_APP_ID || !env.GITHUB_APP_PRIVATE_KEY) throw new Error('GitHub App credentials not configured');
+  return createAppJwt(env.GITHUB_APP_ID, env.GITHUB_APP_PRIVATE_KEY);
+}
+
 /** Mints an installation token from app credentials. Throws if not configured. */
-export async function installationToken(env: GitHubAppEnv, installationId: number): Promise<string> {
-  if (!env.GITHUB_APP_ID || !env.GITHUB_APP_PRIVATE_KEY) {
-    throw new Error('GitHub App credentials not configured');
-  }
-  const jwt = await createAppJwt(env.GITHUB_APP_ID, env.GITHUB_APP_PRIVATE_KEY);
-  return getInstallationToken(jwt, installationId);
+export const installationToken = async (env: GitHubAppEnv, installationId: number): Promise<string> =>
+  getInstallationToken(await appJwt(env), installationId);
+
+/** The installation and the name that a repository has now, if it has moved to another installation. */
+export async function movedTo(
+  env: GitHubAppEnv,
+  { owner, repo, installationId }: { owner: string; repo: string; installationId: number },
+): Promise<{ owner: string; repo: string; installationId: number } | undefined> {
+  const id = await getRepoInstallation(await appJwt(env), owner, repo);
+  if (id === undefined || id === installationId) return undefined;
+  const now = await getRepo(await installationToken(env, id), `${owner}/${repo}`);
+  return { owner: now.owner, repo: now.name, installationId: id };
 }

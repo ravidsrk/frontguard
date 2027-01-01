@@ -4,6 +4,7 @@
  * story: a first run, a save in the dashboard, a page that is fine, a page that is broken, and one that is down.
  */
 import { createHmac, generateKeyPairSync } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe as describeBase, expect, it, vi } from 'vitest';
 import { createGitHubApp } from '../../../integrations/github-app/src/handler.js';
 import { onSuccess } from '../../../integrations/netlify/index.js';
@@ -208,4 +209,13 @@ describe('against the real Cloud API', () => {
     expect(await res.json()).toMatchObject({ triggered: false });
     expect(await ctx.store.listRuns('ann', { teamIds: ['t'] })).toEqual([]);
   });
+});
+
+// R-1294: the runtime refuses to start a Worker whose entry also exports, say, a text, and a dry run does not say so.
+it.each(['integrations/github-app', 'integrations/slack-app', 'integrations/vercel', 'packages/cloud-api'])('the entry of %s exports only what a Worker may export', async (folder) => {
+  const root = new URL(`../../../${folder}/`, import.meta.url);
+  const main = /^main = "(.+)"/m.exec(readFileSync(new URL('wrangler.toml', root), 'utf8'))![1]!;
+  const worker = (await import(new URL(main, root).href)) as Record<string, unknown>;
+  expect(worker.default).toHaveProperty('fetch', expect.any(Function));
+  expect(Object.entries(worker).filter(([, value]) => typeof value !== 'function' && typeof value !== 'object').map(([name]) => name)).toEqual([]);
 });

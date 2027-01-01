@@ -472,7 +472,7 @@ export function createSlackApp() {
         const lookedUp = isUnknown ? assertSafeRunUrl(address, { dnsTimeoutMs: RETRY_DNS_TIMEOUT_MS }) : Promise.resolve();
         inBackground(
           lookedUp.then(() => submitCloudRun({ ...submission, timeoutMs: RETRY_SUBMIT_TIMEOUT_MS })).then(
-            (run) => follow(run.id, RETRY_POLL_MAX_WAIT_MS),
+            (run) => follow(run.id, RETRY_POLL_MAX_WAIT_MS - (isUnknown ? RETRY_DNS_TIMEOUT_MS : 0)),
             (reason) => reply(target, buildErrorResponse(url, reason)),
           ),
         );

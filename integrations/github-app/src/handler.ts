@@ -35,7 +35,7 @@ import {
   type RerunEvent,
   type CheckConclusion,
 } from './webhook.js';
-import { installationToken, type GitHubAppEnv } from './env.js';
+import { installationToken, movedTo, type GitHubAppEnv } from './env.js';
 import { updateCheckRun, getInstallationRepos, getRepo, bootstrapConfigPr, type InstallationRepo } from './github-api.js';
 import {
   previewUrlFromCommitStatus,
@@ -438,9 +438,8 @@ export function createGitHubApp() {
       note: [binding?.note, otherPreviews].filter(Boolean).join('\n\n') || undefined,
     };
 
-    const commit = { owner, repo, commitSha, installationId: body.installationId };
-    let isOlderOpen = false;
-    try {
+    const finish = async (commit: { owner: string; repo: string; commitSha: string; installationId: number }) => {
+      let isOlderOpen = false;
       let payload = buildCheckRunPayload(result);
       // With warnings the pages were compared. The Cloud API sends the result again when GitHub does not answer here.
       if (payload.conclusion === 'neutral' && !result.warnings) {
@@ -455,12 +454,22 @@ export function createGitHubApp() {
           });
         }
       }
-      const token = await installationToken(env, body.installationId);
-      await updateCheckRun(token, body.owner, body.repo, checkRunId, payload);
+      const token = await installationToken(env, commit.installationId);
+      await updateCheckRun(token, commit.owner, commit.repo, checkRunId, payload);
       // Whichever of two checks ends last looks at the other. So one that was open a moment ago is looked at again too.
       if (payload.conclusion === 'failure' || isOlderOpen) await blockWhereFailureIsHidden(env, commit);
+      return payload.conclusion;
+    };
+    const commit = { owner, repo, commitSha, installationId: body.installationId };
+    try {
+      const ended = await finish(commit).catch(async (err: unknown) => {
+        // With another owner, the repository can belong to another installation since the run began.
+        const now = /: (401|403|404)$/.test(String(err)) ? await movedTo(env, commit).catch(() => undefined) : undefined;
+        if (!now) throw err;
+        return finish({ ...now, commitSha });
+      });
       // The binding stays until it expires: the Cloud API sends a result again when it missed this answer.
-      return c.json({ completed: true, checkRunId, conclusion: payload.conclusion });
+      return c.json({ completed: true, checkRunId, conclusion: ended });
     } catch (err) {
       return c.json(
         { completed: false, error: err instanceof Error ? err.message : String(err) },
