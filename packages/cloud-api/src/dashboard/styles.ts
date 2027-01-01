@@ -281,7 +281,9 @@ main > p + .group { margin-top: var(--s5); }
 .shots :is(a, .pic) { display: block; max-height: 460px; overflow: hidden; }
 /* The size of the picture on its element keeps its room. Older pictures have none. */
 .shots .waiting { position: relative; }
-.shots .waiting:has(img:not([height])) { height: 120px; }
+.shots .waiting:has(img:not([height])) { height: 460px; }
+/* Here three of them share the width, so they are not as high. */
+@media (max-width: 56.25em) { .shots .waiting:has(img:not([height])) { height: 120px; } }
 .shots .waiting::before { content: "Loading"; display: grid; position: absolute; z-index: 1; inset: 0; place-items: start center; padding-top: var(--s5); color: var(--mute); }
 .shots img { display: block; width: 100%; height: auto; background: var(--film-line); }
 .shots .none { display: grid; place-items: center; min-height: 120px; border: 1px dashed var(--film-line); color: var(--mute); }
