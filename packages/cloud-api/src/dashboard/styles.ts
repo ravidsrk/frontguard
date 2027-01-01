@@ -86,8 +86,8 @@ body { background: var(--bg); color: var(--body); font: 400 var(--t-sm)/1.5 var(
 h1, h2, h3 { color: var(--ink); text-wrap: balance; overflow-wrap: anywhere; }
 h1 { font-size: var(--t-2xl); font-weight: 700; font-stretch: 80%; line-height: 1; letter-spacing: -0.015em; }
 h1:focus { outline: none; }
-/* After an answer the page opens at its title, with the header in view. */
-#title { scroll-margin-top: 100vh; }
+/* After an answer the page opens at its title, with the header in view if there is room for it and the message. */
+@media (min-height: 22em) { #title { scroll-margin-top: 100vh; } }
 h2 { font-size: var(--t-lg); font-weight: 650; line-height: 1.25; }
 a { color: var(--ink); text-decoration-color: var(--line-strong); text-underline-offset: 0.2em; }
 @media (hover: hover) { a:hover { text-decoration-color: currentColor; } }
@@ -319,7 +319,7 @@ label.switch { display: inline-flex; align-items: center; gap: var(--s2); min-he
 .loading .stage-inner { visibility: hidden; }
 .stage-note { margin-bottom: var(--s4); text-align: center; }
 .stage-note:empty { display: none; }
-.loading .stage-note { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; color: var(--mute); }
+.loading .stage-note { position: absolute; inset: 0; display: grid; place-items: start center; margin: 0; padding-top: var(--s7); color: var(--mute); }
 /* All pictures lie in one cell, which is as high as the highest of them. */
 .stage-inner { color-scheme: light; position: relative; display: grid; grid-template-columns: minmax(0, 1fr); width: min(100%, var(--wide, max-content)); margin: 0 auto; background: var(--sheet); }
 .swiping .stage-inner { cursor: ew-resize; touch-action: pan-y; user-select: none; }

@@ -173,6 +173,30 @@ const JOURNEYS = {
     await page.waitForTimeout(700);
     assert.ok(await page.evaluate(() => scrollY) > 500, 'Back leads to where one was');
     assert.ok(await places('/') <= 2, 'the page scrolls to where one was');
+
+    // R-1282
+    await page.getByRole('link', { name: 'What is different' }).click();
+    await page.waitForURL(/#/);
+    await page.waitForTimeout(700);
+    const { pathname } = new URL(page.url());
+    assert.ok(await page.evaluate(() => scrollY) > 500, 'a link to a section leads there');
+    assert.ok(await places(pathname) <= 3, 'the page scrolls to its section');
+  },
+  'Back leads to where one was after a link within the page': async (browser, base, faults) => {
+    const page = await open(browser, 'desktop', faults);
+    await page.goto(`${base}/docs/cli/configuration`);
+    await page.locator('.fg-docs-toc').getByRole('link', { name: 'Pages behind a login' }).click();
+    await page.waitForURL(/#/);
+    await page.waitForTimeout(300);
+    await page.mouse.wheel(0, -1500);
+    await page.waitForTimeout(300);
+    const before = await page.evaluate(() => scrollY);
+    await page.locator('.fg-docs-nav').getByRole('link', { name: 'Quick start' }).click();
+    await page.waitForURL(/quick/);
+    await page.waitForTimeout(300);
+    await page.goBack();
+    await page.waitForTimeout(500);
+    assert.equal(await page.evaluate(() => scrollY), before);
   },
   'what is chosen shows in a contrast theme': async (browser, base, faults) => {
     const page = await open(browser, 'desktop', faults, { forcedColors: 'active' });

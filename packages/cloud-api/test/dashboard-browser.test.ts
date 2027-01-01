@@ -663,6 +663,23 @@ describe('a person with a browser', () => {
     await store.deleteMonitor('ticks', 'ticks');
   });
 
+  // R-1281: at 400% zoom. Where there is room, the header is in view too.
+  it('shows after an answer what was done, in a small window too', async () => {
+    const store = getMemoryStore();
+    await store.createUser({ id: 'small', plan: 'business', githubLogin: 'small', email: 'small@example.com', createdAt: ago(9) });
+    for (const [width, height] of [[320, 256], [360, 640], [1280, 800]] as const) {
+      const { page } = await open('/dashboard/settings/keys?done=key-revoked#title', { user: 'small', width, scheme: 'light' });
+      await page.setViewportSize({ width, height });
+      const address = page.url();
+      await page.goto('about:blank');
+      await page.goto(address);
+      const message = (await page.getByText('The key is revoked.').boundingBox())!;
+      expect(message.y + message.height).toBeLessThan(height);
+      if (height > 400) expect(await page.evaluate(() => scrollY)).toBe(0);
+      await page.context().close();
+    }
+  });
+
   // R-885: the tick of a page that got a "no" meanwhile would turn it into a yes.
   it('does not keep the tick of a change that was rejected since', async () => {
     const store = getMemoryStore();

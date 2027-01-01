@@ -200,6 +200,13 @@ it.each([[390, 844], [1280, 900], [320, 568]])('has every button in its place be
     const boxes = () => page.locator('.viewer :is(button, .seg label, .slide input, .switch)').evaluateAll((all) => all.filter((el) => el.checkVisibility()).map((el) => { const { x, y } = el.getBoundingClientRect(); return [el.id || el.textContent, Math.round(x), Math.round(y)]; }));
     const before = await boxes();
     expect(await page.locator('#stage-note').innerText()).toBe('Loading');
+    // R-1284: near the top of the empty box, because its middle can lie under the question bar.
+    const gap = await page.locator('#stage-note').evaluate((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      return range.getBoundingClientRect().top - el.getBoundingClientRect().top;
+    });
+    expect(gap).toBeLessThan(80);
     if (shots) await page.screenshot({ path: join(shots, `loading-${width}.png`) });
     arrive();
     await expect.poll(() => page.locator('#stage-note').textContent()).toBe('');

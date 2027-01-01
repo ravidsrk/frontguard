@@ -24,7 +24,19 @@ export function getRouter() {
     scrollRestorationBehavior: 'instant',
     ...(nonce ? { ssr: { nonce } } : {}),
   })
+  // The option above does not reach a link to a section of another page.
+  router.subscribe('onBeforeLoad', ({ fromLocation, pathChanged }) => {
+    if (fromLocation && pathChanged) document.documentElement.style.scrollBehavior = 'auto'
+  })
   router.subscribe('onRendered', ({ fromLocation, pathChanged, hashChanged, toLocation }) => {
+    requestAnimationFrame(() => {
+      document.documentElement.style.removeProperty('scroll-behavior')
+      // The router keeps the place only of a page on which it saw a scroll, and the reader can have scrolled before it was there.
+      document.dispatchEvent(new Event('scroll'))
+    })
+    // The browser keeps no key for a plain link such as `#section`, and without one Back does not know where the reader was.
+    // Past the router, which would take it for a visit.
+    if (!history.state?.__TSR_key) History.prototype.replaceState.call(history, toLocation.state, '')
     // A link inside the site loads no page, so put the reader at the top of the new one, as a browser would.
     if (!fromLocation || !pathChanged || (hashChanged && toLocation.hash)) return
     const heading = document.querySelector<HTMLElement>('#main-content h1, h1')
