@@ -159,7 +159,7 @@ describe.each([['KV', true], ['no KV', false]])('a check after others of the sam
 
 // R-1374
 it('stays neutral when one push to several pull requests replaces several checks at once', async () => {
-  const methods = { ...KV };
+  const methods = { ...KV } as Required<KVNamespace>;
   let seed = 0;
   /** Each request of a worker takes a while of its own. */
   const lag = async () => {
