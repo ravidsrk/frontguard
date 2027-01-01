@@ -2,6 +2,15 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[12:31] Phase 7 of 7: Fix until done
+Done: first three findings of audit 68 fixed (wide pages on phones in the Playwright plugin, hidden warning about partly checked pages in the hosted service, invitations)
+Now: all hosted service tests; command line and design reviewers still working
+Next: fix their findings, full check run, audit 69
+Issues: 1599 fixed / 0 open / 3 blocked / 1 on the roadmap / 1603 total
+Checks: types and lint pass; build, full tests and browser not run since these fixes
+Decisions or problems: hosted runs take `maxHeight` and `viewportHeight`, monitors do not. Clean audits in a row: 0 of 2
+Commit: d188234d Say when a hosted check saw only part of a page, and keep better invitations open
+
 [12:18] Phase 7 of 7: Fix until done
 Done: full check run on the audit 67 fixes, everything passes
 Now: audit 68 with four fresh reviewers
