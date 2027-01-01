@@ -317,10 +317,7 @@ async function compareVisual(
 
     // Mask regions
     if (opts.maskRegions?.length) {
-      await page.evaluate(coverRectsInPage, {
-        rects: opts.maskRegions,
-        viewport: !opts.fullPage && !opts.selector,
-      });
+      await page.evaluate(opts.fullPage || opts.selector ? coverRectsInPage : coverRectsInWindow, { rects: opts.maskRegions });
     }
 
     const takeCapture = async (): Promise<Buffer> => {
@@ -768,6 +765,26 @@ async function readOptionalPageText(
     return { body: '', missing: selector };
   } catch (err) {
     return { error: `The text of ${selector} could not be read. ${firstLine(err)}` };
+  }
+}
+
+/** Covers rectangles with gray, like {@link coverRectsInPage}, but they count from the top left of the part that shows. */
+function coverRectsInWindow(arg: { rects: Array<{ x: number; y: number; width: number; height: number }> }): void {
+  const root = document.documentElement;
+  const shown = window.visualViewport;
+  // A phone shows a part of its window when something is wider than the screen. That part moves while a picture is taken, so
+  // these boxes have their place on the page, and may not make it larger.
+  const part = shown && window.innerWidth - shown.width > 0.5 ? shown : null;
+  const isRtl = getComputedStyle(document.body ?? root).direction === 'rtl';
+  const [left, top] = part ? [part.pageLeft, part.pageTop] : [0, 0];
+  for (const { x, y, ...size } of arg.rects) {
+    const width = part ? Math.min(size.width, (isRtl ? root.clientWidth : root.scrollWidth) - left - x) : size.width;
+    const height = part ? Math.min(size.height, root.scrollHeight - top - y) : size.height;
+    if (width <= 0 || height <= 0) continue;
+    const box = document.createElement('div');
+    box.setAttribute('data-frontguard-mask-region', 'true');
+    box.style.cssText = `position:${part ? 'absolute' : 'fixed'};left:${left + x}px;top:${top + y}px;width:${width}px;height:${height}px;margin:0;background:#808080;z-index:999999;pointer-events:none;`;
+    root.appendChild(box);
   }
 }
 

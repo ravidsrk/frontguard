@@ -178,36 +178,21 @@ export async function seedRandomBeforeLoad(
 /**
  * Covers rectangles with grey. Coordinates count from the top left of the
  * page, so the boxes are right in a full-page shot of a scrolled page too.
- * With `viewport` they count from the top left of the visible part.
  */
-export function coverRectsInPage(arg: {
-  rects: Array<{ x: number; y: number; width: number; height: number }>;
-  viewport?: boolean;
-}): void {
+export function coverRectsInPage(arg: { rects: Array<{ x: number; y: number; width: number; height: number }> }): void {
   const root = document.documentElement;
   // An absolute box past the page edge would make the page, and the shot, larger.
   const pageWidth = Math.max(root.scrollWidth, document.body?.scrollWidth ?? 0);
   const pageHeight = Math.max(root.scrollHeight, document.body?.scrollHeight ?? 0);
   // A page that reads from right to left grows to the left, and its picture begins there.
-  const isRtl = getComputedStyle(document.body ?? root).direction === 'rtl';
-  const shown = window.visualViewport;
-  // A phone shows a part of its window when something is wider than the screen. That part moves while a picture is taken, so
-  // these boxes have their place on the page.
-  const isPart = arg.viewport && shown && window.innerWidth - shown.width > 0.5;
-  const isFixed = arg.viewport && !isPart;
-  const start = isPart ? shown.pageLeft : isRtl && !isFixed ? root.clientWidth - root.scrollWidth : 0;
-  const top = isPart ? shown.pageTop : 0;
-  const right = isRtl ? root.clientWidth : pageWidth;
+  const start = getComputedStyle(document.body ?? root).direction === 'rtl' ? root.clientWidth - root.scrollWidth : 0;
   for (const rect of arg.rects) {
-    let { width, height } = rect;
-    if (!isFixed) {
-      width = Math.min(width, right - start - rect.x);
-      height = Math.min(height, pageHeight - top - rect.y);
-      if (width <= 0 || height <= 0) continue;
-    }
+    const width = Math.min(rect.width, pageWidth - rect.x);
+    const height = Math.min(rect.height, pageHeight - rect.y);
+    if (width <= 0 || height <= 0) continue;
     const box = document.createElement('div');
     box.setAttribute('data-frontguard-mask-region', 'true');
-    box.style.cssText = `position:${isFixed ? 'fixed' : 'absolute'};left:${start + rect.x}px;top:${top + rect.y}px;width:${width}px;height:${height}px;margin:0;background:#808080;z-index:999999;pointer-events:none;`;
+    box.style.cssText = `position:absolute;left:${start + rect.x}px;top:${rect.y}px;width:${width}px;height:${height}px;margin:0;background:#808080;z-index:999999;pointer-events:none;`;
     root.appendChild(box);
   }
 }
