@@ -658,12 +658,15 @@ async function compareVisual(
             };
             if (eb.width <= 0 || eb.height <= 0) continue;
 
-            const ix = Math.max(0, Math.min(cb.x + cb.width, eb.x + eb.width) - Math.max(cb.x, eb.x));
-            const iy = Math.max(0, Math.min(cb.y + cb.height, eb.y + eb.height) - Math.max(cb.y, eb.y));
+            // In whole pixels, as the changed area is. Or a button of 101.7 px overlaps it less than the box around does.
+            const [left, top] = [Math.floor(eb.x), Math.floor(eb.y)];
+            const [right, bottom] = [Math.ceil(eb.x + eb.width), Math.ceil(eb.y + eb.height)];
+            const ix = Math.max(0, Math.min(cb.x + cb.width, right) - Math.max(cb.x, left));
+            const iy = Math.max(0, Math.min(cb.y + cb.height, bottom) - Math.max(cb.y, top));
             const overlap = ix * iy;
             if (overlap <= 0) continue;
 
-            const elArea = eb.width * eb.height;
+            const elArea = (right - left) * (bottom - top);
             const iou = overlap / (clusterArea + elArea - overlap);
 
             if (

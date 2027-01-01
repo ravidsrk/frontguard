@@ -165,11 +165,25 @@ Then run `npm run db:migrate:local`, sign in at `http://localhost:8787/auth/gith
 `http://localhost:8787/dashboard`. `production` makes the API check that key. With any other value it takes every key and
 gives each an account of its own, so its runs are not in your dashboard. A run also needs `DAYTONA_API_KEY`; without it, runs fail and everything else works.
 
-Each account starts on the Free plan, which has no monitors. Nobody can buy a plan on your own server, so give your account the
-Business plan. For the deployed database, write `--remote` in place of `--local`:
+Each account starts on the Free plan, which has no monitors. Unless you set up Stripe, nobody can buy a plan on your own server, so
+give your account the Business plan. That plan belongs to a team, so first create one team in the dashboard. Then save this as `plan.sql`,
+with your GitHub name in both places:
+
+```sql
+UPDATE users SET plan = 'business' WHERE github_login = 'your-github-name';
+UPDATE teams SET plan = 'business' WHERE id IN
+  (SELECT team_id FROM team_members JOIN users ON users.id = user_id WHERE role = 'owner' AND github_login = 'your-github-name');
+```
 
 ```sh
-npx wrangler d1 execute frontguard --local --command "UPDATE users SET plan = 'business' WHERE github_login = 'your-github-name'"
+npx wrangler d1 execute frontguard --local --file plan.sql
+```
+
+For the deployed database, write `--remote` in place of `--local`. In the self-host container the database is in another folder:
+
+```sh
+docker compose cp plan.sql cloud-api:/tmp/plan.sql
+docker compose exec cloud-api wrangler d1 execute frontguard --local --persist-to /data/wrangler --file /tmp/plan.sql
 ```
 
 `npm run db:migrate:local` applies pending migrations to the local database,

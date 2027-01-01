@@ -110,6 +110,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The Playwright plugin named the page around a changed button instead of the button when its width was a part of a pixel.
 - Redacting a very long text made of web tokens took several seconds. It takes a fraction of a second.
 - On computers that draw letters with colored edges, such as GitHub's Ubuntu runners, a link or small text in a new color passed without a word. It is listed now. Text that only moved by a part of a pixel no longer fails a page there.
 - The toolbar of the report and the list of monitors no longer wrap in a window of about 900 px on computers that round the width of letters.

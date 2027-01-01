@@ -381,6 +381,25 @@ describe.skipIf(skipBrowserTests)('visualTest real-browser integration', () => {
     }
   }, 60_000);
 
+  // R-1363
+  it('names the button and not the page around it when its width is a part of a pixel', async () => {
+    const page = await browser.newPage({ viewport: { width: 400, height: 300 } });
+    const html = (width: number, color: string) =>
+      `<body style="margin:0"><main><section><p>Cart</p><button class="pay" style="border:0;width:${width}px;height:40px;background:${color}"></button></section></main>`;
+    try {
+      for (const width of [102, 101.4, 101.7, 98.55]) {
+        const options = { baselineDir, selector: 'main', threshold: 0.001 };
+        await page.setContent(html(width, '#2563eb'));
+        await visualTest(page, `pay-${width}`, { ...options, update: true });
+        await page.setContent(html(width, '#dc2626'));
+        const result = await visualTest(page, `pay-${width}`, options);
+        expect(result.clusters?.map((cluster) => cluster.targetSelector), `${width}px`).toEqual(['button.pay']);
+      }
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
   // R-1289, R-1293
   it('leaves what a mask hides out of the text, and stops at a mask that the browser cannot read', async () => {
     const options = { baselineDir, mask: ['.live'], textSnapshot: { markdown: '#notes' } };
