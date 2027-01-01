@@ -21,6 +21,7 @@ describe('isProduction (SEC-6)', () => {
 
   it('is true only when ENVIRONMENT=production', () => {
     expect(isProduction({ ENVIRONMENT: 'production' })).toBe(true);
+    expect(isProduction({ ENVIRONMENT: 'Production ' })).toBe(true);
     expect(isProduction({ ENVIRONMENT: 'staging' })).toBe(false);
     expect(isProduction(undefined)).toBe(false);
   });

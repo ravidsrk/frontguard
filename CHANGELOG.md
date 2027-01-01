@@ -110,6 +110,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Terminal: after a run with only new pages, the next step no longer speaks of changes to compare.
+- Dashboard: a monitor that needs a look keeps its place in the list when you pause it.
+- The email at 80% of the monthly runs says what happens at 100%, and no longer advises to upgrade where nothing can be bought.
+- GitHub App: several pull requests with one commit are no longer blocked when the app has no API key. Each check blocked because another one was still open.
+- Self-hosted API: the container stops with a message when `SCHEDULE_SECONDS` is not a whole number, or `ENVIRONMENT` is neither `production` nor `development`. Before, monitors never ran, or every API key was taken.
+- Dashboard: sites that are not checked are listed right after those that need a look.
 - A run that finds pages by following links names the pages that are too many links away. Before, it left them out without a word and could pass although one of them was broken. Raise `discover.maxDepth` or list your pages under `routes`.
 - After a search in the docs, the keyboard goes on from the section you chose.
 - GitHub App: a commit that belongs to several pull requests and gets no preview no longer stays blocked.

@@ -97,7 +97,8 @@ export function getStore(env: Bindings | undefined): Store {
 
 /** Returns true when the deployment is explicitly marked production (SEC-6). */
 export function isProduction(env: Bindings | undefined): boolean {
-  return env?.ENVIRONMENT === 'production';
+  // A slip in the spelling must not switch the check of API keys off.
+  return env?.ENVIRONMENT?.trim().toLowerCase() === 'production';
 }
 
 /**

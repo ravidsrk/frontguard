@@ -117,4 +117,13 @@ describe('docker-entrypoint.sh', () => {
     expect(status).toBe(1);
     expect(calls).not.toContain('server');
   });
+
+  it.each([
+    ['SCHEDULE_SECONDS', 'abc'], ['SCHEDULE_SECONDS', '15 min'], ['SCHEDULE_SECONDS', '-5'], ['SCHEDULE_SECONDS', '0'],
+    ['ENVIRONMENT', 'Production'], ['ENVIRONMENT', 'prod'],
+  ])('does not start with %s=%s, which would leave work or checks out', (name, value) => {
+    const { status, calls } = boot(0, { [name]: value });
+    expect(status).toBe(1);
+    expect(calls).toEqual([]);
+  });
 });

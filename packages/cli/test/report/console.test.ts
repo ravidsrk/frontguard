@@ -242,6 +242,14 @@ describe('ConsoleReporter', () => {
     ]);
   });
 
+  it('does not speak of changes when every page is new', () => {
+    new ConsoleReporter().onComplete(makeRunResult([makeDiff({ status: 'new', diffPercentage: 0 })]));
+    expect(collectOutput(logSpy).trim().split('\n').slice(-3, -1)).toEqual([
+      '  Next: open the report to look at each one.',
+      '  If they look right, save them as baselines:',
+    ]);
+  });
+
   it('ends a failing run in CI with the page that says how to approve there', () => {
     const lastLines = (): string[] => collectOutput(logSpy).trim().split('\n').slice(-3);
     const regression = makeRunResult([makeDiff({ status: 'regression', diffPercentage: 40 })]);

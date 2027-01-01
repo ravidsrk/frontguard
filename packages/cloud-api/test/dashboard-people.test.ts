@@ -454,6 +454,16 @@ describe('a monitor that is not checked', () => {
     expect((await visit('/dashboard/monitors/m1')).doc.querySelector('.facts')?.textContent).toMatch(/Not checked[^]*Stopped/);
   });
 
+  it('keeps its place in the list when it is paused', async () => {
+    const store = getMemoryStore();
+    for (const id of ['a', 'b', 'c']) await store.createMonitor(monitor({ id: `m${id}`, name: `Shop ${id}`, lastStatus: id === 'b' ? 'regression' : 'passed' }));
+    const names = async () => [...(await visit('/dashboard')).doc.querySelectorAll('.mname')].map((el) => el.textContent);
+    const before = await names();
+    expect(before[0]).toBe('Shop b');
+    await store.updateMonitor('mb', { enabled: false });
+    expect(await names()).toEqual(before);
+  });
+
   it('is told apart from those that are, when only one team has used up its minutes', async () => {
     const store = getMemoryStore();
     for (const id of ['a', 'b']) {
@@ -466,6 +476,8 @@ describe('a monitor that is not checked', () => {
     expect(doc.querySelector('h1')?.textContent).toBe('1 of 2 sites is not checked');
     expect(doc.querySelector('.notice')?.textContent).toContain("Not checked. The Business plan's 3000 sandbox minutes for this month are used up.");
     const rows = [...doc.querySelectorAll('tbody tr')].map((tr) => tr.textContent!);
+    // It is the one of the title, so it is first.
+    expect(rows[0]).toContain('Shop b');
     expect(rows.find((text) => text.includes('Shop a'))).toContain('every');
     expect(rows.find((text) => text.includes('Shop b'))).toContain('Not checked');
   });

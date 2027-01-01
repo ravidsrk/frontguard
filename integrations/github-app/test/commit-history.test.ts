@@ -157,8 +157,10 @@ describe.each([['KV', true], ['no KV', false]])('a check after others of the sam
   });
 });
 
-// R-1374
-it('stays neutral when one push to several pull requests replaces several checks at once', async () => {
+// R-1374, R-1378
+it.each(['replaces several checks at once', 'opens several checks without an API key'])('stays neutral when one push to several pull requests %s', async (what) => {
+  const withoutKey = what.includes('without');
+  if (withoutKey) hasKey = false;
   const methods = { ...KV } as Required<KVNamespace>;
   let seed = 0;
   /** Each request of a worker takes a while of its own. */
@@ -181,6 +183,7 @@ it('stays neutral when one push to several pull requests replaces several checks
     await Promise.all([7, 8, 9].map((number) => send('pull_request', { action: 'synchronize', number, pull_request: { head: { sha: SHA, ref: 'feature', repo }, base: { ref: `b${number}`, repo }, html_url: 'x' } })));
     await wait();
     ends.push(checks.at(-1)?.conclusion);
+    if (withoutKey) expect(checks.at(-1)?.output?.summary).not.toContain('under way');
   }
   expect(ends).toEqual(Array(12).fill('neutral'));
 });

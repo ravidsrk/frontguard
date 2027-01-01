@@ -725,10 +725,13 @@ export class ConsoleReporter implements Reporter {
 
     // This machine can only save a baseline that fits the others if it has the same system.
     const inCi = isCi() || fromAnotherSystem(result);
-    const note = result.summary.regressions > 0 ? setupNote(result) : undefined;
+    const changed = result.summary.regressions > 0;
+    const note = changed ? setupNote(result) : undefined;
     if (note) console.log(`  ${note.join(' ')}\n`);
-    console.log(`  Next: ${isCi() ? 'download' : 'open'} the report to compare each one.`);
-    console.log(`  If a change is right, ${inCi ? 'here is how to save it as the baseline in CI' : 'save it as the baseline'}:`);
+    console.log(`  Next: ${isCi() ? 'download' : 'open'} the report to ${changed ? 'compare' : 'look at'} each one.`);
+    console.log(changed
+      ? `  If a change is right, ${inCi ? 'here is how to save it as the baseline in CI' : 'save it as the baseline'}:`
+      : `  If they look right, ${inCi ? 'here is how to save them as baselines in CI' : 'save them as baselines'}:`);
     console.log(`    ${chalk.cyan(inCi ? approveInCiUrl(result) : `${CLI_COMMAND} review --confirm-baselines`)}`);
     console.log('');
   }

@@ -358,8 +358,8 @@ export function renderDashboard(
   const stopped = monitors.filter((m) => notChecked[m.id]);
   const paused = monitors.filter((m) => !m.enabled && !notChecked[m.id]).length;
   const watched = monitors.filter((m) => m.enabled && !notChecked[m.id]);
-  const isToLook = (m: Monitor): boolean => !notChecked[m.id] && m.enabled && (isFailing(states.get(m.id)!) || (notCompared[m.id] ?? 0) > 0);
-  const failing = monitors.filter(isToLook).length;
+  const isToLook = (m: Monitor): boolean => !notChecked[m.id] && (isFailing(states.get(m.id)!) || (notCompared[m.id] ?? 0) > 0);
+  const failing = watched.filter(isToLook).length;
   const waiting = watched.filter((m) => states.get(m.id) === 'waiting').length;
   const sites = count(monitors.length, 'site');
   const verdict =
@@ -395,8 +395,9 @@ export function renderDashboard(
       : `${notes.length > 0 ? `${notes.join(', ')}. ` : ''}Each site is compared with what you last accepted, or else with ${fixedBaseline ? 'the oldest screenshots it still has' : 'the last check that passed'}.`;
 
   const hiddenCsrf = csrfInput(security?.csrfToken);
-  // Those of the title first. In a long list nobody would find them.
-  const rows = [...monitors.filter(isToLook), ...monitors.filter((m) => !isToLook(m))].map((m) => {
+  // Those of the title first. In a long list nobody would find them. Paused or not, or the row would jump away at a press of Pause.
+  const rank = (m: Monitor): number => (isToLook(m) ? 0 : notChecked[m.id] ? 1 : 2);
+  const rows = [...monitors].sort((a, b) => rank(a) - rank(b)).map((m) => {
     const mid = encodePathSegment(m.id);
     const name = escapeHtml(m.name);
     const actions = sessioned

@@ -218,6 +218,15 @@ const JOURNEYS = {
       await page.waitForFunction(() => document.activeElement?.id === location.hash.slice(1));
       const { top } = await page.evaluate(() => document.activeElement.getBoundingClientRect().toJSON());
       assert.ok(top >= 0 && top < 400, `the section is at ${top} px on the ${device}`);
+      // Two pages can name a section alike, and then only the path changes.
+      await openReady(page, `${base}/docs/ci-cd/index#exit-codes`);
+      if (await all.isVisible()) await all.click();
+      await page.getByLabel('Search the docs').fill('exit codes');
+      const result = page.locator('a[href="/docs/cli/commands#exit-codes"]').first();
+      await result.focus();
+      await page.keyboard.press('Enter');
+      await page.waitForURL(/commands#exit-codes/);
+      await page.waitForFunction(() => document.activeElement?.id === 'exit-codes');
       await page.context().close();
     }
   },

@@ -28,7 +28,7 @@ export function getRouter() {
   router.subscribe('onBeforeLoad', ({ fromLocation, pathChanged }) => {
     if (fromLocation && pathChanged) document.documentElement.style.scrollBehavior = 'auto'
   })
-  router.subscribe('onRendered', ({ fromLocation, pathChanged, hashChanged, toLocation }) => {
+  router.subscribe('onRendered', ({ fromLocation, pathChanged, toLocation }) => {
     requestAnimationFrame(() => {
       document.documentElement.style.removeProperty('scroll-behavior')
       // The router keeps the place only of a page on which it saw a scroll, and the reader can have scrolled before it was there.
@@ -40,7 +40,7 @@ export function getRouter() {
     // A link inside the site loads no page, so put the reader at the top of the new one, as a browser would.
     if (!fromLocation || !pathChanged) return
     // With a section in the link, at that section: the router scrolls to it and leaves the focus in the menu.
-    const section = hashChanged && toLocation.hash ? document.getElementById(toLocation.hash) : null
+    const section = toLocation.hash ? document.getElementById(toLocation.hash) : null
     const heading = section ?? document.querySelector<HTMLElement>('#main-content h1, h1')
     if (!heading) return
     heading.tabIndex = -1

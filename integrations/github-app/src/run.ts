@@ -363,15 +363,19 @@ type Ending = Pick<EndingCheck, 'reason' | 'conclusion' | 'detailsUrl' | 'isRepa
 
 const REPLACED = 'A newer check of this commit replaced this one.';
 
+const BLOCKS_UNTIL_TESTED = 'so this one blocks until the commit is tested again: re-run this check, or push a new commit.';
+
+const STILL_UNDER_WAY = `An earlier check of this commit is still under way, ${BLOCKS_UNTIL_TESTED}`;
+
 /**
  * What the checks of a commit have said. GitHub looks at the newest check only, and lets `neutral` pass, so a check that
  * compared nothing must not take the place of one that did, or that blocked.
  */
 export function whatStands(checks: ListedCheck[]): { /** The last result of a comparison. */ compared?: 'success' | 'failure'; isBlocked: boolean; /** One can still get a result. */ isOpen: boolean } {
-  // One that was replaced says nothing of its own: what it blocked for is in the list too. Two workers can replace several at
-  // once, and each blocks because of the other.
-  const isReplaced = ({ conclusion, output }: ListedCheck) => conclusion === 'action_required' && Boolean(output?.summary?.includes(REPLACED));
-  const said = checks.filter((check) => check.status === 'completed' && !isReplaced(check)).sort((a, b) => a.id - b.id).flatMap(({ conclusion }) => conclusion ?? []);
+  // One that blocks because of another says nothing of its own: the other is in the list too. Two that end at once can each
+  // block because of the other.
+  const isBecauseOfAnother = ({ conclusion, output }: ListedCheck) => conclusion === 'action_required' && Boolean(output?.summary?.includes(BLOCKS_UNTIL_TESTED));
+  const said = checks.filter((check) => check.status === 'completed' && !isBecauseOfAnother(check)).sort((a, b) => a.id - b.id).flatMap(({ conclusion }) => conclusion ?? []);
   const compared = said.filter((conclusion): conclusion is 'success' | 'failure' => conclusion === 'success' || conclusion === 'failure').at(-1);
   return { compared, isBlocked: said.some((conclusion) => !['success', 'neutral', 'skipped'].includes(conclusion)), isOpen: checks.some(({ status }) => status !== 'completed') };
 }
@@ -387,32 +391,31 @@ export const NOTHING_COMPARED_AFTER_FAILURE =
 
 /**
  * Two checks of a commit can be open at once, and the older one can end last. When it fails, a newer one that has ended as
- * `neutral` must not hide that. Changes the newest check of the commit if so, and does nothing otherwise.
+ * `neutral` must not hide that. When it has nothing to say, a newer one must not go on blocking because of it. Changes the
+ * newest check of the commit if so, and does nothing otherwise. Whichever of the two ends last has to call it.
  */
-export async function blockWhereFailureIsHidden(env: GitHubAppEnv, target: CheckedCommit): Promise<void> {
+export async function lookAgainAtNewest(env: GitHubAppEnv, target: CheckedCommit): Promise<void> {
   const checks = (await checksOf(env, target)).sort((a, b) => a.id - b.id);
   const newest = checks.at(-1);
-  if (newest?.conclusion !== 'neutral' || whatStands(checks.slice(0, -1)).compared !== 'failure') return;
-  await updateCheckRun(await installationToken(env, target.installationId!), target.owner, target.repo, newest.id, {
-    ...buildCheckRunPayload({
-      commitSha: target.commitSha,
-      status: 'completed',
-      conclusion: 'action_required',
-      title: newest.output?.title ?? undefined,
-      summary: newest.output?.summary ?? undefined,
-      note: NOTHING_COMPARED_AFTER_FAILURE,
-    }),
-  });
+  const before = whatStands(checks.slice(0, -1));
+  const summary = newest?.output?.summary ?? undefined;
+  const change = async (conclusion: 'action_required' | 'neutral', text: Pick<CheckRunInput, 'summary' | 'note'>) =>
+    updateCheckRun(await installationToken(env, target.installationId!), target.owner, target.repo, newest!.id, {
+      ...buildCheckRunPayload({ commitSha: target.commitSha, status: 'completed', conclusion, title: newest!.output?.title ?? undefined, ...text }),
+    });
+  if (newest?.conclusion === 'neutral' && before.compared === 'failure') {
+    await change('action_required', { summary, note: NOTHING_COMPARED_AFTER_FAILURE });
+  } else if (newest?.conclusion === 'action_required' && summary?.includes(STILL_UNDER_WAY) && !before.compared && !before.isBlocked && !before.isOpen) {
+    await change('neutral', { summary: summary.replace(STILL_UNDER_WAY, '').trim() });
+  }
 }
-
-const BLOCKS_UNTIL_TESTED = 'so this one blocks until the commit is tested again: re-run this check, or push a new commit.';
 
 /** Why a check may not end as `neutral`, if it may not. Throws when GitHub does not say what the earlier ones were. */
 async function whyNotNeutral(env: GitHubAppEnv, target: CheckTarget, { isRepair }: Ending): Promise<string | undefined> {
   if (target.checkRunId == null || target.installationId == null) return undefined;
   const { compared, isBlocked, isOpen } = await retried(() => whatStoodBefore(env, target, target.checkRunId!));
   if (compared === 'failure') return `An earlier check of this commit failed, ${BLOCKS_UNTIL_TESTED}`;
-  if (isOpen) return `An earlier check of this commit is still under way, ${BLOCKS_UNTIL_TESTED}`;
+  if (isOpen) return STILL_UNDER_WAY;
   if (isRepair) return undefined;
   if (isBlocked) return `An earlier check of this commit could not be done, ${BLOCKS_UNTIL_TESTED}`;
   return compared ? `An earlier check of this commit has compared its pages, ${BLOCKS_UNTIL_TESTED}` : undefined;
@@ -428,13 +431,19 @@ async function tellNoRun(env: GitHubAppEnv, target: CheckTarget, ending: Ending)
     console.error(`[github-app] Check Run ${target.checkRunId} stays open, because the earlier ones are not known: ${errorText(err)}`);
     return false;
   }
-  return updateCheck(env, target, {
+  const isTold = await updateCheck(env, target, {
     status: 'completed',
     conclusion: why ? 'action_required' : conclusion,
     title: 'Visual check did not run',
     summary: [reason, why].filter(Boolean).join('\n\n'),
     detailsUrl,
   });
+  if (isTold && target.installationId != null && (why ? why === STILL_UNDER_WAY : conclusion === 'neutral')) {
+    await lookAgainAtNewest(env, target).catch((err: unknown) => {
+      console.warn(`[github-app] The newest check of ${target.commitSha} was not looked at again: ${errorText(err)}`);
+    });
+  }
+  return isTold;
 }
 
 /** An ending that blocks a required check until somebody has done what the reason says. */

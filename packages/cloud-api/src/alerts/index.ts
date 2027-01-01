@@ -508,10 +508,7 @@ export async function sendUsageWarningEmail(
   const subject = `[Frontguard] ${pct}% of monthly runs used on the ${data.plan} plan`;
   const html = `<h2>${pct}% of your monthly run quota is used</h2>
 <p>Your <strong>${escapeHtml(data.plan)}</strong> plan has used <strong>${data.used}</strong> of <strong>${data.limit}</strong> runs this month (${pct}%).</p>
-<p>${data.tier === 95
-    ? 'You are about to hit your monthly limit. Additional runs will be rejected once you reach 100%.'
-    : "You're approaching your monthly limit. Consider upgrading to avoid interruption."}
-</p>
+<p>${data.used >= data.limit ? 'Further runs are rejected until next month.' : 'At 100%, further runs are rejected until next month.'}</p>
 <p><a href="https://frontguard.dev/pricing">About paid plans</a></p>`;
   return postEmail(env, { to: recipients, subject, html, tags: [{ name: 'kind', value: `usage-${tone}` }] }, fetchImpl);
 }

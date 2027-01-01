@@ -45,7 +45,7 @@ import {
 } from './preview-url.js';
 import { retried } from './retry.js';
 import { carryOver, decideMergeGroup, type MergeGroupEvent } from './merge-group.js';
-import { blockWhereFailureIsHidden, isWaiting, leaveCommit, otherPreviewsNote, startPending, NOTHING_COMPARED_AFTER_FAILURE, startRun, sweepPending, whatStoodBefore, type LeftCommit } from './run.js';
+import { lookAgainAtNewest, isWaiting, leaveCommit, otherPreviewsNote, startPending, NOTHING_COMPARED_AFTER_FAILURE, startRun, sweepPending, whatStoodBefore, type LeftCommit } from './run.js';
 import { recallCheckRunBinding, recallPreviews, rememberPreviewUrlDurable } from './state.js';
 
 export type { GitHubAppEnv, KVNamespace } from './env.js';
@@ -457,7 +457,7 @@ export function createGitHubApp() {
       const token = await installationToken(env, commit.installationId);
       await updateCheckRun(token, commit.owner, commit.repo, checkRunId, payload);
       // Whichever of two checks ends last looks at the other. So one that was open a moment ago is looked at again too.
-      if (payload.conclusion === 'failure' || isOlderOpen) await blockWhereFailureIsHidden(env, commit);
+      if (payload.conclusion === 'failure' || payload.conclusion === 'neutral' || isOlderOpen) await lookAgainAtNewest(env, commit);
       return payload.conclusion;
     };
     const commit = { owner, repo, commitSha, installationId: body.installationId };

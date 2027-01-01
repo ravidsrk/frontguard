@@ -21,6 +21,20 @@ mkdir -p "$PERSIST_DIR"
 # Fail closed when production is active (default) and DASHBOARD_SESSION_SECRET
 # is unset, too short, or matches a known weak placeholder.
 RUNTIME_ENV="${ENVIRONMENT:-production}"
+case "$RUNTIME_ENV" in
+  production|development) ;;
+  *)
+    echo "[frontguard-api] ERROR: ENVIRONMENT must be production or development, not '$RUNTIME_ENV'. development takes every API key" >&2
+    exit 1
+    ;;
+esac
+SCHEDULE_SECONDS="${SCHEDULE_SECONDS:-900}"
+case "$SCHEDULE_SECONDS" in
+  *[!0-9]*|0*)
+    echo "[frontguard-api] ERROR: SCHEDULE_SECONDS must be a whole number of seconds from 1 on, not '$SCHEDULE_SECONDS'" >&2
+    exit 1
+    ;;
+esac
 if [ "$RUNTIME_ENV" = "production" ]; then
   SECRET_LEN=$(printf '%s' "${DASHBOARD_SESSION_SECRET:-}" | wc -c | tr -d ' ')
   if [ -z "${DASHBOARD_SESSION_SECRET:-}" ] \
@@ -98,7 +112,6 @@ fi
 
 # The same schedule as the cron trigger in wrangler.toml. The path only answers
 # requests to localhost, and only when all the work is done. Not with fetch, which gives up after five minutes.
-SCHEDULE_SECONDS="${SCHEDULE_SECONDS:-900}"
 (
   while sleep "$SCHEDULE_SECONDS"; do
     node -e "const failed = (why) => console.error('[frontguard-api] scheduled work failed:', why); require('node:http').get('http://localhost:8787/cdn-cgi/handler/scheduled', (r) => { r.resume(); if (r.statusCode >= 300) failed('HTTP ' + r.statusCode); }).on('error', (err) => failed(err.message || err.code))"

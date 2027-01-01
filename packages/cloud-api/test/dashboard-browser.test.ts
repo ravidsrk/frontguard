@@ -1406,7 +1406,12 @@ describe('a person with a browser', () => {
   // R-1347
   it('shows the label of a required field that is empty', async () => {
     const { page } = await open('/dashboard', { width: 360, height: 740, scheme: 'light' });
+    const add = page.locator('details.add');
+    // R-1383
+    const room = () => add.evaluate((el) => el.nextElementSibling!.getBoundingClientRect().top - el.getBoundingClientRect().bottom);
+    expect(await room()).toBeGreaterThanOrEqual(16);
     await page.getByText('Add a monitor').click();
+    expect(await room()).toBeGreaterThanOrEqual(16);
     await page.getByRole('button', { name: 'Create monitor' }).click();
     const field = page.locator('input:focus');
     await page.waitForTimeout(600);
