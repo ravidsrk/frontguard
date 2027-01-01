@@ -2,7 +2,7 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
-[14:20] Phase 7 of 7: Fix until done
+[14:16] Phase 7 of 7: Fix until done
 Done: audit 69 found 12 problems (R-1414 to R-1425), all fixed. `maxHeight` and `viewportHeight` are gone from hosted runs again, because they broke the monitors of the same project. Covers of `ignore` and `maskRegions` now lie over open dialogs. Full gate g73 at c6f48a28.
 Now: audit 70 with four fresh reviewers
 Next: fix what they find. Two clean audits in a row are needed, 0 so far
