@@ -125,6 +125,11 @@ const DELETES = /^(?:[Dd]elete|[Rr]emove|[Dd]estroy|[Tt]rash|[Uu]nsubscribe|DELE
 const hasId = (part: string): boolean => /\d/.test(part.replace(/%[\da-f]{2}/gi, '')) && !/^(?:v\d[\d.]*|\d+(?:\.\d+)+)$/i.test(part);
 
 const ARTICLES = /^(?:blog|news|posts?|articles?|guides?|docs|help|magazin|magazine)$/i;
+/** With a login, the others can be parts of an admin page, such as `/posts/delete-all-drafts`. */
+const READ_ONLY = /^(?:blog|guides?|help|magazin|magazine)$/i;
+const ADMIN = /^(?:admin|dashboard|manage|cms)$/i;
+/** Files of older apps, such as `delete.php`, `deleteuser.php` and `user_delete.php`. */
+const DELETING_FILE = /^[\w-]*(?:delete|remove|destroy|unsubscribe)(?!d)[\w-]*\.(?:php|aspx?|jsp|cgi|do)$/i;
 
 /**
  * Older apps act on a link such as `/delete/7`. Without an id it can be a page of docs, which does no harm unless there is a
@@ -136,23 +141,26 @@ export function deletesSomething(name: string, hasLogin: boolean): boolean {
   if (query.split(/[&=]/).some((part) => DELETES.test(part))) return true;
   const parts = [...path.split('/'), ...hash.split(/[#/?&=]/)].filter(Boolean);
   return parts.some((part, i) => {
+    if (DELETING_FILE.test(part)) return true;
+    const isBeforeId = [...parts.slice(i + 1), ...query.split(/[&=]/)].some(hasId);
+    if (isBeforeId && /[-_](?:delete|remove|destroy)$/i.test(part)) return true;
     const [verb] = DELETES.exec(part) ?? [];
     if (!verb) return false;
-    if (/^\w+\.(?:php|aspx?|jsp|cgi|do)$/.test(part)) return true;
     if (/^trash[-_]?(?:can|bag|bin)s?(?![a-z])/i.test(part)) return false;
     const before = parts.slice(0, i);
+    const isText = (it: string): boolean => (hasLogin ? READ_ONLY : ARTICLES).test(it) && !before.some((folder) => ADMIN.test(folder));
     const words = part.slice(verb.length).replace(/\.[a-z]+$/, '').split(/[-_.]|(?=[A-Z][a-z])/).filter(Boolean);
     const nouns = words.filter((word) => !/\d/.test(word)).length;
-    if (parts.slice(i + 1).some(hasId) || (nouns < 2 && words.length > nouns)) return true;
-    const isArticle = before.some((it) => ARTICLES.test(it));
+    if (isBeforeId || (nouns < 2 && words.length > nouns)) return true;
+    const isArticle = before.some(isText);
     // Its own id, such as in `delete-blog-post-12`, but not the year of an article.
     if (words.some((word) => hasId(word) && !(isArticle && /^(?:19|20)\d\d$/.test(word)))) return true;
     if (nouns < 2 && before.some(hasId)) return true;
     // The usual page of what is in the trash, such as `/mail/trash`.
-    if (/^trash$/i.test(part) && parts.length < 3) return false;
+    if (/^trash$/i.test(part) && i === parts.length - 1 && i < 2) return false;
     if (nouns < 2) return hasLogin;
     const year = before.findIndex((it) => /^(?:19|20)\d\d$/.test(it));
-    const isPost = year === 0 || ARTICLES.test(before[year - 1] ?? '');
+    const isPost = year === 0 || isText(before[year - 1] ?? '');
     const isDate = (it: string, at: number): boolean => isPost && at >= year && at < year + 3 && (at === year || /^\d\d?$/.test(it));
     return before.some((it, at) => hasId(it) && !isDate(it, at)) || (hasLogin && !isPost && !isArticle);
   });

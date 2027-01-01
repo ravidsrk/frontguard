@@ -33,11 +33,9 @@ const [AT, TO, FIELD] = ['\0at ', '\0to ', '\0field '];
 const [SIGN_IN, SIGN_OUT] = ['\0sign-in', '\0sign-out'];
 const OFFERS_LOGIN = /\b(?:log[ -]?in|sign[ -]?in|anmelden|einloggen|se connecter|connexion|iniciar sesi[oó]n|accedi|inloggen|logga in)\b/i;
 const OFFERS_LOGOUT = /^(?:log[ -]?out|sign[ -]?out|abmelden|ausloggen|se déconnecter|déconnexion|cerrar sesión|esci|uitloggen|logga ut)$/i;
-const OWN_PAGE = /(?:log|sign)[-_]?(?:out|off)|abmelden|account|konto|profile?(?![a-z])/i;
 
-/** What only somebody without a login is offered, and what only somebody with one is. */
-const isWayIn = (line: string): boolean => line.startsWith(AT) || line === `${FIELD}input password` || line === SIGN_IN || (line.startsWith(TO) && LOGIN.test(line));
-const isWayOut = (line: string): boolean => line === SIGN_OUT || (line.startsWith(TO) && OWN_PAGE.test(line));
+const isLink = (line: string): boolean => line.startsWith(TO);
+const offersLogin = (line: string): boolean => line.length < 60 && !line.startsWith('\0') && OFFERS_LOGIN.test(line);
 
 const placeOf = (url: string): string => {
   const { origin, pathname, hash } = new URL(url);
@@ -55,35 +53,50 @@ async function lookOf(page: Page, links: readonly string[]): Promise<Look> {
     // A clock or a counter is no other page.
     ...text.map((line) => line.replace(/\d+/g, '#')),
     ...links.map((link) => `${TO}${withoutLanguage(link.split('?')[0]!)}`),
-    ...(short.some((line) => OFFERS_LOGIN.test(line)) ? [SIGN_IN] : []),
+    ...(short.some(offersLogin) ? [SIGN_IN] : []),
     ...(short.some((line) => OFFERS_LOGOUT.test(line)) ? [SIGN_OUT] : []),
   ]);
 }
 
+/** What only the login has on a page: its address, its links and a way to log out. They are the same in every language. */
+const ownOf = (withLogin: Look, without: Look): string[] => [...withLogin].filter((line) => (line.startsWith(AT) || isLink(line) || line === SIGN_OUT) && !without.has(line));
+
 /**
- * What a page says about the login: `with` and `without` are the page at that time, and `now` is the page with the saved login
- * after the search. Texts and links change by themselves, and the saved login can hold a language or a cookie consent too,
- * which outlast it. So only what offers a login, or its end, counts.
+ * What a page says about the login. `before` is the page with the login and without at that time, and `now` both after the
+ * search. Texts change by themselves, can have the word "login" in them, and the saved login can hold a language or a cookie
+ * consent too, which outlast it. So it is mostly what only the login has that counts: whether it is left, or whether the page
+ * has nothing now that a visitor does not get.
  */
-export function loginOn(withLogin: Look, now: Look, without: Look): 'works' | 'ended' | undefined {
-  const inside = [...withLogin].filter((line) => !without.has(line));
-  const came = [...without].filter((line) => !withLogin.has(line) && now.has(line));
-  if (came.some(isWayIn)) return 'ended';
-  if (inside.some((line) => (line.startsWith(AT) || isWayOut(line)) && now.has(line))) return 'works';
-  if (came.length > 0 && inside.some(isWayOut)) return 'ended';
+export function loginOn(before: { first: Look; withLogin: Look; without: Look }, now: Look, visitor: Look): 'works' | 'ended' | undefined {
+  const { first, withLogin, without } = before;
+  const came = [...without].filter((line) => !withLogin.has(line) && now.has(line) && visitor.has(line));
+  if (came.some((line) => line.startsWith(AT) || line === `${FIELD}input password`)) return 'ended';
+  // Links that are others each time are no sign.
+  const own = ownOf(withLogin, without).filter((line) => first.has(line) && !visitor.has(line));
+  if (own.some((line) => now.has(line))) return 'works';
+  const isVisitor = [...now].every((line) => !isLink(line) || visitor.has(line));
+  if (own.length > 0 && isVisitor && came.length > 0) return 'ended';
+  if (came.some((line) => offersLogin(line) || (isLink(line) && LOGIN.test(line)))) return 'ended';
+  // In another language. A new text that visitors get too, such as the title of an article, offers nothing.
+  if (isVisitor && came.includes(SIGN_IN) && [...now].some((line) => offersLogin(line) && !withLogin.has(line) && !visitor.has(line))) return 'ended';
   // It can lead to a page of its own, such as `/session-expired`.
-  const texts = inside.filter((line) => !line.startsWith(AT));
-  return texts.length > 0 && texts.length < inside.length && !texts.some((line) => now.has(line)) ? 'ended' : undefined;
+  const inside = [...withLogin].filter((line) => !without.has(line));
+  return inside.length > 1 && inside.some((line) => line.startsWith(AT)) && !inside.some((line) => now.has(line)) ? 'ended' : undefined;
 }
 
 /** True for an app that takes a saved login only once, for the search itself. */
-const isTakenOnce = (first: Look, again: Look, without: Look): boolean => loginOn(first, again, without) === 'ended' && ![...first].some((line) => !without.has(line) && again.has(line));
+const isTakenOnce = (first: Look, again: Look, without: Look): boolean =>
+  loginOn({ first, withLogin: first, without }, again, without) === 'ended' && ![...first].some((line) => !without.has(line) && again.has(line));
+
+/** The page offers a login to somebody who should have one, and has nothing that a visitor does not get. */
+const isOutside = (withLogin: Look, without: Look): boolean =>
+  ownOf(withLogin, without).length === 0 && [...withLogin].some((line) => without.has(line) && (line === SIGN_IN || line === `${FIELD}input password` || (isLink(line) && LOGIN.test(line))));
 
 const isSame = (a: Look, b: Look): boolean => a.size === b.size && [...a].every((line) => b.has(line));
 
 const KEPT = 4;
-interface Seen { look: Look; landed: string; isLoaded: boolean }
-interface Kept { asked: string; limit: number; withLogin: Pick<Seen, 'look' | 'isLoaded'>; without?: Seen }
+interface Seen { look: Look; landed: string; isLoaded: boolean; status: number }
+interface Kept { asked: string; limit: number; first: Look; withLogin: Pick<Seen, 'look' | 'isLoaded'>; without?: Seen }
 
 /** Remembers the pages of a search as they were with the login. */
 export class LoginCheck {
@@ -109,24 +122,27 @@ export class LoginCheck {
     const first = { look: await lookOf(page, links), isLoaded };
     const [again, without] = this.pages.length < KEPT ? await Promise.all([this.look(true, asked, 500, limit), this.look(false, asked, 500, limit)]) : [];
     const withLogin = again && without && !isTakenOnce(first.look, again.look, without.look) ? again : first;
-    this.pages.push({ asked, limit, withLogin, without });
+    this.pages.push({ asked, limit, first: first.look, withLogin, without });
     if (this.pages.length > 2 * KEPT) this.pages.splice(KEPT, 1);
   }
 
   /** The page that somebody without a login sees, when the saved login has ended. */
   async endedAt(): Promise<string | undefined> {
     let [compared, same] = [0, 0];
-    for (const { asked, limit, withLogin, ...kept } of this.pages) {
+    for (const { asked, limit, first, withLogin, ...kept } of this.pages) {
       const without = kept.without ?? (await this.look(false, asked, 500, limit));
       if (!without) continue;
       compared++;
-      if (isSame(withLogin.look, without.look)) same++;
+      if (isSame(withLogin.look, without.look) || isOutside(withLogin.look, without.look)) same++;
       let landed: string | undefined;
       // An app can show its login page for a moment, and a page can have something else each time. So an end has to be seen three times.
       for (let tries = 0; tries < 3; tries++) {
-        const now = await this.look(true, asked, tries === 0 ? 100 : 1000, limit);
+        const quiet = tries === 0 ? 100 : 1000;
+        const [now, visitor = without] = await Promise.all([this.look(true, asked, quiet, limit), this.look(false, asked, quiet, limit)]);
+        // Some servers answer so to too many requests.
+        const isRefused = now?.status === 403 && without.status !== 403;
         // What an app shows while it loads can look like its login page.
-        const login = now && (now.isLoaded || !withLogin.isLoaded) ? loginOn(withLogin.look, now.look, without.look) : undefined;
+        const login = now && !isRefused && (now.isLoaded || !withLogin.isLoaded) ? loginOn({ first, withLogin: withLogin.look, without: without.look }, now.look, visitor.look) : undefined;
         if (login === 'works') return undefined;
         landed = login && now?.landed;
         if (!landed) break;
@@ -146,7 +162,7 @@ export class LoginCheck {
       const status = (await page.goto(address, { waitUntil: 'domcontentloaded', timeout: this.timeout }))?.status() ?? 200;
       if (status === 429 || status >= 500) return undefined;
       const isLoaded = (await waits(quiet, limit)).length === 0;
-      return { look: await lookOf(page, await this.readLinks(page)), landed: page.url(), isLoaded };
+      return { look: await lookOf(page, await this.readLinks(page)), landed: page.url(), isLoaded, status };
     } catch {
       return undefined;
     } finally {

@@ -348,7 +348,7 @@ export function warnAboutRedirects(shots: readonly ScreenshotResult[], { redirec
     said.push(`Instead of ${[...pages].slice(0, 5).join(', ')}${pages.size > 5 ? ` and ${pages.size - 5} more` : ''} the app showed ${shown}. ${advice}`);
   }
   if (idleLogin && said.length === 0 && (!isOpen || shots.some(({ route }) => isOpen(route.path)))) {
-    said.push(`The first pages say the same without the login in ${config.auth?.storageState}. If it holds more than settings, such as a theme, it has expired: save a new one and run this again.`);
+    said.push(`The first pages show nothing that needs the login in ${config.auth?.storageState}. If it holds more than settings, such as a theme, it has expired: save a new one and run this again.`);
   }
   for (const line of said) logger.warn(line);
   return said;

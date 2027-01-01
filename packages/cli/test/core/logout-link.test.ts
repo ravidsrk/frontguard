@@ -188,6 +188,15 @@ it.each<[string, () => NonNullable<typeof other>, string]>([
     if (path === '/bye') isLive = false;
     return isIn && isLive ? `<h1>Orders ${path}</h1>${links('/', '/a', '/bye')}<script>fetch('/news')</script>` : '<h1>Welcome</h1><input type="password">';
   }, '/bye'],
+  // R-1238
+  ['a login page without a field or a known word', () => (path, isIn) => {
+    if (path === '/bye') isLive = false;
+    return isIn && isLive ? `<h1>Orders ${path}</h1>${links('/', '/a', '/bye')}` : '<h1>Welcome</h1><button>Continue with Example</button>';
+  }, '/bye'],
+  ['the only link that goes', () => (path, isIn) => {
+    if (path === '/bye') isLive = false;
+    return `${links('/', '/a', '/bye')}${isIn && isLive ? links('/mine') : '<button>Log ind</button>'}<h1>${path}</h1>`;
+  }, '/bye'],
 ])('sees by %s that the login has ended', async (_, make, message) => {
   other = make();
   setUp('crawl', settings());
@@ -218,6 +227,15 @@ it.each<[string, () => NonNullable<typeof other>]>([
   // R-1224
   ['has other products each time', () => (path, isIn) => `${links('/', '/about', isIn ? '/account' : '/login')}<h1>${path}</h1>${path === '/' ? links(...['a', 'b', 'c', 'd', 'e', 'f'].sort(() => Math.random() - 0.5).slice(0, 3).map((name) => `/product/${name}`)) : ''}`],
   ['shows one of two versions to a new visitor', () => (path, isIn) => `${links('/', '/a', isIn ? '/account' : '/login')}<h1>${path}</h1>${seen.add(String(seen.size)).size % 2 ? '<p>Fast</p>' : '<p>Cheap</p>'}`],
+  // R-1237
+  ['has read an article on how to log in', () => (path, isIn) => {
+    if (isIn) seen.add(path);
+    return isIn ? `${links('/', '/issue/1', '/account')}<h1>${path}</h1>${seen.has('/issue/1') ? '<p>Recently viewed: Fix login on Safari</p>' : ''}` : { to: '/login' };
+  }],
+  ['has news on how to log in, for all', () => (path, isIn) => {
+    seen.add(path);
+    return `${links('/', '/news')}<h1>${path}</h1>${isIn ? '<button>Ann</button>' : '<button>Log in</button>'}${seen.has('/news') ? '<p>New: log in with a passkey</p>' : ''}`;
+  }],
   ['refuses many requests', () => () => ([7, 8, 9].includes(seen.add(String(seen.size)).size) ? { status: 429 } : `<h1>Start</h1>${links('/a', '/b')}`)],
 ])('goes on when the start page %s', async (_, make) => {
   seen.clear();
@@ -230,9 +248,11 @@ it.each<[string, () => NonNullable<typeof other>]>([
 it.each<[string, (path: string) => string | { to: string }]>([
   ['at another address', (path) => (path === '/session/new' ? '<h1>Enter</h1><input type="password">' : { to: '/session/new' })],
   ['at the same address', () => '<h1>Enter</h1><input type="password">'],
+  // R-1240: the saved state holds a cookie consent too.
+  ['without a cookie banner', () => `<h1>Enter</h1><input type="password">${hasLanguage ? '' : '<p>We use cookies</p><button>Accept</button>'}`],
 ])('says that the saved login makes no difference, with a login page %s', async (_, make) => {
   other = make;
-  const said = 'The first pages say the same without the login in auth.json. If it holds more than settings, such as a theme, it has expired';
+  const said = 'The first pages show nothing that needs the login in auth.json. If it holds more than settings, such as a theme, it has expired';
   setUp('crawl', settings());
   await save('crawl');
   expect(app.printed.join('\n')).toContain(said);
@@ -262,7 +282,7 @@ it('does not follow links that delete, says so, and checks one that has a baseli
 });
 
 it('opens a page of docs about deleting, but not with a login', () => {
-  expect(['/docs/api/delete', '/delete/7', '/items/3f2a9c1b77de/remove', '/cart?remove_item=abc', '/blog/how-to-delete', '/deleted/7', '/delete-item/1', '/deleteItem/2', '/items/7/delete.html', '/#/delete/7', '/remove-user-7', '/help/delete-account', '/removals/7', '/items/clx8f3k2p0000abcdwxyz/delete', '/items/item7/delete', '/items/7-lamp/delete', '/items/V1StGXR8_Z5jdHi6B-myT/delete', '/orders/A1024/delete', '/v1.2/delete/7.html', '/DESTROY/7', '/docs/v1.2/api/delete', '/docs/1.2/delete', '/how%20to/delete', '/products/trash-can-50', '/products/remove-stain-spray-12', '/blog/2024/remove-background-from-photo', '/blog/2024/05/delete-old-files', '/trash', '/items/2024/delete', '/trash/7', '/items/7/remove-item', '/delete-item-from-cart/7', '/items/7/deleteComment', '/trash-message/7', '/invoices/2024/8/delete-invoice', '/orders/2024/delete-order', '/orders/2024/1055/remove-order', '/users/7/remove-team-member-role', '/trashItem/7', '/items/lamp/trash', '/mail/trash', '/trash-cans/50', '/orders/2001/delete-order', '/items/7/trash-item', '/projects/7/remove-member-from-team', '/projects/7/delete-api-access-key', '/orders/2024/delete-all-old-orders', '/delete.php', '/notifications/delete-all-read-messages', '/posts/delete-blog-post-12', '/news/remove-news-item-3', '/remove-cart-item-12', '/delete-api-key-7', '/blog/remove-old-photos-2024', '/blog/delete-old-files'].map((name) => [deletesSomething(name, false), deletesSomething(name, true)])).toEqual([
+  expect(['/docs/api/delete', '/delete/7', '/items/3f2a9c1b77de/remove', '/cart?remove_item=abc', '/blog/how-to-delete', '/deleted/7', '/delete-item/1', '/deleteItem/2', '/items/7/delete.html', '/#/delete/7', '/remove-user-7', '/help/delete-account', '/removals/7', '/items/clx8f3k2p0000abcdwxyz/delete', '/items/item7/delete', '/items/7-lamp/delete', '/items/V1StGXR8_Z5jdHi6B-myT/delete', '/orders/A1024/delete', '/v1.2/delete/7.html', '/DESTROY/7', '/docs/v1.2/api/delete', '/docs/1.2/delete', '/how%20to/delete', '/products/trash-can-50', '/products/remove-stain-spray-12', '/blog/2024/remove-background-from-photo', '/blog/2024/05/delete-old-files', '/trash', '/items/2024/delete', '/trash/7', '/items/7/remove-item', '/delete-item-from-cart/7', '/items/7/deleteComment', '/trash-message/7', '/invoices/2024/8/delete-invoice', '/orders/2024/delete-order', '/orders/2024/1055/remove-order', '/users/7/remove-team-member-role', '/trashItem/7', '/items/lamp/trash', '/mail/trash', '/trash-cans/50', '/orders/2001/delete-order', '/items/7/trash-item', '/projects/7/remove-member-from-team', '/projects/7/delete-api-access-key', '/orders/2024/delete-all-old-orders', '/delete.php', '/notifications/delete-all-read-messages', '/posts/delete-blog-post-12', '/news/remove-news-item-3', '/remove-cart-item-12', '/delete-api-key-7', '/blog/remove-old-photos-2024', '/blog/delete-old-files', '/admin/posts/delete-all-drafts', '/admin/blog/delete-old-drafts', '/articles/2024/delete-old-articles', '/deleteuser.php?id=7', '/user_delete.php?id=8', '/item-delete/7', '/trash/empty', '/deleted.php', '/blog/how-to-delete'].map((name) => [deletesSomething(name, false), deletesSomething(name, true)])).toEqual([
     [false, true], [true, true], [true, true], [true, true], [false, false], [false, false],
     // R-1186
     [true, true], [true, true], [true, true], [true, true], [true, true], [false, true], [false, false],
@@ -276,5 +296,7 @@ it('opens a page of docs about deleting, but not with a login', () => {
     ...Array(6).fill([true, true]), [false, true],
     // R-1231
     ...Array(4).fill([true, true]), [false, false], [false, false],
+    // R-1239
+    [false, true], [false, true], [false, true], ...Array(3).fill([true, true]), [false, true], [false, false], [false, false],
   ]);
 });
