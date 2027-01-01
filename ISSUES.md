@@ -1500,3 +1500,13 @@ Paths without a package are under packages/cli/src.
 | R-1254 | cli threshold.ts | --threshold 1% is refused by a message that says percentages are fine, with a hint on stack traces; 1.1 prints a long fraction | Audit 57 design | cosmetic | Fixed: with a test |
 | R-1255 | packages/cloud-api/src/alerts/index.ts | A known regression of a monitor whose size moves around a limit (9.9% and 10.1%) alerts again at every check, and opens a new PagerDuty incident each time | audit 58, 8 checks with 8 alerts | Medium | Fixed: with a test |
 | R-1256 | integrations/github-app/src/run.ts | A check that waits for its preview while the repository is renamed does not see it for about 30 minutes | audit 58, preview reported under the new name | Low | Fixed: with a test |
+| R-1257 | apps/web/src/router.tsx | Going to another page, and Back and Forward, scrolls visibly through the whole page | audit 58, positions every 100 ms | Low | Fixed: with a test |
+| R-1258 | packages/cli/src/report/assets/report.css | Pictures and captions cover the focus ring of the screenshots at the top and bottom | audit 58, second half of R-1252 | Cosmetic | Fixed: with a test |
+| R-1259 | packages/cloud-api/src/dashboard/styles.ts | After an answer the run opens with its header out of view | audit 58, title at 0.25 px | Cosmetic | Fixed: with a test |
+| R-1260 | packages/cli/src/discovery/crawler.ts | The search opens delete scripts with more words in their name, such as /order_item_delete.php | audit 58, caused by R-1249 | Medium | Fixed: with a test |
+| R-1261 | apps/web/src/lib/docs-content.ts | The commands page does not say that a page's own threshold and freezeTime win over the options | audit 58, --threshold 0.3 without effect | Low | Fixed: the page names them |
+| R-1262 | packages/cli/src/cli/index.ts | --redact-sensitive drops the selectors of redactSensitive in the config, so what they hide shows | audit 58, heading readable | Medium | Fixed: with a test |
+| R-1263 | packages/cli/src/cli/index.ts | --wait-for-stability does nothing when the config says false | audit 58 | Low | Fixed: with a test |
+| R-1264 | packages/cli/src/cli/index.ts | monitor warns about --threshold 1 with a rule it does not have, and twice about 5 | audit 58 | Cosmetic | Fixed: with a test |
+| R-1265 | packages/cli/action-run.sh | The Action refuses viewports and browsers with a space after the comma | audit 58, 375, 1440 | Cosmetic | Fixed: with a test |
+| R-1266 | packages/cli/src/cli/index.ts | Wrong --freeze-time and --webhook values are blamed on the config and a plugin | audit 58 | Cosmetic | Fixed: with a test |

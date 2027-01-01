@@ -1115,6 +1115,8 @@ describe('a person with a browser', () => {
     await page.keyboard.press('Enter');
     await page.getByText('Your answer is saved.').waitFor();
     expect(await page.locator('h1').innerText()).toBe('Accepted as the new baselines, 1 not compared');
+    // The header is in view too.
+    expect(await page.evaluate(() => scrollY)).toBe(0);
     await page.context().close();
   });
 

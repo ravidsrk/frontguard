@@ -651,7 +651,7 @@ $ npx -p @frontguard/cli playwright install chromium`,
         ],
       ],
     )}${h2('Options for run')}${p(
-      `These replace the matching setting in your config for one run. A page that has a ${ic('viewport')}, ${ic('colorScheme')} or ${ic('modes')} of its own keeps it, and a color scheme in the ${ic('modes')} of your config wins over ${ic('--color-scheme')}. ${ic('frontguard run --help')} lists nearly all of them, and ${ic('frontguard --help')} has ${ic('--no-telemetry')} and ${ic('--no-color')}.`,
+      `These replace the matching setting in your config for one run. A page that has a ${ic('viewport')}, ${ic('threshold')}, ${ic('colorScheme')}, ${ic('modes')}, ${ic('freezeTime')} or ${ic('seedRandom')} of its own keeps it, and a color scheme in the ${ic('modes')} of your config wins over ${ic('--color-scheme')}. ${ic('frontguard run --help')} lists nearly all of them, and ${ic('frontguard --help')} has ${ic('--no-telemetry')} and ${ic('--no-color')}.`,
     )}${reference(
       ['Option', 'Value', 'What it does'],
       [
@@ -662,7 +662,7 @@ $ npx -p @frontguard/cli playwright install chromium`,
         ['--browsers', 'chromium, firefox, webkit', 'Browsers to use.'],
         ['--only-changed', '', 'Skips pages that your changed files do not seem to reach. Faster, but it can miss a change.'],
         ['--all-routes', '', 'Checks every page, also when the config has onlyChanged.'],
-        ['--threshold', '0 to 1', 'How much of a page may change.'],
+        ['--threshold', '0 to 1', `How much of a page may change, except for pages with a ${ic('threshold')} of their own.`],
         ['--output', 'console or json', 'json prints the full result to standard output.'],
         [
           '--color-scheme',

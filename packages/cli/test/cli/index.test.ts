@@ -110,6 +110,7 @@ describe('CLI', () => {
     [['run', '--mode', 'bogus'], 'Invalid --mode value "bogus": expected "compare" or "judge"'],
     [['run', '--output', 'xml'], 'Invalid --output value "xml": expected "console" or "json"'],
     [['monitor', '--interval', 'abc'], 'Invalid --interval value "abc": expected a whole number'],
+    [['monitor', '--url', 'http://127.0.0.1:9', '--webhook', 'foo'], 'Invalid --webhook value: expected a full address'],
     [['monitor', '--history', '--limit', 'many'], 'Invalid --limit value "many": expected a whole number'],
     [['monitor', '--url', 'http://127.0.0.1:9', '--once', '--limit', 'many'], 'Invalid --limit value "many": expected a whole number'],
   ])('%j says what is wrong and exits 2', (args, message) => {
@@ -141,6 +142,12 @@ describe('CLI', () => {
     // Bad input → a message about it, exit 2 (not an unhandled crash).
     expect(exitCode).toBe(2);
     expect(stdout + stderr).toContain('Invalid --url value "not-a-valid-url": expected a full address');
+  });
+
+  // R-1264
+  it.each([['1', /^.*--threshold 1 lets 100% of a page change\. For 1%, write 0\.01\.$/gm], ['5', /is deprecated; use the ratio 0\.05/g]])('monitor warns once about --threshold %s, in its own words', { timeout: 60_000 }, (value, warning) => {
+    const { stdout, stderr } = runCli(['monitor', '--url', 'http://127.0.0.1:9', '--history-dir', mkdtempSync(join(tmpdir(), 'frontguard-monitor-')), '--threshold', value]);
+    expect((stdout + stderr).match(warning)).toHaveLength(1);
   });
 
   it('monitor --history prints history summary and exits 0 without running checks', () => {

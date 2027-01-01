@@ -1033,7 +1033,18 @@ describe('HTML report in a browser', () => {
     await open([shot('/a', 390)], 1280, 900);
     const stage = page.locator('.shot.is-active .stage');
     for (let i = 0; i < 40 && !(await stage.evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press('Tab');
-    expect(await stage.evaluate((el) => [getComputedStyle(el).outlineStyle, getComputedStyle(el).outlineOffset])).toEqual(['solid', '-2px']);
+    // The whole line, also where a picture or a caption would cover it.
+    const { ring, line } = await stage.evaluate((el) => {
+      const probe = document.body.appendChild(document.createElement('i'));
+      probe.style.color = 'var(--ink)';
+      return { ring: [getComputedStyle(el).borderStyle, getComputedStyle(el).borderWidth, getComputedStyle(el).borderColor], line: getComputedStyle(probe).color };
+    });
+    expect(ring).toEqual(['solid', '2px', line]);
+    const box = (await stage.boundingBox())!;
+    const picture = PNG.sync.read(await page.screenshot({ clip: { x: box.x, y: box.y, width: box.width, height: 2 } }));
+    const colors = new Set(Array.from({ length: picture.width - 4 }, (_, x) => picture.data.subarray((x + 2) * 4, (x + 2) * 4 + 3).join()));
+    expect(colors.size).toBe(1);
+    expect(line).toBe(`rgb(${[...colors][0]!.replaceAll(',', ', ')})`);
   });
 
   // R-1228

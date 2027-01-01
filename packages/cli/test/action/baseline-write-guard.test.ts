@@ -125,6 +125,14 @@ function exists(path: string): boolean {
 }
 
 describe('result output of the Action', () => {
+  // R-1265
+  it('takes lists with a space after the comma, as the command line does', () => {
+    const { args, status } = runAction({ IN_VIEWPORTS: '375, 1440', IN_BROWSERS: 'chromium, firefox' });
+    expect(status).toBe(0);
+    expect(args).toContain('--viewports\n375,1440\n');
+    expect(args).toContain('--browsers\nchromium,firefox\n');
+  });
+
   it('holds the whole result', () => {
     const { outputs, fullResult } = runAction({}, { extra: '"diffs":["a"],' });
     expect(outputs).toContain('"diffs":["a"]');

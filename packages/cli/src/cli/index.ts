@@ -112,6 +112,15 @@ function wholeNumber(flag: string, value: unknown, min = 1): number | undefined 
   throw new SetupError(`Invalid ${flag} value "${String(value)}": expected a whole number of ${min} or more`);
 }
 
+/** The ratio of `--threshold`, with a warning when somebody may have meant a percentage. */
+function thresholdOf(raw: string, unless = ''): number {
+  const { ratio, legacyPercentage } = parseThresholdRatio(raw);
+  if (legacyPercentage) logger.warn(`Threshold percentage syntax (${raw}) is deprecated; use the ratio ${ratio}.`);
+  // Its help said "percentage (0-100)" in version 0.2.2.
+  else if (ratio >= 0.5) logger.warn(`--threshold ${raw} lets ${Number((ratio * 100).toPrecision(6))}% of a page change${unless}. For ${ratio}%, write ${Number((ratio / 100).toPrecision(6))}.`);
+  return ratio;
+}
+
 export async function buildConfig(
   opts: Record<string, unknown>,
 ): Promise<FrontguardConfig> {
@@ -187,16 +196,7 @@ export async function buildConfig(
   }
 
   if (opts.threshold && typeof opts.threshold === 'string') {
-    const parsed = parseThresholdRatio(opts.threshold);
-    config.threshold = parsed.ratio;
-    if (parsed.legacyPercentage) {
-      logger.warn(
-        `Threshold percentage syntax (${opts.threshold}) is deprecated; use the ratio ${parsed.ratio}.`,
-      );
-    } else if (parsed.ratio >= 0.5) {
-      // Its help said "percentage (0-100)" in version 0.2.2.
-      logger.warn(`--threshold ${opts.threshold} lets ${Number((parsed.ratio * 100).toPrecision(6))}% of a page change, unless the change is packed into one spot. For ${parsed.ratio}%, write ${Number((parsed.ratio / 100).toPrecision(6))}.`);
-    }
+    config.threshold = thresholdOf(opts.threshold, ', unless the change is packed into one spot');
   }
 
   if (opts.generateFixes) {
@@ -220,11 +220,12 @@ export async function buildConfig(
   }
 
   if (opts.redactSensitive === true) {
-    config.redactSensitive = true;
+    // Selectors in the config come on top of what is found without them.
+    config.redactSensitive ||= true;
   }
 
   if (opts.waitForStability === true) {
-    config.waitForStability = config.waitForStability ?? true;
+    config.waitForStability ||= true;
   }
 
   if (opts.colorScheme !== undefined) {
@@ -242,7 +243,11 @@ export async function buildConfig(
       config.freezeTime = opts.freezeTime;
     } else if (typeof opts.freezeTime === 'string') {
       const trimmed = opts.freezeTime.trim();
-      config.freezeTime = /^\d+$/.test(trimmed) ? Number(trimmed) : trimmed;
+      const isNumber = /^\d+$/.test(trimmed);
+      if (!isNumber && Number.isNaN(Date.parse(trimmed))) {
+        throw new SetupError(`Invalid --freeze-time value "${opts.freezeTime}": expected a date, such as 2025-01-01, or milliseconds since 1970`);
+      }
+      config.freezeTime = isNumber ? Number(trimmed) : trimmed;
     }
   }
 
@@ -842,20 +847,17 @@ export async function main(argv?: string[]): Promise<number> {
           ? opts.url.split(',').map((u: string) => u.trim()).filter(Boolean)
           : undefined;
 
-        const parsedThreshold =
-          typeof opts.threshold === 'string' ? parseThresholdRatio(opts.threshold) : undefined;
-        if (parsedThreshold?.legacyPercentage) {
-          logger.warn(
-            `Threshold percentage syntax (${opts.threshold}) is deprecated; use the ratio ${parsedThreshold.ratio}.`,
-          );
+        if (opts.webhook && !isHttpUrl(opts.webhook as string)) {
+          throw new SetupError('Invalid --webhook value: expected a full address, such as https://example.com/alerts');
         }
+        const ownThreshold = typeof opts.threshold === 'string' ? thresholdOf(opts.threshold) : undefined;
 
         const runOnce = async (): Promise<number> => {
-          const config = await buildConfig({ ...opts, url: urls?.[0] ?? opts.url });
+          const config = await buildConfig({ ...opts, threshold: undefined, url: urls?.[0] ?? opts.url });
           telemetryConfig = config.telemetry;
           // A config that is passed by name brings its own limit.
-          const alertThreshold = parsedThreshold ? parsedThreshold.ratio : (opts.config ? config.threshold : 0.05);
-          const ownLimits = !parsedThreshold && Boolean(opts.config);
+          const alertThreshold = ownThreshold ?? (opts.config ? config.threshold : 0.05);
+          const ownLimits = ownThreshold === undefined && Boolean(opts.config);
           const monitorUrls = urls ?? resolveMonitorRoutes(config.routes, config.baseUrl).map((entry) =>
             typeof entry === 'string' || ownLimits ? entry : { ...entry, threshold: undefined });
 

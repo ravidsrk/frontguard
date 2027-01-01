@@ -36,9 +36,18 @@ describe('--url', () => {
     [{ browsers: 'chromium,ie' }, 'Invalid --browsers value "ie"'],
     [{ browsers: ',' }, 'Invalid --browsers value ""'],
     [{ routes: 'http://127.0.0.1:1/pricing' }, 'Invalid --routes value "http://127.0.0.1:1/pricing"'],
+    [{ freezeTime: 'foo' }, 'Invalid --freeze-time value "foo": expected a date, such as 2025-01-01'],
     [{ routes: '/,pricing' }, 'Invalid --routes value "pricing": expected a path, such as /pricing'],
   ])('names the option that is wrong: %j', async (flags, message) => {
     await expect(configFor({}, flags)).rejects.toThrow(message);
+  });
+
+  // R-1262, R-1263
+  it('hides what the config names and waits, when an option turns that on', async () => {
+    const config = await configFor({ redactSensitive: ['h1'], waitForStability: false }, { redactSensitive: true, waitForStability: true });
+    expect(config).toMatchObject({ redactSensitive: ['h1'], waitForStability: true });
+    cleanup?.();
+    expect(await configFor({}, { redactSensitive: true })).toMatchObject({ redactSensitive: true });
   });
 
   it('knows a story that --routes picks', async () => {

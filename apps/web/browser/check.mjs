@@ -151,6 +151,29 @@ const JOURNEYS = {
     await page.waitForURL(/\/terms/);
     await page.waitForFunction(() => document.activeElement === document.querySelector('h1'));
   },
+  'another page does not scroll into place': async (browser, base, faults) => {
+    const page = await open(browser, 'desktop', faults, { reducedMotion: 'no-preference' });
+    await page.goto(base);
+    await page.evaluate(() => {
+      window.seen = [];
+      const note = () => { window.seen.push([location.pathname, Math.round(scrollY)]); requestAnimationFrame(note); };
+      requestAnimationFrame(note);
+    });
+    const places = (path) => page.evaluate((at) => {
+      const seen = window.seen.splice(0).filter(([pathname]) => pathname === at).map(([, y]) => y);
+      return new Set(seen).size;
+    }, path);
+    await page.getByRole('contentinfo').getByRole('link', { name: 'Terms' }).click();
+    await page.waitForURL(/\/terms/);
+    await page.waitForTimeout(700);
+    assert.equal(await page.evaluate(() => scrollY), 0);
+    // The place of the old page can be there for a moment.
+    assert.ok(await places('/terms') <= 2, 'the page scrolls to its top');
+    await page.goBack();
+    await page.waitForTimeout(700);
+    assert.ok(await page.evaluate(() => scrollY) > 500, 'Back leads to where one was');
+    assert.ok(await places('/') <= 2, 'the page scrolls to where one was');
+  },
   'what is chosen shows in a contrast theme': async (browser, base, faults) => {
     const page = await open(browser, 'desktop', faults, { forcedColors: 'active' });
     await page.goto(base);

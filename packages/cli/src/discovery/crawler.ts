@@ -128,8 +128,13 @@ const ARTICLES = /^(?:blog|news|posts?|articles?|guides?|docs|help|magazin|magaz
 /** With a login, the others can be parts of an admin page, such as `/posts/delete-all-drafts`. */
 const READ_ONLY = /^(?:blog|guides?|help|magazin|magazine)$/i;
 const ADMIN = /^(?:admin|dashboard|manage|cms)$/i;
-/** Files of older apps, such as `delete.php`, `deleteuser.php` and `user_delete.php`. */
-const DELETING_FILE = /^(?:(?:delete|remove|destroy|unsubscribe)(?!(?:d|rs?|ers?)[._-])[-_]?[a-z\d]*|[a-z\d]+[-_]?(?:delete|remove|destroy)|del)\.(?:php|aspx?|jsp|cgi|do)$/i;
+const DELETING_WORD = /^(?:delete|remove|destroy|unsubscribe)(?!(?:d|rs?|ers?)$)|(?:delete|remove|destroy|unsubscribe)$/;
+/** A file of an older app, such as `delete.php`, `deleteuser.php` and `order_item_delete.php`, but not `how-to-remove-rust.php`. */
+function isDeletingFile(part: string): boolean {
+  const name = /^([\w-]+)\.(?:php|aspx?|jsp|cgi|do)$/i.exec(part)?.[1];
+  const words = name?.toLowerCase().split(/[-_]+/) ?? [];
+  return words[0] !== 'how' && (words.at(-1) === 'del' || words.some((word) => DELETING_WORD.test(word)));
+}
 /** What tells one part of a list from another is no id. */
 const LIST_PART = /(?:^|&)(?:page|offset|limit|sort)=[^&]*/gi;
 
@@ -143,7 +148,7 @@ export function deletesSomething(name: string, hasLogin: boolean): boolean {
   if (query.split(/[&=]/).some((part) => DELETES.test(part) || part === 'del')) return true;
   const parts = [...path.split('/'), ...hash.split(/[#/?&=]/)].filter(Boolean);
   return parts.some((part, i) => {
-    if (DELETING_FILE.test(part)) return true;
+    if (isDeletingFile(part)) return true;
     const isBeforeId = [...parts.slice(i + 1), ...query.replace(LIST_PART, '').split(/[&=]/)].some(hasId);
     if (isBeforeId && /[-_](?:delete|remove|destroy)$/i.test(part)) return true;
     const [verb] = DELETES.exec(part) ?? [];

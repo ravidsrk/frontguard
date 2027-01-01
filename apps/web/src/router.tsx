@@ -20,6 +20,8 @@ export function getRouter() {
     routeTree,
     defaultPreload: 'intent',
     scrollRestoration: true,
+    // Only links within a page scroll smoothly. Another page is there at once, where a browser would show it.
+    scrollRestorationBehavior: 'instant',
     ...(nonce ? { ssr: { nonce } } : {}),
   })
   router.subscribe('onRendered', ({ fromLocation, pathChanged, hashChanged, toLocation }) => {
