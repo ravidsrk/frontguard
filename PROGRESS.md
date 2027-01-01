@@ -2,6 +2,15 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[04:03] Phase 7 of 7: Fix until done
+Done: audit 59, all 20 findings fixed plus one found while testing; full check run
+Now: audit 60 with four fresh reviewers
+Next: fix what they find (clean audits in a row: 0 of 2)
+Issues: 1481 fixed / 0 open / 3 blocked / 1485 total (1 more on the roadmap)
+Checks: build pass, types pass, lint pass, browser pass (144 page views, 27 journeys, Lighthouse 96-100); tests: 8,078 passed, 4 skipped, 1 failed in the full run
+Decisions or problems: the failed test measured the report less than 0.1 s before it had settled. It now waits up to 3 s for the same limit and passed 5 of 5 runs.
+Commit: see below
+
 [03:26] Phase 7 of 7: Fix until done
 Done: audit 59, three of four reviewers: 13 findings fixed, and one more found while testing them
 Now: waiting for the command line reviewer of audit 59

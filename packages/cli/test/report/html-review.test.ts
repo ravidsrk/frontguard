@@ -964,8 +964,12 @@ describe('HTML report in a browser', () => {
     await page.getByRole('button', { name: 'Yes, keep it' }).click();
     const undo = page.locator('[data-action="undo"]');
     await undo.waitFor();
-    const [stage, line] = [(await page.locator('.shot.is-active .panes').locator('..').boundingBox())!, (await page.locator('#undo').boundingBox())!];
-    expect(stage.y + stage.height).toBeLessThanOrEqual(line.y + 1);
+    const below = async () => {
+      const [stage, line] = [(await page.locator('.shot.is-active .panes').locator('..').boundingBox())!, (await page.locator('#undo').boundingBox())!];
+      return stage.y + stage.height - line.y;
+    };
+    // The next change is there first, and then it is scrolled to.
+    await expect.poll(below, { timeout: 3_000 }).toBeLessThanOrEqual(1);
     const hidden: string[] = [];
     for (const control of await page.locator('.shot.is-active :is(.toolbar button, .sizes a)').all()) {
       if (!(await control.isVisible())) continue;
