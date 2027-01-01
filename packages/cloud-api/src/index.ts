@@ -923,6 +923,8 @@ app.delete("/v1/account", async (c) => {
   const monitors = await store.listMonitors(userId);
   const alertStates = await store.getAlertStates(monitors.map(({ id }) => id));
   const result = await store.eraseAccount(userId, blobs, async () => {
+    // Again, because deleting the images takes long, and a check that was under way can have opened an incident.
+    for (const [id, state] of await store.getAlertStates(monitors.map(({ id }) => id))) alertStates.set(id, state);
     // Read again: another owner can have left in the meantime, and then this account takes the team with it.
     for (const team of await teamsErasedWith(store, userId)) {
       const blocked = await endTeamSubscription(c.env, store, team.id, "account");

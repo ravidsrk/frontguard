@@ -2124,15 +2124,16 @@ export class D1Store implements Store {
       .first<Record<string, unknown>>();
     return row && alertStateFromRow(row);
   }
-  async saveTold({ news, ...told }: MonitorAlertState): Promise<void> {
+  async saveTold({ news, ...told }: MonitorAlertState): Promise<boolean> {
     const changes = alertColumns(told);
     const sets = changes.map(([column]) => `${column} = ?`);
     if (news) sets.push(`news = CASE WHEN json_extract(news, '$.id') = ? THEN ? ELSE news END`);
-    if (sets.length === 0) return;
-    await this.db
-      .prepare(`UPDATE monitor_alert_state SET ${sets.join(', ')} WHERE monitor_id = ?`)
+    if (sets.length === 0) return true;
+    const saved = await this.db
+      .prepare(`UPDATE monitor_alert_state SET ${sets.join(', ')} WHERE monitor_id = ? RETURNING monitor_id`)
       .bind(...changes.map(([, value]) => value), ...(news ? [news.id, JSON.stringify(news)] : []), told.monitorId)
-      .run();
+      .first();
+    return saved != null;
   }
   async listMonitorsWithNews(plans: string[], now: string, limit: number): Promise<Monitor[]> {
     const { results } = await this.db

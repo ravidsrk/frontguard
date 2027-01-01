@@ -419,6 +419,7 @@ async function whileTelling<T>(
   store: Store,
   monitorId: string,
   now: Date,
+  fetchImpl: typeof fetch,
   work: (state: MonitorAlertState, save: SaveTold) => Promise<T>,
 ): Promise<T | undefined> {
   const state = await store.startTelling(monitorId, laterThan(now, 0), laterThan(now, TELLING_MS));
@@ -427,7 +428,9 @@ async function whileTelling<T>(
   const save: SaveTold = async (told, isLast = false) => {
     const next = { ...told, monitorId, ...(isLast ? { tellingUntil: undefined } : {}) };
     // A second time when it fails, because what is not on record is sent again.
-    await store.saveTold(next).catch(() => store.saveTold(next));
+    const isThere = await store.saveTold(next).catch(() => store.saveTold(next));
+    // The monitor was deleted meanwhile, maybe with its account. Who did that cannot know of an incident that was just opened.
+    if (isThere === false) for (const incident of next.told?.incidents ?? []) await endIncident(incident, fetchImpl);
     if (isLast) isTelling = false;
   };
   try {
@@ -445,7 +448,7 @@ async function closeIncidents(
   fetchImpl: typeof fetch,
 ): Promise<boolean> {
   try {
-    const isAnswered = await whileTelling(store, monitor.id, new Date(), async (state, save) => {
+    const isAnswered = await whileTelling(store, monitor.id, new Date(), fetchImpl, async (state, save) => {
       const told = await readTold(monitor, state);
       const isMeant = (incident: PagerDutyIncident) => isMeantIn(incident, state);
       if (!told.incidents.some(isMeant)) return true;
@@ -680,7 +683,7 @@ export async function tellNews(
   fetchImpl: typeof fetch = fetch,
   opts?: { resolveHost?: HostResolver },
 ): Promise<StatefulDispatchResult> {
-  const result = await whileTelling(store, monitorId, now, async (state, save) => {
+  const result = await whileTelling(store, monitorId, now, fetchImpl, async (state, save) => {
     // Read now, because somebody can have changed its channels since the check began.
     const monitor = state.news?.nextTryAt ? await store.getMonitor(monitorId) : null;
     return monitor && tellChannels(env, monitor, state, save, now, fetchImpl, opts);

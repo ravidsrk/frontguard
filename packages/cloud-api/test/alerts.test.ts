@@ -786,6 +786,19 @@ describe('what each channel was told', () => {
     expect(world.taken().map((event) => event.split(' ')[1])).toEqual(['trigger', 'resolve']);
   });
 
+  // R-1351
+  it('closes an incident that it opened for a monitor that was deleted meanwhile', async () => {
+    const { store, world, bad } = await setup({ pagerduty: 'key' });
+    const save = store.saveTold.bind(store);
+    let saves = 0;
+    vi.spyOn(store, 'saveTold').mockImplementation(async (state) => (++saves > 1 ? false : save(state)));
+    await bad();
+    const events = world.taken();
+    expect(events.map((event) => event.split(' ')[1])).toEqual(['trigger', 'resolve']);
+    expect(events[1]!.split(' ')[2]).toBe(events[0]!.split(' ')[2]);
+    vi.restoreAllMocks();
+  });
+
   it('counts a problem from before the upgrade as told to every channel', async () => {
     const { store, world, current, bad, good } = await setup({ slack: hook('one'), pagerduty: 'key' });
     await store.setAlertState({ monitorId: 'm1', lastFingerprint: alertFingerprint(alerts) });

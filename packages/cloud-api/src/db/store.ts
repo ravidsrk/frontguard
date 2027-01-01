@@ -1837,9 +1837,10 @@ export class InMemoryStore implements Store {
     state.tellingUntil = until;
     return structuredClone(state);
   }
-  async saveTold({ news, ...told }: MonitorAlertState): Promise<void> {
+  async saveTold({ news, ...told }: MonitorAlertState): Promise<boolean> {
     const state = this.alertState.get(told.monitorId);
     if (state) await this.setAlertState({ ...told, ...(news && news.id === state.news?.id ? { news } : {}) });
+    return state !== undefined;
   }
   private isWithout(plans: string[], { userId }: Monitor): boolean {
     return !plans.includes(this.users.get(userId)?.plan ?? '');

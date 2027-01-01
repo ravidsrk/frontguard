@@ -371,8 +371,8 @@ export interface MonitorStore {
    * another one does it (`now` is an ISO string), or when there is nothing on record.
    */
   startTelling(monitorId: string, now: string, until: string): Promise<MonitorAlertState | null>;
-  /** As `setAlertState`, but only for a state that is there, and `news` only if it is still the same one. */
-  saveTold(state: MonitorAlertState): Promise<void>;
+  /** As `setAlertState`, but only for a state that is there, and `news` only if it is still the same one. False when the monitor is gone. */
+  saveTold(state: MonitorAlertState): Promise<boolean>;
   /**
    * Monitors that are not checked, because they are paused or their owner has none of `plans`, and that have
    * an incident open at PagerDuty that is not about a stop, or about one that somebody has ended. One whose channels still have to hear of the stop is left

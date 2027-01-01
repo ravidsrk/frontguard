@@ -7,6 +7,7 @@ import { issueApiKey, MAX_KEYS_PER_USER } from '../src/auth/keys.js';
 import { createCsrfToken, createSessionCookie, SESSION_MAX_AGE } from '../src/auth/session.js';
 import { teamsErasedWith } from '../src/billing/cancel.js';
 import type { RunQueueMessage } from '../src/db/factory.js';
+import { D1Store } from '../src/db/d1-store.js';
 import { InMemoryStore } from '../src/db/store.js';
 import { app } from '../src/index.js';
 import { consumeRunQueue } from '../src/queue.js';
@@ -274,5 +275,34 @@ describe('an open PagerDuty incident', () => {
     const { apiKey } = await newKey('ann');
     expect((await call(apiKey, '/v1/account', 'DELETE')).status).toBe(200);
     expect(events).toEqual([{ routing_key: 'old-key', event_action: 'resolve', dedup_key: 'private' }]);
+  });
+
+  // R-1351
+  it('is closed too when a check opens it while the images of the account are deleted', async () => {
+    await ctx.store.updateMemberRole('t', 'bob', 'owner');
+    await ctx.store.createMonitor(makeMonitor({ id: 'private', alerts: { pagerduty: 'key' } }));
+    const erase = D1Store.prototype.eraseAccount;
+    const spy = vi.spyOn(D1Store.prototype, 'eraseAccount').mockImplementation(async (id, blobs, end) => erase.call(ctx.store, id, blobs, async () => {
+      await ctx.store.setAlertState({ monitorId: 'private', told: { channels: {}, incidents: [{ routingKey: 'key', key: 'late' }] } });
+      return end?.();
+    }));
+    const events: unknown[] = [];
+    vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+      events.push(JSON.parse(String(init.body)));
+      return Response.json({});
+    });
+    const { apiKey } = await newKey('ann');
+    expect((await call(apiKey, '/v1/account', 'DELETE')).status).toBe(200);
+    expect(events).toEqual([{ routing_key: 'key', event_action: 'resolve', dedup_key: 'late' }]);
+    spy.mockRestore();
+  });
+
+  it('is known to be gone by who saves it, in both stores', async () => {
+    for (const store of [ctx.store, new InMemoryStore()]) {
+      await store.createMonitor(makeMonitor({ id: 'there' }));
+      await store.setAlertState({ monitorId: 'there', told: { channels: {}, incidents: [] } });
+      expect(await store.saveTold({ monitorId: 'there', told: { channels: {}, incidents: [] } })).toBe(true);
+      expect(await store.saveTold({ monitorId: 'gone', told: { channels: {}, incidents: [] } })).toBe(false);
+    }
   });
 });
