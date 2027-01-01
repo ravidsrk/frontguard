@@ -403,11 +403,12 @@ export async function blockWhereFailureIsHidden(env: GitHubAppEnv, target: Check
 const BLOCKS_UNTIL_TESTED = 'so this one blocks until the commit is tested again: re-run this check, or push a new commit.';
 
 /** Why a check may not end as `neutral`, if it may not. Throws when GitHub does not say what the earlier ones were. */
-async function whyNotNeutral(env: GitHubAppEnv, target: CheckTarget, { isRepair }: Ending): Promise<string | undefined> {
+async function whyNotNeutral(env: GitHubAppEnv, target: CheckTarget, { isRepair, reason }: Ending): Promise<string | undefined> {
   if (target.checkRunId == null || target.installationId == null) return undefined;
   const { compared, isBlocked, isOpen } = await retried(() => whatStoodBefore(env, target, target.checkRunId!));
   if (compared === 'failure') return `An earlier check of this commit failed, ${BLOCKS_UNTIL_TESTED}`;
-  if (isOpen) return `An earlier check of this commit is still under way, ${BLOCKS_UNTIL_TESTED}`;
+  // One that is replaced leaves that to the newest. Two workers can replace several at once, and each would block because of the other.
+  if (isOpen && reason !== REPLACED) return `An earlier check of this commit is still under way, ${BLOCKS_UNTIL_TESTED}`;
   if (isRepair) return undefined;
   if (isBlocked) return `An earlier check of this commit could not be done, ${BLOCKS_UNTIL_TESTED}`;
   return compared ? `An earlier check of this commit has compared its pages, ${BLOCKS_UNTIL_TESTED}` : undefined;

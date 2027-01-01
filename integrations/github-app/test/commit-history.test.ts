@@ -157,6 +157,34 @@ describe.each([['KV', true], ['no KV', false]])('a check after others of the sam
   });
 });
 
+// R-1374
+it('stays neutral when one push to several pull requests replaces several checks at once', async () => {
+  const methods = { ...KV };
+  let seed = 0;
+  /** Each request of a worker takes a while of its own. */
+  const lag = async () => {
+    seed = (seed * 1103515245 + 12345) % 2147483648;
+    for (let turns = (seed >> 8) % 12; turns > 0; turns--) await new Promise((next) => setImmediate(next));
+  };
+  for (const name of ['get', 'put', 'delete', 'list'] as const) {
+    vi.spyOn(KV, name).mockImplementation((async (...args: [never, never]) => {
+      await lag();
+      return methods[name](...args);
+    }) as never);
+  }
+  const repo = { full_name: 'acme/web' };
+  const ends: unknown[] = [];
+  for (let round = 1; round <= 12; round++) {
+    seed = round;
+    [checks.length, runs.length] = [0, 0];
+    entries.clear();
+    await Promise.all([7, 8, 9].map((number) => send('pull_request', { action: 'synchronize', number, pull_request: { head: { sha: SHA, ref: 'feature', repo }, base: { ref: `b${number}`, repo }, html_url: 'x' } })));
+    await wait();
+    ends.push(checks.at(-1)?.conclusion);
+  }
+  expect(ends).toEqual(Array(12).fill('neutral'));
+});
+
 it.each(['no API key', 'a repair'])('may be neutral when only a check that waited was there before: %s', async (why) => {
   await pull('opened');
   if (why === 'no API key') hasKey = false;
