@@ -46,7 +46,7 @@ export const RELEASES: Release[] = [
           ],
           [
             '`--threshold` is a fraction.',
-            '`--threshold 0.01` is 1%, the same as in the config. If a script says `--threshold 1`, change it: that used to be 1%, and is 100% now.',
+            '`--threshold 0.01` is 1%, the same as in the config. If a script says `--threshold 1` and means 1%, change it: that is 100%, and always was, although the help said "percentage". Values above 1 still count as percentages, with a warning.',
           ],
           [
             '`list_regressions` in the MCP server has a new format.',

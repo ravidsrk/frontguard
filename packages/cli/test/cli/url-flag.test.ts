@@ -34,6 +34,8 @@ describe('--url', () => {
   it.each([
     [{ url: 'shop.example' }, 'Invalid --url value "shop.example": expected a full address, such as https://example.com'],
     [{ browsers: 'chromium,ie' }, 'Invalid --browsers value "ie"'],
+    [{ browsers: ',' }, 'Invalid --browsers value ""'],
+    [{ routes: 'http://127.0.0.1:1/pricing' }, 'Invalid --routes value "http://127.0.0.1:1/pricing"'],
     [{ routes: '/,pricing' }, 'Invalid --routes value "pricing": expected a path, such as /pricing'],
   ])('names the option that is wrong: %j', async (flags, message) => {
     await expect(configFor({}, flags)).rejects.toThrow(message);

@@ -129,7 +129,9 @@ const ARTICLES = /^(?:blog|news|posts?|articles?|guides?|docs|help|magazin|magaz
 const READ_ONLY = /^(?:blog|guides?|help|magazin|magazine)$/i;
 const ADMIN = /^(?:admin|dashboard|manage|cms)$/i;
 /** Files of older apps, such as `delete.php`, `deleteuser.php` and `user_delete.php`. */
-const DELETING_FILE = /^[\w-]*(?:delete|remove|destroy|unsubscribe)(?!d)[\w-]*\.(?:php|aspx?|jsp|cgi|do)$/i;
+const DELETING_FILE = /^(?:(?:delete|remove|destroy|unsubscribe)(?![drs]{1,2}[._-])[-_]?[a-z\d]*|[a-z\d]+[-_]?(?:delete|remove|destroy))\.(?:php|aspx?|jsp|cgi|do)$/i;
+/** What tells one part of a list from another is no id. */
+const LIST_PART = /(?:^|&)(?:page|offset|limit|sort)=[^&]*/gi;
 
 /**
  * Older apps act on a link such as `/delete/7`. Without an id it can be a page of docs, which does no harm unless there is a
@@ -142,7 +144,7 @@ export function deletesSomething(name: string, hasLogin: boolean): boolean {
   const parts = [...path.split('/'), ...hash.split(/[#/?&=]/)].filter(Boolean);
   return parts.some((part, i) => {
     if (DELETING_FILE.test(part)) return true;
-    const isBeforeId = [...parts.slice(i + 1), ...query.split(/[&=]/)].some(hasId);
+    const isBeforeId = [...parts.slice(i + 1), ...query.replace(LIST_PART, '').split(/[&=]/)].some(hasId);
     if (isBeforeId && /[-_](?:delete|remove|destroy)$/i.test(part)) return true;
     const [verb] = DELETES.exec(part) ?? [];
     if (!verb) return false;
@@ -153,8 +155,8 @@ export function deletesSomething(name: string, hasLogin: boolean): boolean {
     const nouns = words.filter((word) => !/\d/.test(word)).length;
     if (isBeforeId || (nouns < 2 && words.length > nouns)) return true;
     const isArticle = before.some(isText);
-    // Its own id, such as in `delete-blog-post-12`, but not the year of an article.
-    if (words.some((word) => hasId(word) && !(isArticle && /^(?:19|20)\d\d$/.test(word)))) return true;
+    // Its own id, such as in `delete-blog-post-12`, but not a year or a version in the name of an article.
+    if (words.some((word, at) => hasId(word) && !(isArticle && (at < words.length - 1 || /^(?:19|20)\d\d$/.test(word))))) return true;
     if (nouns < 2 && before.some(hasId)) return true;
     // The usual page of what is in the trash, such as `/mail/trash`.
     if (/^trash$/i.test(part) && i === parts.length - 1 && i < 2) return false;

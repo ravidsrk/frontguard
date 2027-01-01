@@ -1487,3 +1487,6 @@ Paths without a package are under packages/cli/src.
 | R-1241 | cli report.client.js | In low windows with notices an answer scrolls the name of the next shot below the notices (gap of R-1227) | Audit 56 design | low | Fixed: with a test |
 | R-1242 | cloud-api dashboard | An empty field for the hours of quiet time ends the quiet time | Audit 56 design | low | Fixed: with a test |
 | R-1243 | cli index.ts | A mistyped --url, --browsers or --routes is blamed on a config, also when there is none | Audit 56 design | cosmetic | Fixed: with a test |
+| R-1244 | docs-content.ts, CHANGELOG.md, website changelog | They say that --threshold 1 was 1% in 0.2.2, but it was 100%, so a check would never fail | Audit 57 docs | high | Fixed: with a test, or text only |
+| R-1245 | cli crawler.ts | Normal pages such as /stain-remover.php, /blog/remove-windows-11-ads and /trash?page=2 are left out of the search (from R-1239) | Audit 57 docs | medium | Fixed: with a test, or text only |
+| R-1246 | cli index.ts | Long fractions in the warning on --threshold; --browsers , and --routes with a full address still blame a config (gap of R-1243) | Audit 57 docs | cosmetic | Fixed: with a test, or text only |

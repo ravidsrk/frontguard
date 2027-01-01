@@ -123,8 +123,8 @@ export async function buildConfig(
   if (opts.url && !isHttpUrl(String(opts.url))) {
     throw new SetupError(`Invalid --url value "${String(opts.url)}": expected a full address, such as https://example.com`);
   }
-  for (const browser of String(opts.browsers ?? '').split(',').map((name) => name.trim()).filter(Boolean)) {
-    oneOf('--browsers', browser, ['chromium', 'firefox', 'webkit']);
+  for (const browser of opts.browsers ? String(opts.browsers).replace(/,\s*$/, '').split(',') : []) {
+    oneOf('--browsers', browser.trim(), ['chromium', 'firefox', 'webkit']);
   }
 
   // Load base config from file (or defaults). A finished report can replace an absent one too.
@@ -153,10 +153,10 @@ export async function buildConfig(
       return entries.length > 0 ? entries : [{ entry: page }];
     });
     config.routes = picked.map(({ entry }) => entry);
-    const wrong = picked.find(({ entry }) => typeof entry === 'string' && !entry.startsWith('/') && !isHttpUrl(entry))?.entry;
-    if (wrong) throw new SetupError(`Invalid --routes value "${wrong as string}": expected a path, such as /pricing`);
     config.somePages = true;
     config.unlisted = picked.flatMap(({ entry, name }) => (name === undefined && typeof entry === 'string' ? [entry] : []));
+    const wrong = config.unlisted.find((entry) => !entry.startsWith('/'));
+    if (wrong) throw new SetupError(`Invalid --routes value "${wrong}": expected a path, such as /pricing`);
     const names = routeNames(config.routes, config.baseUrl);
     if (picked.some(({ name }, i) => name !== undefined && name !== names[i])) {
       throw new SetupError('Only a token tells some of these pages apart, so --routes cannot pick one of them. List all of them.');
@@ -194,8 +194,8 @@ export async function buildConfig(
         `Threshold percentage syntax (${opts.threshold}) is deprecated; use the ratio ${parsed.ratio}.`,
       );
     } else if (parsed.ratio >= 0.5) {
-      // Version 0.2.2 took a percentage here.
-      logger.warn(`--threshold ${opts.threshold} lets ${parsed.ratio * 100}% of a page change. For ${parsed.ratio}%, write ${parsed.ratio / 100}.`);
+      // Its help said "percentage (0-100)" in version 0.2.2.
+      logger.warn(`--threshold ${opts.threshold} lets ${Number((parsed.ratio * 100).toPrecision(6))}% of a page change, unless the change is packed into one spot. For ${parsed.ratio}%, write ${Number((parsed.ratio / 100).toPrecision(6))}.`);
     }
   }
 
