@@ -326,7 +326,7 @@ function renderNotes(diff: DiffResult): string {
       .map((m) => `<code>(${m.bbox.x}, ${m.bbox.y}, ${m.bbox.width}×${m.bbox.height})</code>`)
       .join(', ');
     notes.push(
-      `<p class="stability-banner"><strong>The page was still moving.</strong> After ${plural(diff.stability.attempts, 'attempt')} it had ${(diff.stability.unstableRatio * 100).toFixed(2)}% unstable pixels${where ? `, at ${where}` : ''}.</p>`,
+      `<p class="stability-banner"><strong>The page was still moving.</strong> After ${plural(diff.stability.attempts, 'attempt')} it had ${formatPercent(diff.stability.unstableRatio * 100)} unstable pixels${where ? `, at ${where}` : ''}.</p>`,
     );
   }
   if (diff.dimensionNote) notes.push(`<p>${escapeHtml(diff.dimensionNote)}</p>`);

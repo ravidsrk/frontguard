@@ -3,7 +3,7 @@ import * as fs from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { chromium, type Browser } from '@playwright/test';
+import { chromium, devices, type Browser, type BrowserContextOptions } from '@playwright/test';
 import { PNG } from 'pngjs';
 import { visualTest } from '../src/visual-test.js';
 
@@ -471,6 +471,79 @@ describe.skipIf(skipBrowserTests)('visualTest real-browser integration', () => {
       }
     }, 60_000);
   });
+
+  // R-1413: for a picture of the whole page Chromium moves what stays on the screen.
+  describe.each([
+    ['a phone', 420, 'ltr', { ...devices['Pixel 5'] }],
+    ['a phone', 1200, 'ltr', { ...devices['Galaxy S9+'] }],
+    ['a phone that shows it smaller', 600, 'ltr', { ...devices['Pixel 5'], zoomedOut: true }],
+    ['a phone', 600, 'rtl', { ...devices['Pixel 5'] }],
+    ['a window', 1200, 'rtl', { viewport: { width: 800, height: 600 }, deviceScaleFactor: 2 }],
+  ])('on %s with a page %d px wide (%s)', (_what, wide, dir, { zoomedOut, ...device }: BrowserContextOptions & { zoomedOut?: boolean }) => {
+    const html = (color: string) => `<html dir="${dir}"><meta name="viewport" content="width=device-width${zoomedOut ? '' : ',initial-scale=1'}"><style>body{margin:0}.c{background:${color}}</style>
+      <div style="height:900px">text</div><div style="width:${wide}px;height:20px;background:#eee"></div><p id="far">far</p><div style="height:1500px">more</div>
+      <nav class="c" style="position:fixed;bottom:0;inset-inline-start:0;width:180px;height:56px"></nav>
+      <div style="position:fixed;inset:0;display:none" id="over"><div id="box" class="c" style="width:160px;height:100px"></div></div>
+      <dialog class="c" style="width:150px;height:100px;border:0;padding:0"><i id="pay" style="display:block;width:40px;height:40px"></i></dialog>`;
+
+    it.each(['nav', '#box', 'dialog'])('sees a change of %s', async (selector) => {
+      const check = async (scrolled: boolean, color: string, update: boolean) => {
+        const context = await browser.newContext(device);
+        try {
+          const page = await context.newPage();
+          await page.setContent(html(color));
+          if (scrolled) await page.evaluate(() => document.querySelector('#far')!.scrollIntoView());
+          await page.evaluate((shown) => {
+            if (shown === 'dialog') document.querySelector('dialog')!.showModal();
+            if (shown === '#box') document.querySelector<HTMLElement>('#over')!.style.display = 'block';
+          }, selector);
+          return await visualTest(page, `pinned-${wide}-${dir}-${scrolled}-${selector}`, { baselineDir, selector, threshold: 0.0001, waitForStable: { intervalMs: 0 }, update });
+        } finally {
+          await context.close();
+        }
+      };
+      for (const scrolled of [false, true]) {
+        const saved = await check(scrolled, 'rgb(0, 128, 0)', true);
+        expect(saved.settled).toBe(true);
+        const { data, width, height } = PNG.sync.read(fs.readFileSync(saved.baselinePath));
+        let green = 0;
+        for (let i = 0; i < data.length; i += 4) if (data[i] === 0 && data[i + 1] === 128) green++;
+        expect(green / (width * height)).toBeGreaterThan(0.9);
+        expect((await check(scrolled, 'rgb(0, 128, 0)', false)).passed).toBe(true);
+        expect((await check(scrolled, 'rgb(200, 0, 0)', false)).passed).toBe(false);
+      }
+    }, 60_000);
+  });
+
+  it('has the bars of a page that grows to the left in a picture of its window, and names them', async () => {
+    const context = await browser.newContext({ viewport: { width: 800, height: 600 } });
+    try {
+      const page = await context.newPage();
+      const check = async (color: string, update: boolean) => {
+        await page.setContent(`<html dir="rtl"><body style="margin:0"><div style="width:1200px;height:2000px"></div><nav style="position:fixed;bottom:0;right:10px;width:100px;height:50px;background:${color}"></nav>`);
+        return visualTest(page, 'bar-to-the-left', { baselineDir, fullPage: false, threshold: 0.0001, update });
+      };
+      await check('green', true);
+      const { clusters } = await check('red', false);
+      expect(clusters).toMatchObject([{ bbox: { x: 690, y: 550, width: 100, height: 50 }, targetSelector: 'nav' }]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  it('says when such an element is larger than the screen', async () => {
+    const context = await browser.newContext(devices['Pixel 5']);
+    const told = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const page = await context.newPage();
+      await page.setContent('<meta name="viewport" content="width=device-width,initial-scale=1"><div style="width:700px;height:20px"></div><aside style="position:fixed;inset:0;background:green"></aside>');
+      await visualTest(page, 'overlay', { baselineDir, selector: 'aside', update: true });
+      expect(told.mock.calls.flat()).toEqual([expect.stringContaining('only the part that shows is checked')]);
+    } finally {
+      told.mockRestore();
+      await context.close();
+    }
+  }, 60_000);
 
   // R-1407
   it('says how much is not checked of a page that scrolls inside a part of it', async () => {

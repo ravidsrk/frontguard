@@ -548,6 +548,14 @@ describe('readRecentHistory / formatHistoryTable', () => {
     expect(formatHistoryTable([])).toBe('No monitoring history found.');
   });
 
+  // R-1412
+  it('formatHistoryTable tells a tiny change from none', () => {
+    const entry = { url: 'https://example.com', timestamp: '2024-01-03T00:00:00.000Z', slug: 'example-com' };
+    const table = formatHistoryTable([{ ...entry, diffPercentage: 0.004, status: 'alert' }, { ...entry, diffPercentage: 0, status: 'pass' }]);
+    expect(table).toMatch(/alert +less than 0\.01%/);
+    expect(table).toMatch(/pass +0\.00%/);
+  });
+
   it('formatHistoryTable renders a readable table with header columns', () => {
     const table = formatHistoryTable([
       {

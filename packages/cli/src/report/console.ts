@@ -14,7 +14,7 @@ import type { DiffResult, Reporter, PipelineStage, RunResult, TextSnapshotReport
 import { setStageShown } from '../utils/logger.js';
 import { redact } from '../utils/redact.js';
 import { approveInCiUrl, differsFromCi, fromAnotherSystem, isCi, MAKE_THEM_IN_CI, setupNote } from '../utils/approve.js';
-import { CLI_COMMAND, displayWidth, formatDeltaPct, formatPerfValue, oneLineError, plural, shortId, signsOf, withoutLogs } from '../utils/text.js';
+import { CLI_COMMAND, displayWidth, formatDeltaPct, formatPercent, formatPerfValue, oneLineError, plural, shortId, signsOf, withoutLogs } from '../utils/text.js';
 import { beforePush, pushCommand } from '../storage/baseline-state.js';
 import { QuietProgress, STAGE_LABELS } from './progress.js';
 import { captureVariant } from './html-shot.js';
@@ -381,12 +381,10 @@ export class ConsoleReporter implements Reporter {
   private printChange(diff: DiffResult, result: RunResult): void {
     const limit = limitOf(diff, result) * 100;
     const limitText = `${Number(limit.toFixed(4))}%`;
-    const percent = diff.diffPercentage > 0 && diff.diffPercentage < 0.01
-      ? 'less than 0.01'
-      : diff.diffPercentage.toFixed(2);
+    const percent = formatPercent(diff.diffPercentage);
     console.log(diff.design
-      ? `    ${percent}% of pixels differ from the design ${chalk.dim(`(tolerance ${limitText})`)}`
-      : `    ${percent}% of pixels changed ${chalk.dim(`(limit ${limitText})`)}`);
+      ? `    ${percent} of pixels differ from the design ${chalk.dim(`(tolerance ${limitText})`)}`
+      : `    ${percent} of pixels changed ${chalk.dim(`(limit ${limitText})`)}`);
     if (diff.windowMax !== undefined && diff.diffPercentage <= limit) {
       console.log(
         chalk.dim(`    Within the limit, but packed into one spot: ${diff.windowMax} of 256 pixels in 16×16 (limit 64)`),
@@ -428,14 +426,14 @@ export class ConsoleReporter implements Reporter {
     }
 
     if (diff.stability && !diff.stability.settled) {
-      const motionPct = (diff.stability.unstableRatio * 100).toFixed(2);
+      const motionPct = formatPercent(diff.stability.unstableRatio * 100);
       const primaryMotion = diff.stability.motionClusters?.[0];
       const motionCoords = primaryMotion
         ? ` — primary motion at (${primaryMotion.bbox.x}, ${primaryMotion.bbox.y}) ${primaryMotion.bbox.width}×${primaryMotion.bbox.height}px`
         : '';
       console.log(
         chalk.yellow(
-          `    ⚠ Unsettled frame: ${motionPct}% motion variance after ${diff.stability.attempts} attempts${motionCoords}`,
+          `    ⚠ Unsettled frame: ${motionPct} motion variance after ${diff.stability.attempts} attempts${motionCoords}`,
         ),
       );
     }

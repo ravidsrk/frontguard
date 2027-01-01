@@ -34,7 +34,7 @@ import {
 import { executeRouteActions } from './route-actions.js';
 import { certificateOptions } from '../utils/local-https.js';
 import { logger } from '../utils/logger.js';
-import { oneLineError, plural, withoutColors } from '../utils/text.js';
+import { formatPercent, oneLineError, plural, withoutColors } from '../utils/text.js';
 import { cropToMaxHeight, pngHeight, tallerThanAPng } from './crop.js';
 import { hiddenInside } from './hidden-inside.js';
 import { canonicalize } from '../discovery/canonical.js';
@@ -837,7 +837,7 @@ export async function executeTask(
           ? `; top unstable region at (${topCluster.bbox.x},${topCluster.bbox.y} ${topCluster.bbox.width}x${topCluster.bbox.height})`
           : '';
         logger.warn(
-          `Route ${task.route.path} did not visually settle after ${stability.attempts} frames (${(stability.unstableRatio * 100).toFixed(2)}% variance${clusterHint})`,
+          `Route ${task.route.path} did not visually settle after ${stability.attempts} frames (${formatPercent(stability.unstableRatio * 100)} variance${clusterHint})`,
         );
       }
     } else if (antiFlakeRenders > 1) {

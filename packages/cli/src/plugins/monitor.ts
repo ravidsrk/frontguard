@@ -17,7 +17,7 @@ import { nameRoutes } from '../discovery/page-names.js';
 import { assertHttpUrl, isHttpUrl, pageUrl, startUrl } from '../discovery/story-url.js';
 import { reachableUrl } from '../utils/docker-host.js';
 import { decoded, redactDeep } from '../utils/redact.js';
-import { causeOf } from '../utils/text.js';
+import { causeOf, formatPercent } from '../utils/text.js';
 import { warnAboutOptions } from './options.js';
 
 // ---------------------------------------------------------------------------
@@ -494,7 +494,7 @@ export function formatHistoryTable(records: RecentHistoryRecord[]): string {
   const rows = records.map((r) => [
     r.timestamp,
     r.status,
-    `${r.diffPercentage.toFixed(2)}%`,
+    formatPercent(r.diffPercentage),
     r.url,
   ]);
 

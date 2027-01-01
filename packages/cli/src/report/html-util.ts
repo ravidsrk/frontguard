@@ -49,13 +49,7 @@ export function badge(level: string): string {
   return `<span class="badge badge-${safeCssToken(level) || 'info'}">${escapeHtml(level)}</span>`;
 }
 
-export { plural } from '../utils/text.js';
-
-/** `diffPercentage` is on a 0–100 scale. A tiny non-zero change must not read as "0.00%". */
-export function formatPercent(value: number): string {
-  if (value > 0 && value < 0.01) return 'less than 0.01%';
-  return `${value.toFixed(2)}%`;
-}
+export { formatPercent, plural } from '../utils/text.js';
 
 export function formatSeconds(ms: number): string {
   return `${(ms / 1000).toFixed(1)}s`;

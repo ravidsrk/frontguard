@@ -42,7 +42,7 @@ import { GitOrphanStorage } from '../storage/git-orphan.js';
 import { ProjectFolder } from '../storage/project-folder.js';
 import { logger } from '../utils/logger.js';
 import { knowLogins } from '../utils/known-logins.js';
-import { plural } from '../utils/text.js';
+import { formatPercent, plural } from '../utils/text.js';
 import { PipelinePlugins } from './pipeline-plugins.js';
 import {
   AI_BATCH_SIZE,
@@ -535,7 +535,7 @@ async function runCapturedPipeline(
             'compare',
             completed,
             shots.length,
-            `${shot.route.path} @ ${shot.viewport}px → ${diff.status} (${diff.diffPercentage.toFixed(2)}%)`,
+            `${shot.route.path} @ ${shot.viewport}px → ${diff.status} (${formatPercent(diff.diffPercentage)})`,
           );
           // Comparing never waits for anything, and Node frees the pictures and hears Ctrl-C only in between.
           await new Promise((done) => setImmediate(done));

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import * as path from 'node:path';
+import { PNG } from 'pngjs';
 import { test as playwrightTest, type Page, type Route, type TestInfo } from '@playwright/test';
 import type { VisualTestOptions, VisualTestResult } from './types.js';
 import { assertComparable, compareImages } from './diff.js';
@@ -19,6 +20,7 @@ import {
   loadLazyPictures,
 } from '../../cli/src/render/page-scripts.js';
 import { hiddenInside } from '../../cli/src/render/hidden-inside.js';
+import { formatPercent } from '../../cli/src/utils/text.js';
 import { hideShownParts, showHiddenParts } from '../../cli/src/render/hidden-parts.js';
 
 /** Default frozen timestamp when `freezeTime: true` (`2024-01-01T00:00:00.000Z`, matching CLI). */
@@ -275,6 +277,7 @@ async function compareVisual(
   let currentBuffer: Buffer;
   let settled: boolean | undefined;
   let windowPart: Awaited<ReturnType<typeof partOfWidePage>> = null;
+  let onScreen = null as OnScreen | null;
   let ariaSnapshot: string | undefined;
   let jsonText: { body: string; missing?: string } | undefined;
   let markdownText: { body: string; missing?: string } | undefined;
@@ -322,6 +325,8 @@ async function compareVisual(
 
     const takeCapture = async (): Promise<Buffer> => {
       // A picture of the whole page moves what a phone shows of it, so the window is looked for once.
+      onScreen = opts.fullPage && !opts.selector ? null : await shootOnScreen(page, name, opts.selector);
+      if (onScreen) return onScreen.picture;
       windowPart ??= opts.fullPage || opts.selector ? null : await partOfWidePage(page);
       const clip = opts.selector ? await partOfWidePage(page, opts.selector) : windowPart;
       if (clip) return Buffer.from(await page.screenshot({ fullPage: true, clip, type: 'png' }));
@@ -581,7 +586,7 @@ async function compareVisual(
   // component's document-space origin so DOM boxes match component-local clusters.
   if (diff.clusters && diff.clusters.length > 0) {
     try {
-      const domBoxes = await page.evaluate(({ componentSelector, fullPage, part }: { componentSelector: string | null; fullPage: boolean; part: { x: number; y: number } | null }) => {
+      const domBoxes = await page.evaluate(({ componentSelector, fullPage, part, seen }: { componentSelector: string | null; fullPage: boolean; part: { x: number; y: number } | null; seen: { left: number; top: number; scale: number } | null }) => {
         const root = document.documentElement;
         // A page that reads from right to left grows to the left, and its picture begins there.
         const isRtl = getComputedStyle(document.body ?? root).direction === 'rtl';
@@ -592,7 +597,7 @@ async function compareVisual(
         // The picture is in pixels of the screen. A phone has two or three of them for each pixel of the page.
         // Without `initial-scale` a phone shows a wide page smaller, and a picture of its window has it that small too.
         const isWindow = !fullPage && !componentSelector && !part;
-        const scale = window.devicePixelRatio * (isWindow ? (shown?.scale ?? 1) : 1);
+        const scale = seen?.scale ?? window.devicePixelRatio * (isWindow ? (shown?.scale ?? 1) : 1);
         let rootElements: Element[];
 
         if (componentSelector) {
@@ -613,6 +618,8 @@ async function compareVisual(
         } else {
           rootElements = Array.from(document.querySelectorAll('*'));
         }
+
+        if (seen) [originX, originY] = [seen.left + window.scrollX, seen.top + window.scrollY];
 
         const results: Array<{
           selector: string;
@@ -647,7 +654,7 @@ async function compareVisual(
           });
         }
         return results;
-      }, { componentSelector: opts.selector ?? null, fullPage: opts.fullPage !== false, part: windowPart });
+      }, { componentSelector: opts.selector ?? null, fullPage: opts.fullPage !== false, part: windowPart, seen: onScreen && { left: onScreen.left, top: onScreen.top, scale: onScreen.scale } });
 
       if (Array.isArray(domBoxes) && domBoxes.length > 0) {
         for (const cluster of diff.clusters) {
@@ -729,13 +736,13 @@ async function compareVisual(
   };
 
   if (!diff.passed) {
-    const pct = (diff.diffPercentage * 100).toFixed(2);
+    const pct = formatPercent(diff.diffPercentage * 100);
     const windowNote = diff.windowMax > 64 && diff.diffPercentage <= opts.threshold ? `, packed into one spot: ${diff.windowMax} of 256 pixels in a 16×16 square (limit 64)` : '';
     // Playwright's report does not wrap a line, so what to do has one of its own.
     const toKeep = isCIEnv()
       ? `run this test once in CI with FRONTGUARD_UPDATE=1 and commit the baseline from that run. This is ${SYSTEMS[process.platform] ?? process.platform}, and each operating system has its own.`
       : 'run this test with FRONTGUARD_UPDATE=1 to keep it.';
-    result.message = `Visual regression detected for "${name}": ${pct}% diff${windowNote}.
+    result.message = `Visual regression detected for "${name}": ${pct} diff${windowNote}.
 If the change is meant, ${toKeep}
 Difference: ${result.diffPath ?? result.currentPath}`;
     await attachPictures(name, result);
@@ -790,26 +797,32 @@ function coverRectsInWindow(arg: { rects: Array<{ x: number; y: number; width: n
   }
 }
 
-/**
- * Where the element or the window is in the picture of the whole page, when Chromium would take another part: on a page
- * that reads from right to left and is wider than the window, which grows to the left, and for an element on a phone
- * whose page is wider than the screen, which shows a part of a larger window. Null for every other page.
- */
-async function partOfWidePage(page: Page, selector?: string): Promise<{ x: number; y: number; width: number; height: number } | null> {
-  const isWrong = await page.evaluate((hasSelector) => {
+/** Whether Chromium would take another part than the element or the window, and why. Other browsers take the right one. */
+async function isWiderThanScreen(page: Page, hasSelector: boolean): Promise<'rtl' | 'phone' | null> {
+  const wide = await page.evaluate((hasSelector) => {
     const root = document.documentElement;
-    if (getComputedStyle(document.body ?? root).direction === 'rtl' && root.scrollWidth > root.clientWidth) return true;
-    if (!hasSelector || !window.visualViewport) return false;
+    if (getComputedStyle(document.body ?? root).direction === 'rtl' && root.scrollWidth > root.clientWidth) return 'rtl';
+    if (!hasSelector || !window.visualViewport) return null;
     // On a computer the bar at the side is not in the part that shows either. Phones have none.
     const probe = document.createElement('div');
     probe.style.cssText = 'position:absolute;visibility:hidden;width:100px;height:100px;overflow:scroll;';
     root.appendChild(probe);
     const bar = probe.offsetWidth - probe.clientWidth;
     probe.remove();
-    return window.innerWidth - bar - window.visualViewport.width > 0.5;
-  }, Boolean(selector));
-  // Anything else than true is a page of a test without a browser.
-  if (isWrong !== true) return null;
+    return window.innerWidth - bar - window.visualViewport.width > 0.5 ? 'phone' : null;
+  }, hasSelector);
+  // Anything else is a page of a test without a browser.
+  if (wide !== 'rtl' && wide !== 'phone') return null;
+  return (page.context().browser()?.browserType().name() ?? 'chromium') === 'chromium' ? wide : null;
+}
+
+/**
+ * Where the element or the window is in the picture of the whole page, when Chromium would take another part: on a page
+ * that reads from right to left and is wider than the window, which grows to the left, and for an element on a phone
+ * whose page is wider than the screen, which shows a part of a larger window. Null for every other page.
+ */
+async function partOfWidePage(page: Page, selector?: string): Promise<{ x: number; y: number; width: number; height: number } | null> {
+  if (!(await isWiderThanScreen(page, Boolean(selector)))) return null;
   const target = selector ? page.locator(selector).first() : null;
   await target?.scrollIntoViewIfNeeded();
   const place = (el: Element | null) => {
@@ -825,6 +838,95 @@ async function partOfWidePage(page: Page, selector?: string): Promise<{ x: numbe
   };
   const clip = target ? await target.evaluate(place) : await page.evaluate(place, null);
   return clip.width > 0 && clip.height > 0 ? clip : null;
+}
+
+/** `position: fixed` and the like: what stays on the screen while the page scrolls. An element without a selector stands for all of them. */
+function isPinnedInPage(el: Element | null): boolean {
+  const pins = (part: Element): boolean => {
+    try {
+      if (part.matches(':modal, :popover-open')) return true;
+    } catch {
+      // A browser without popovers.
+    }
+    return ['fixed', 'sticky'].includes(getComputedStyle(part).position);
+  };
+  if (el) {
+    for (let part: Element | null = el; part; part = part.assignedSlot ?? part.parentElement ?? ((part.getRootNode() as ShadowRoot).host as Element | undefined) ?? null) {
+      if (pins(part)) return true;
+    }
+    return false;
+  }
+  const shows = (part: Element): boolean => {
+    const { left, top, right, bottom } = part.getBoundingClientRect();
+    return right > Math.max(left, 0) && bottom > Math.max(top, 0) && left < window.innerWidth && top < window.innerHeight;
+  };
+  const within = (root: Document | ShadowRoot): boolean =>
+    [...root.querySelectorAll('*')].some((part) =>
+      (!part.hasAttribute('data-frontguard-mask-region') && pins(part) && shows(part)) || (part.shadowRoot !== null && within(part.shadowRoot)));
+  return within(document);
+}
+
+interface OnScreen {
+  picture: Buffer;
+  /** Where the picture begins, as `getBoundingClientRect` counts, and its pixels for each of the page. */
+  left: number;
+  top: number;
+  scale: number;
+}
+
+/**
+ * The element or the window as the screen shows it. {@link partOfWidePage} cuts from a picture of the whole page, and for
+ * that Chromium makes the window as large as the page: bars, dialogs and the like then are somewhere else. Null when there
+ * are none, or when the browser takes the right part by itself.
+ */
+async function shootOnScreen(page: Page, name: string, selector?: string): Promise<OnScreen | null> {
+  const wide = await isWiderThanScreen(page, Boolean(selector));
+  if (!wide) return null;
+  const target = selector ? page.locator(selector).first() : null;
+  await target?.scrollIntoViewIfNeeded();
+  if (!(target ? await target.evaluate(isPinnedInPage) : await page.evaluate(isPinnedInPage, null))) return null;
+  const measure = (el: Element | null) => {
+    const shown = window.visualViewport!;
+    const box = el?.getBoundingClientRect();
+    const view = { left: shown.offsetLeft, top: shown.offsetTop, width: shown.width, height: shown.height, zoom: shown.scale };
+    return { view, box: box ? { left: box.left, top: box.top, width: box.width, height: box.height } : null };
+  };
+  const { view, box } = target ? await target.evaluate(measure) : await page.evaluate(measure, null);
+  const picture = wide === 'rtl' ? await rawWindow(page) : Buffer.from(await page.screenshot({ type: 'png' }));
+  const png = PNG.sync.read(picture);
+  const scale = wide === 'rtl' ? view.zoom : png.width / view.width;
+  if (!box) return { picture, left: view.left, top: view.top, scale };
+
+  // Half a pixel more or less is how the browser rounds.
+  const isCut = box.left < view.left - 1 || box.top < view.top - 1 || box.left + box.width > view.left + view.width + 1 || box.top + box.height > view.top + view.height + 1;
+  if (isCut) console.warn(`[frontguard] "${name}" stays on the screen while the page scrolls and is larger than the screen, so only the part that shows is checked.`);
+  const edge = (value: number, max: number) => Math.min(max, Math.max(0, value));
+  const x = edge(Math.floor((box.left - view.left) * scale + 0.01), png.width);
+  const y = edge(Math.floor((box.top - view.top) * scale + 0.01), png.height);
+  const width = edge(Math.ceil((box.left + box.width - view.left) * scale - 0.01), png.width) - x;
+  const height = edge(Math.ceil((box.top + box.height - view.top) * scale - 0.01), png.height) - y;
+  if (width <= 0 || height <= 0) throw new Error(`"${name}": the element ${selector} does not show on the screen.`);
+  const cut = new PNG({ width, height });
+  PNG.bitblt(png, cut, x, y, width, height, 0, 0);
+  return { picture: PNG.sync.write(cut), left: view.left + x / scale, top: view.top + y / scale, scale };
+}
+
+/** What the window shows, one pixel for each of the page. Playwright's own picture misses a part of a page that grew to the left. */
+async function rawWindow(page: Page): Promise<Buffer> {
+  // As Playwright does for its pictures.
+  const caret = await page.evaluateHandle(() => {
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync('*{caret-color:transparent!important}');
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+    return sheet;
+  });
+  const session = await page.context().newCDPSession(page);
+  try {
+    return Buffer.from((await session.send('Page.captureScreenshot', { format: 'png' })).data, 'base64');
+  } finally {
+    await session.detach().catch(() => {});
+    await caret.evaluate((sheet) => void (document.adoptedStyleSheets = document.adoptedStyleSheets.filter((other) => other !== sheet))).catch(() => {});
+  }
 }
 
 /** Compares the page with its baseline. When that fails it prints why, because `expect(passed)` only shows `false`. */

@@ -516,3 +516,12 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
 
 - A page that was checked only in part does not fail a run, but the verdict, the run page, the monitor page and the report name it. `POST /v1/run` and the GitHub App take `maxHeight` (up to 20,000, less than the CLI, because all pictures of a run share one sandbox and one Worker) and `viewportHeight`. Monitors do not: that would need a migration, and their notice offers no setting.
 - Joining a team closes the person's other invitations up to the role they now have. One with a higher role stays, because the first may have been a mistake. Closed invitations count as accepted and are no longer deleted, so that a member who opens one hears that they are in the team.
+
+### What audit 68 changed in the Playwright plugin
+
+On a page that is wider than the screen of a phone, or that grows to the left, the plugin cuts an element from a picture of the whole page. For that picture Chromium makes its window as large as the page, so dialogs, tab bars and other parts that stay on the screen move. They, and right-to-left windows that have one, are now taken from what the screen shows:
+
+- On phones that is Playwright's own picture of the window, cut to the element.
+- On right-to-left pages Playwright's picture misses a part, so the plugin asks Chromium directly. That picture has one pixel for each of the page, also on sharp screens. Asking for more made Chromium lose the size of the phone.
+- What is larger than the screen is compared only where it shows, and a warning says so.
+

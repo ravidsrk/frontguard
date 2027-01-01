@@ -6,6 +6,12 @@ export function plural(count: number, one: string, many = `${one}s`): string {
   return `${count} ${count === 1 ? one : many}`;
 }
 
+/** `value` is on a 0–100 scale. A tiny non-zero change must not read as "0.00%". */
+export function formatPercent(value: number): string {
+  if (value > 0 && value < 0.01) return 'less than 0.01%';
+  return `${value.toFixed(2)}%`;
+}
+
 /** Playwright dims a part of its messages with the color codes of a terminal. */
 export function withoutColors(message: string): string {
   return message.replace(/\u001b\[[0-9;]*m/g, '');
