@@ -40,7 +40,7 @@ import { teamRoutes } from "./routes/teams.js";
 import { can, roleAtLeast } from "./db/teams.js";
 import { endTeamSubscription, teamsErasedWith, whyNotCancellable } from "./billing/cancel.js";
 import { refundRun } from "./billing/refund.js";
-import { beginDeletion, deleteHiddenRuns, sweepErasedAccounts } from "./deletions.js";
+import { beginDeletion, deleteHiddenRuns, reopenAbandonedErasures, sweepErasedAccounts } from "./deletions.js";
 import { deleteRunImages, IMAGES_NOT_DELETED, purgeLateImages } from "./storage/run-images.js";
 import { billingRoutes } from "./routes/billing.js";
 import { checkLimit, getPlan } from "./billing/plans.js";
@@ -1172,6 +1172,11 @@ export default {
     ctx.waitUntil(
       deleteHiddenRuns(env, getStore(env)).catch((err: unknown) => {
         console.error("[deletions] the rest of what was deleted is left for the next tick", err);
+      }),
+    );
+    ctx.waitUntil(
+      reopenAbandonedErasures(getStore(env)).catch((err: unknown) => {
+        console.error("[deletions] accounts whose erasure did not end stay closed until the next tick", err);
       }),
     );
     ctx.waitUntil(

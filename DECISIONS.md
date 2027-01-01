@@ -449,6 +449,8 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
   page and both forms, and opens the other form when only that one is a page of its own. An earlier version refused to save when the picture
   equalled the saved start page. That missed a changed start page, and refused pages that are meant to look like it.
 - **A test compares the limits in `openapi.json` with the zod schemas.** Limits were kept in both by hand, and 6 of 13 requests differed.
+- **An erasure that has not ended after an hour counts as given up.** The account can store results again, because a Worker that died, or a
+  database that was away at that moment, would have left it closed for good. No erasure takes that long.
 - **An account erasure asks Stripe before it deletes images.** It stops when a subscription cannot be cancelled, as far as Stripe tells
   without cancelling it.
 - **A run deleted while running is not judged.** Its images were not stored, so its results say nothing. It blocks only when there is, or

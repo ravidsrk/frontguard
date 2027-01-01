@@ -434,6 +434,13 @@ export class D1Store implements Store {
       .first<{ closed_at: string }>();
     return row?.closed_at ?? null;
   }
+  async listAbandonedErasures(before: string, limit: number): Promise<string[]> {
+    const { results } = await this.db
+      .prepare(`SELECT user_id FROM account_write_locks WHERE closed_at < ? AND user_id IN (SELECT id FROM users) ORDER BY random() LIMIT ?`)
+      .bind(before, limit)
+      .all<{ user_id: string }>();
+    return results.map(({ user_id }) => user_id);
+  }
   async listAccountsToSweep(now: string, limit: number): Promise<string[]> {
     const { results } = await this.db
       .prepare(`SELECT user_id FROM account_write_locks WHERE sweep_due <= ? ORDER BY random() LIMIT ?`)

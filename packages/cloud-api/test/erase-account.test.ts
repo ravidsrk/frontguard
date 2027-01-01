@@ -10,6 +10,7 @@ import { migrate } from '../src/db/migrate.js';
 import { createSqliteD1 } from './helpers/sqlite-d1.js';
 import { MemoryScreenshotStore, screenshotKey } from '../src/storage/screenshots.js';
 import { persistScreenshots } from '../src/storage/persist-screenshots.js';
+import { reopenAbandonedErasures } from '../src/deletions.js';
 import { app } from '../src/index.js';
 import { getMemoryStore, resetMemoryStore } from '../src/db/factory.js';
 import { getMemoryScreenshotStore, resetMemoryScreenshotStore } from '../src/storage/screenshots.js';
@@ -612,4 +613,19 @@ describe('erasure races a finished run', () => {
       expect(await store.listBackgroundFailures({ sourceId: 'run-fail' })).toEqual([]);
     },
   );
+});
+
+// R-1352
+describe.each(['sqlite', 'memory'] as const)('an erasure that ended without an answer (%s)', (kind) => {
+  it('leaves the account closed for an hour at most, and an erased one for good', async () => {
+    const store = await openStore(kind);
+    for (const id of ['stuck', 'gone']) await store.createUser({ id, plan: 'free', createdAt: '2026-01-01T00:00:00Z' });
+    await store.closeAccountWrites('stuck');
+    expect((await store.eraseAccount('gone')).erased).toBe(true);
+    const closed = async () => [await store.accountWritesClosed('stuck'), await store.accountWritesClosed('gone')];
+    await reopenAbandonedErasures(store, new Date(Date.now() + 59 * 60_000));
+    expect(await closed()).toEqual([true, true]);
+    await reopenAbandonedErasures(store, new Date(Date.now() + 61 * 60_000));
+    expect(await closed()).toEqual([false, true]);
+  });
 });

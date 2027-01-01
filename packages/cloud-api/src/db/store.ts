@@ -203,6 +203,8 @@ export interface Store extends MonitorStore, TeamStore, MaskStore, AttachmentSto
   accountWritesClosed(userId: string): Promise<boolean>;
   /** When the write lock was closed, or null while writes are open. */
   accountWriteLockClosedAt(userId: string): Promise<string | null>;
+  /** Accounts that are there but have been closed for writing since before `before`: their erasure ended without opening them. */
+  listAbandonedErasures(before: string, limit: number): Promise<string[]>;
   /** Erased accounts and, after `DELETED`, deleted teams whose image folder is to be looked at once more, in any order. */
   listAccountsToSweep(now: string, limit: number): Promise<string[]>;
   accountSwept(userId: string): Promise<void>;
@@ -530,6 +532,9 @@ export class InMemoryStore implements Store {
   }
   async accountWriteLockClosedAt(userId: string): Promise<string | null> {
     return this.closedWrites.get(userId) ?? null;
+  }
+  async listAbandonedErasures(before: string, limit: number): Promise<string[]> {
+    return [...this.closedWrites].filter(([id, at]) => at < before && this.users.has(id)).slice(0, limit).map(([id]) => id);
   }
   async listAccountsToSweep(now: string, limit: number): Promise<string[]> {
     return [...this.sweeps].filter(([, due]) => due <= now).slice(0, limit).map(([userId]) => userId);

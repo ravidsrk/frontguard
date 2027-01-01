@@ -70,6 +70,17 @@ export async function deleteHiddenRuns(env: Bindings | undefined, store: Store, 
   return deleted;
 }
 
+/** No erasure takes that long. One that has not ended by then has failed, or its Worker has. */
+const ERASURE_MS = 60 * 60_000;
+
+/** Lets accounts store results again whose erasure ended without an answer. Whoever asked for it can ask again. */
+export async function reopenAbandonedErasures(store: Store, now = new Date()): Promise<void> {
+  for (const userId of await store.listAbandonedErasures(new Date(now.getTime() - ERASURE_MS).toISOString(), ACCOUNTS_PER_TICK)) {
+    await store.reopenAccountWrites(userId);
+    console.warn(`[deletions] the erasure of account ${userId} did not end, so it can be used again`);
+  }
+}
+
 /**
  * Deletes what is left in the folders of erased accounts and deleted teams. A Worker that was storing images during that deletes them
  * itself, but it can end before that. Runs that went over to a team keep theirs.
