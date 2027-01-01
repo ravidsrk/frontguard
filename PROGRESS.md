@@ -2,6 +2,14 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[12:18] Phase 7 of 7: Fix until done
+Done: full check run on the audit 67 fixes, everything passes
+Now: audit 68 with four fresh reviewers
+Next: fix what they find
+Issues: 1596 fixed / 0 open / 3 blocked / 1 on the roadmap / 1600 total
+Checks: build, types, lint, tests, browser pass
+Decisions or problems: clean audits in a row: 0 of 2
+
 [11:52] Phase 7 of 7: Fix until done
 Done: audit 67 found 10 problems, one of them serious (the Playwright plugin on phones), all fixed
 Now: example apps and the full check run
