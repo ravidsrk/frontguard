@@ -495,6 +495,10 @@ describe.skipIf(skipBrowserTests)('visualTest real-browser integration', () => {
     ['a sharp screen and a part of the page', { deviceScaleFactor: 2 }, '', { selector: 'main' }],
     ['a page that grows to the left', {}, 'rtl', {}],
     ['a window in the middle of the page', {}, '', { fullPage: false }],
+    // R-1409
+    ['a phone that shows a wide page smaller', { deviceScaleFactor: 2, viewport: { width: 400, height: 700 }, isMobile: true }, 'ltr', { fullPage: false }],
+    ['an element on such a phone', { deviceScaleFactor: 2, viewport: { width: 400, height: 700 }, isMobile: true }, 'ltr', { selector: 'main' }],
+    ['a phone that shows a wide page to the left smaller', { deviceScaleFactor: 2, viewport: { width: 400, height: 700 }, isMobile: true }, 'rtl', { fullPage: false }],
   ])('names the button that changed on %s', async (name, device, dir, options) => {
     const context = await browser.newContext(device);
     const page = await context.newPage();

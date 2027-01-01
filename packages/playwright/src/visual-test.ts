@@ -590,7 +590,9 @@ async function compareVisual(
         let originX = fullPage ? start : part ? part.x + start : (shown?.pageLeft ?? window.scrollX);
         let originY = fullPage ? 0 : part ? part.y : (shown?.pageTop ?? window.scrollY);
         // The picture is in pixels of the screen. A phone has two or three of them for each pixel of the page.
-        const scale = window.devicePixelRatio;
+        // Without `initial-scale` a phone shows a wide page smaller, and a picture of its window has it that small too.
+        const isWindow = !fullPage && !componentSelector && !part;
+        const scale = window.devicePixelRatio * (isWindow ? (shown?.scale ?? 1) : 1);
         let rootElements: Element[];
 
         if (componentSelector) {

@@ -1605,6 +1605,7 @@
         "operationId": "acceptTeamInvitation",
         "tags": ["Teams"],
         "summary": "Accept a team invitation",
+        "description": "Other open invitations of this team for the same person are closed.",
         "security": [
           {
             "bearerAuth": []
@@ -2050,6 +2051,7 @@
         "operationId": "updateTeamMemberRole",
         "tags": ["Teams"],
         "summary": "Change a team member role",
+        "description": "Open invitations of the team for this member are closed.",
         "security": [
           {
             "bearerAuth": []
