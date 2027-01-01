@@ -110,6 +110,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A run that finds pages by following links names the pages that are too many links away. Before, it left them out without a word and could pass although one of them was broken. Raise `discover.maxDepth` or list your pages under `routes`.
+- After a search in the docs, the keyboard goes on from the section you chose.
+- GitHub App: a commit that belongs to several pull requests and gets no preview no longer stays blocked.
 - The Playwright plugin named the page around a changed button instead of the button when its width was a part of a pixel.
 - Redacting a very long text made of web tokens took several seconds. It takes a fraction of a second.
 - On computers that draw letters with colored edges, such as GitHub's Ubuntu runners, a link or small text in a new color passed without a word. It is listed now. Text that only moved by a part of a pixel no longer fails a page there.
