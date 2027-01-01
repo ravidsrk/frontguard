@@ -2,6 +2,15 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[07:08] Phase 7 of 7: Fix until done
+Done: pull request 447 opened at the owner's request; audit 63 with four fresh reviewers, all 11 findings fixed, and two that only GitHub's computers showed
+Now: full check run on all packages
+Next: audit 64 (clean audits in a row: 0 of 2)
+Issues: 1539 fixed / 0 open / 3 blocked / 1 on the roadmap / 1543 total
+Checks: types, lint and tests of the changed parts pass; the full run follows
+Decisions or problems: main was rewritten on 2026-12-27 to unify author names. The branch is joined with it without a change to any file, and the pull request says to squash
+Commit: see the log
+
 [06:22] Phase 7 of 7: Fix until done
 Done: audit 62 with four fresh reviewers, all 15 findings fixed
 Now: full check run on all packages

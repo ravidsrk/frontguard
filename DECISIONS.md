@@ -301,6 +301,9 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
   what is harmless in every framework is listed, and everything else checks every page.
 - **A path in `baseUrl` is where the app lives.** A route is joined to it, and one that already starts with it stays.
 - **Lazy images load through `loading="eager"`, not a scroll,** because a scroll starts things on the page.
+- **The branch is joined with the rewritten `main` by a merge that changes no file.** `main` got new commit ids on 2026-12-27 (author names were
+  unified), so the two had no recent commit in common. Replaying all commits would have needed a forced push over the backup.
+  The pull request has to be squashed, or the commits with the old names come back.
 - **Parts that fade in when a visitor scrolls to them are shown without a scroll.** They were blank in the picture, and a
   change in them passed. The first try scrolled to them. That started counters and loaded content, so healthy pages failed
   at random, it closed menus that `actions` had opened, and it took 10 s on a long list. Now an animation of the browser
