@@ -1576,7 +1576,7 @@ ${scriptOpen(data.cspNonce)}
   document.addEventListener('keydown', function(e){
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     // A phone hides the switch, and then speech input could answer a change with nothing to stop it.
-    if (keysSwitch.checked && keysSwitch.getClientRects().length && /^[arxi]$/i.test(e.key)) {
+    if (keysSwitch.checked && getComputedStyle(keysSwitch.parentNode).display !== 'none' && /^[arxi]$/i.test(e.key)) {
       // A key that is held would answer the next change too, which nobody has seen.
       if (e.repeat) return;
       // After a click on a view, the slider or a box that has the focus. Only a field for text or numbers needs the letters.

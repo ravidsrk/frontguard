@@ -361,12 +361,17 @@ async function updateCheck(env: GitHubAppEnv, target: CheckTarget, input: Omit<C
 /** How a check ends that gets no run. */
 type Ending = Pick<EndingCheck, 'reason' | 'conclusion' | 'detailsUrl' | 'isRepair'>;
 
+const REPLACED = 'A newer check of this commit replaced this one.';
+
 /**
  * What the checks of a commit have said. GitHub looks at the newest check only, and lets `neutral` pass, so a check that
  * compared nothing must not take the place of one that did, or that blocked.
  */
 export function whatStands(checks: ListedCheck[]): { /** The last result of a comparison. */ compared?: 'success' | 'failure'; isBlocked: boolean; /** One can still get a result. */ isOpen: boolean } {
-  const said = checks.filter(({ status }) => status === 'completed').sort((a, b) => a.id - b.id).flatMap(({ conclusion }) => conclusion ?? []);
+  // One that was replaced says nothing of its own: what it blocked for is in the list too. Two workers can replace several at
+  // once, and each blocks because of the other.
+  const isReplaced = ({ conclusion, output }: ListedCheck) => conclusion === 'action_required' && Boolean(output?.summary?.includes(REPLACED));
+  const said = checks.filter((check) => check.status === 'completed' && !isReplaced(check)).sort((a, b) => a.id - b.id).flatMap(({ conclusion }) => conclusion ?? []);
   const compared = said.filter((conclusion): conclusion is 'success' | 'failure' => conclusion === 'success' || conclusion === 'failure').at(-1);
   return { compared, isBlocked: said.some((conclusion) => !['success', 'neutral', 'skipped'].includes(conclusion)), isOpen: checks.some(({ status }) => status !== 'completed') };
 }
@@ -403,12 +408,11 @@ export async function blockWhereFailureIsHidden(env: GitHubAppEnv, target: Check
 const BLOCKS_UNTIL_TESTED = 'so this one blocks until the commit is tested again: re-run this check, or push a new commit.';
 
 /** Why a check may not end as `neutral`, if it may not. Throws when GitHub does not say what the earlier ones were. */
-async function whyNotNeutral(env: GitHubAppEnv, target: CheckTarget, { isRepair, reason }: Ending): Promise<string | undefined> {
+async function whyNotNeutral(env: GitHubAppEnv, target: CheckTarget, { isRepair }: Ending): Promise<string | undefined> {
   if (target.checkRunId == null || target.installationId == null) return undefined;
   const { compared, isBlocked, isOpen } = await retried(() => whatStoodBefore(env, target, target.checkRunId!));
   if (compared === 'failure') return `An earlier check of this commit failed, ${BLOCKS_UNTIL_TESTED}`;
-  // One that is replaced leaves that to the newest. Two workers can replace several at once, and each would block because of the other.
-  if (isOpen && reason !== REPLACED) return `An earlier check of this commit is still under way, ${BLOCKS_UNTIL_TESTED}`;
+  if (isOpen) return `An earlier check of this commit is still under way, ${BLOCKS_UNTIL_TESTED}`;
   if (isRepair) return undefined;
   if (isBlocked) return `An earlier check of this commit could not be done, ${BLOCKS_UNTIL_TESTED}`;
   return compared ? `An earlier check of this commit has compared its pages, ${BLOCKS_UNTIL_TESTED}` : undefined;
@@ -556,8 +560,6 @@ async function endPending(env: GitHubAppEnv, waiting: PendingRun[], reason: stri
     }
   }
 }
-
-const REPLACED = 'A newer check of this commit replaced this one.';
 
 /** Whether a check of this commit waits for its preview. */
 export const isWaiting = async (env: GitHubAppEnv, request: RunRequest): Promise<boolean> =>
