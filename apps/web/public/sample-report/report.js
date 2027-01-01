@@ -262,13 +262,15 @@
     const offset = Math.max(4.5 * parseFloat(getComputedStyle(document.documentElement).fontSize), (view.height - box.height) / 2);
     const top = Math.max(0, Math.min(stage.scrollTop + box.top - view.top - offset, stage.scrollHeight - stage.clientHeight));
     // In a low window the change can end up behind the question or below the window. Then the page scrolls too, but only as
-    // far as needed, and not at all when the name of the shot would go: it says what the question is about. The first shot stays where it is, below the notices.
+    // far as needed, and never so far that the name of the shot goes: it says what the question is about. The first shot stays
+    // where it is, below the notices.
     const end = box.top + stage.scrollTop - top + Math.min(box.height, 120);
     const hidden = end + 8 - Math.min(innerHeight, $('.foot').getBoundingClientRect().top);
     const main = $('.main');
     const name = $('h2', active).getBoundingClientRect();
-    const room = Math.max(name.top, name.bottom - 1.5 * parseFloat(getComputedStyle($('h2', active)).lineHeight));
-    if (hasMoved && hidden > 0 && hidden <= room) (getComputedStyle(main).overflowY === 'auto' ? main : document.documentElement).scrollTop += hidden;
+    const isMain = getComputedStyle(main).overflowY === 'auto';
+    const room = Math.max(name.top, name.bottom - 1.5 * parseFloat(getComputedStyle($('h2', active)).lineHeight)) - (isMain ? main.getBoundingClientRect().top : 0);
+    if (hasMoved && hidden > 0 && room > 0) (isMain ? main : document.documentElement).scrollTop += Math.min(hidden, room);
     stage.scrollTo({
       top,
       left: stage.scrollLeft + box.left - view.left - Math.max(24, (view.width - box.width) / 2),
