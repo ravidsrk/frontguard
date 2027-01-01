@@ -610,9 +610,15 @@ describe('taking an approval back', () => {
     const elsewhere = await check(4, [{ ...result('/', 'new'), landed: 'https://login.example.com/' } as never], [image('/', 'current', 9)]);
     expect(elsewhere).toMatchObject({ status: 'error' });
     expect(executeInSandbox).toHaveBeenCalledTimes(1);
+    // R-1236: nor when a page next to it is new and leads there too.
+    executeInSandbox.mockClear();
+    await ctx.store.updateMonitor('m', { routes: ['/', '/b'] });
+    await check(5, ['/', '/b'].map((page) => ({ ...result(page, 'new'), landed: 'https://login.example.com/' }) as never), [image('/', 'current', 9), image('/b', 'current', 9)]);
+    expect(executeInSandbox).toHaveBeenCalledTimes(1);
+    await ctx.store.updateMonitor('m', { routes: ['/'] });
     // One that did not load can be there a moment later.
     executeInSandbox.mockClear();
-    await check(5, [{ ...result('/', 'error'), error: 'net::ERR_TIMED_OUT' }], []);
+    await check(6, [{ ...result('/', 'error'), error: 'net::ERR_TIMED_OUT' }], []);
     expect(executeInSandbox).toHaveBeenCalledTimes(2);
   });
 });

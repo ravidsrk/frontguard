@@ -1479,3 +1479,4 @@ Paths without a package are under packages/cli/src.
 | R-1233 | playwright | After an upgrade from 0.2.2 the baselines do not count, and a changed page becomes the new one without a word | Audit 56 docs | high | Fixed: with a test, or text only |
 | R-1234 | CHANGELOG.md and those of the packages | The breaking changes for people who come from 0.2.2 are missing: --confirm-baselines, --threshold, new pages, MCP write tools | Audit 56 docs | medium | Fixed: with a test, or text only |
 | R-1235 | cloud-api README.md | It says that a team cannot be deleted without the permission for invoices, but that is the one for subscriptions (from R-1219) | Audit 56 docs | low | Fixed: with a test, or text only |
+| R-1236 | cloud-api scheduler.ts mustWait | A monitor whose pages all lead to a login checks twice at each turn when one of them is new (gap of R-1219) | Audit 56 hosted | low | Fixed: with a test |

@@ -372,7 +372,7 @@ async function attemptCheck(
   const notCompared = (run.results ?? []).filter(isResultError).map(pageOf);
   const screenshotRefs = holdBack(refs, new Set([...(await store.listPagesAwaitingYes(monitor.id)), ...notCompared]));
   const reasons = new Map(baseline?.restore.missing.map((page) => [pageOf(page), page.reason]));
-  const mustWait = run.results?.every((r) => r.error !== undefined && (r.error === reasons.get(pageOf(r)) || (reasons.has(pageOf(r)) && isElsewhere(r.error)))) ?? false;
+  const mustWait = run.results?.every((r) => r.error !== undefined && (r.error === reasons.get(pageOf(r)) || isElsewhere(r.error))) ?? false;
   const seen = [...(baseline?.restore.baselines ?? []), ...screenshotRefs.filter((ref) => ref.first)].map(shotKey);
   return { run, screenshotRefs, hasPriorBaseline, mustWait, seen };
 }
