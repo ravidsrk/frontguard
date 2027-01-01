@@ -105,6 +105,7 @@ export default defineConfig([
       'hidden-parts': 'src/render/hidden-parts.ts',
       'crawler': 'src/discovery/crawler.ts',
       'filesystem': 'src/discovery/filesystem.ts',
+      'trace-export': 'src/utils/trace-export.ts',
       'preview-url': 'src/utils/preview-url.ts',
       'storybook': 'src/discovery/storybook.ts',
       'ladle': 'src/discovery/ladle.ts',

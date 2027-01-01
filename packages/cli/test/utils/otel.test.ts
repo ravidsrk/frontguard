@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createCliTrace, withCliTrace } from '../../src/utils/otel.js';
+import { withCliTrace } from '../../src/utils/otel.js';
+import { createCliTrace } from '../../src/utils/trace-export.js';
 
 const env = {
   OTEL_EXPORTER_OTLP_ENDPOINT: 'https://otel.example/collect',
