@@ -699,6 +699,8 @@ async function submitRun(
     viewports,
     browsers,
     threshold: data.threshold ?? 0.01,
+    ...(data.maxHeight ? { maxHeight: data.maxHeight } : {}),
+    ...(data.viewportHeight ? { viewportHeight: data.viewportHeight } : {}),
     ai: data.ai ?? null,
     createdAt: new Date().toISOString(),
     results: null,

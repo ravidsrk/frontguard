@@ -4,7 +4,7 @@
  * @module dashboard/format
  */
 
-import { countResults, errorReason, isChange, isNewPage, isRegression, isResultError, NO_COMPARISON_ERROR } from '../outcome.js';
+import { countResults, errorReason, isChange, isNewPage, isRegression, isResultError, NO_COMPARISON_ERROR, partlyChecked } from '../outcome.js';
 import { count } from '../count.js';
 import { breakable } from '../page-text.js';
 import { differsPercent } from '../threshold.js';
@@ -66,6 +66,7 @@ export function runTitle(run: Run, { lead, errors, added }: { lead?: string; err
   // In a list, a comma or "but" would make the last part sound like the end of the whole run.
   if (!lead && counts.warnings) found.push(`${counts.warnings} ${found.length ? 'with a small change that passes' : 'changed, but not enough to fail'}`);
   if (found.length > 0) return found.join(', ');
+  if (!run.notChecked?.length && partlyChecked(results, String).length > 0) return 'Nothing failed, some pages checked only in part';
   return run.notChecked?.length ? `Nothing failed, ${count(countPages(run.notChecked), 'page')} not checked` : 'Everything looks the same';
 }
 
@@ -108,6 +109,10 @@ export function pagesNotChecked({ notChecked = [], notCheckedReasons = {} }: Pic
     return `${count(countPages(pages), 'page')} not checked, ${each}because ${escapeHtml(reason)}${list}.`;
   });
 }
+
+/** The pages of which the screenshots show only a part, as HTML. A monitor has no settings for that. */
+export const pagesCutOff = (results: Run['results'], isOfMonitor = false): string[] =>
+  partlyChecked(results, pageHtml, isOfMonitor ? undefined : (name) => `<code>${name}</code>`);
 
 /** The badge of one screenshot, and how much of it differs if it was compared. */
 export function describeResult(result: RunResult): { badge: string; differs?: string } {

@@ -113,6 +113,8 @@ function runConfig(run: Run): string {
     viewports: run.viewports,
     browsers: run.browsers,
     threshold: run.threshold,
+    maxHeight: run.maxHeight,
+    viewportHeight: run.viewportHeight,
     ai: run.ai,
     reportUrl: run.reportUrl,
     projectId: run.projectId,
@@ -150,6 +152,8 @@ function rowToRun(row: RunRow): Run {
     viewports: cfg.viewports ?? [1440],
     browsers: cfg.browsers ?? ['chromium'],
     threshold: cfg.threshold ?? 0.01,
+    ...(cfg.maxHeight ? { maxHeight: cfg.maxHeight } : {}),
+    ...(cfg.viewportHeight ? { viewportHeight: cfg.viewportHeight } : {}),
     ai: cfg.ai ?? null,
     createdAt: row.created_at,
     completedAt: row.completed_at ?? undefined,
@@ -2463,7 +2467,7 @@ export class D1Store implements Store {
     const change = this.db
       .prepare(`UPDATE team_members SET role = ? WHERE team_id = ? AND user_id = ? AND (? = 'owner' OR ${NOT_LAST_OWNER})`)
       .bind(role, teamId, userId, role);
-    const close = this.closeInvitations(teamId, userId, 'role = ?3', role);
+    const close = this.closeInvitations(teamId, userId, 'role = ?4', role);
     if (role !== 'owner') return this.loseOwner(teamId, userId, change, close);
     const [changed] = await this.batchChanges(change, this.db.prepare(planOfOwned('id = ?')).bind(userId), close);
     return changed! > 0;
@@ -2484,19 +2488,20 @@ export class D1Store implements Store {
   }
   /**
    * Closes what else invites this person into the team, for the batch that lets them in, changes their role or removes
-   * them. An invitation that was sent twice would bring them back, or give them their old role again.
+   * them. An invitation that was sent twice would bring them back, or give them their old role again. Closed ones count
+   * as accepted, so that somebody who opens one in the team hears that they are in it.
    * It does so if they are a member now as `member` says, and without it if they are none.
    */
   private closeInvitations(teamId: string, userId: string, member?: string, value?: string): D1PreparedStatement {
     const isMember = `EXISTS (SELECT 1 FROM team_members WHERE team_id = ?1 AND user_id = ?2${member ? ` AND ${member}` : ''})`;
     return this.db
       .prepare(
-        `DELETE FROM team_invitations WHERE team_id = ?1 AND accepted_at IS NULL AND ${member ? '' : 'NOT '}${isMember}
+        `UPDATE team_invitations SET accepted_at = ?3 WHERE team_id = ?1 AND accepted_at IS NULL AND ${member ? '' : 'NOT '}${isMember}
            AND EXISTS (SELECT 1 FROM users u WHERE u.id = ?2 AND CASE WHEN coalesce(team_invitations.email, '') != ''
              THEN lower(u.email) = lower(team_invitations.email)
              ELSE lower(u.github_login) = lower(team_invitations.github_login) END)`,
       )
-      .bind(teamId, userId, ...(value === undefined ? [] : [value]));
+      .bind(teamId, userId, new Date().toISOString(), ...(value === undefined ? [] : [value]));
   }
   /** Makes a `change` after which this person does not own the team, with the plan from their others. Nobody else's plan changes. */
   private async loseOwner(teamId: string, userId: string, change: D1PreparedStatement, close: D1PreparedStatement): Promise<boolean> {
@@ -2590,7 +2595,8 @@ export class D1Store implements Store {
             this.closeInvitations(
               inv.teamId,
               join.userId,
-              `EXISTS (SELECT 1 FROM team_invitations WHERE token = ?3 AND accepted_at IS NOT NULL)`,
+              // One with a higher role is still of use: the first can have been a mistake.
+              `${roleRank('role')} >= ${roleRank('team_invitations.role')} AND EXISTS (SELECT 1 FROM team_invitations i WHERE i.token = ?4 AND i.accepted_at IS NOT NULL)`,
               token,
             ),
           ]

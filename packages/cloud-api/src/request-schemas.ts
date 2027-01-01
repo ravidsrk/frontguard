@@ -45,6 +45,8 @@ export const runRequestSchema = z.object({
     .transform(distinct)
     .optional(),
   threshold: z.number().min(0).max(1).optional(),
+  maxHeight: z.number().int().min(1).max(20_000).optional(),
+  viewportHeight: z.number().int().min(1).max(10_000).optional(),
   ai: z
     .object({
       // Another name would use up AI quota without a key to call it with.

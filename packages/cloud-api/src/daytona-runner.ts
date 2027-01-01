@@ -64,6 +64,8 @@ export interface RunRequest {
   browsers: string[];
   /** Maximum changed-pixel ratio from 0 to 1. */
   threshold: number;
+  maxHeight?: number;
+  viewportHeight?: number;
   ai?: { provider: string; model?: string };
   openaiKey?: string;
   anthropicKey?: string;
@@ -127,6 +129,8 @@ export interface RunResult {
     comparisonMethod?: 'byte-identical' | 'pixelmatch';
     /** Another site that a page without a baseline led to. */
     landed?: string;
+    truncatedHeight?: number;
+    hiddenBelow?: number;
     /** Why the page was not captured or not compared. */
     error?: string;
     /** AI-generated fix emitted by the CLI report, when present. */
@@ -254,6 +258,8 @@ function resultFromRecord(row: Record<string, unknown>): RunResult['results'][nu
     timestamp: typeof row.timestamp === 'string' ? row.timestamp : new Date().toISOString(),
     ...(comparisonMethod ? { comparisonMethod } : {}),
     ...(typeof row.landed === 'string' ? { landed: row.landed } : {}),
+    ...(typeof row.truncatedHeight === 'number' ? { truncatedHeight: row.truncatedHeight } : {}),
+    ...(typeof row.hiddenBelow === 'number' ? { hiddenBelow: row.hiddenBelow } : {}),
     ...(typeof row.error === 'string' ? { error: row.error } : {}),
     ...(suggestedFix ? { suggestedFix } : {}),
   };
@@ -416,6 +422,8 @@ export async function executeInSandbox(request: RunRequest): Promise<RunResult> 
       viewports: request.viewports,
       browsers: request.browsers || ['chromium'],
       threshold: request.threshold ?? 0.01,
+      ...(request.maxHeight ? { maxHeight: request.maxHeight } : {}),
+      ...(request.viewportHeight ? { viewportHeight: request.viewportHeight } : {}),
       outputDir,
       ...(request.ai ? { ai: request.ai } : {}),
     };

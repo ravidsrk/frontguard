@@ -1,6 +1,6 @@
 import type { Run } from './types.js';
 import { FONT_PRELOAD, REPORT_STYLES } from './dashboard/styles.js';
-import { cell, dateTime, describeResult, escapeHtml, pageHtml, pagesNotChecked, runTitle, table, titleHtml } from './dashboard/format.js';
+import { cell, dateTime, describeResult, escapeHtml, pageHtml, pagesCutOff, pagesNotChecked, runTitle, table, titleHtml } from './dashboard/format.js';
 import { errorReason, isResultError } from './outcome.js';
 import { limitPercent } from './threshold.js';
 import type { PendingScreenshot } from './storage/persist-screenshots.js';
@@ -74,7 +74,7 @@ footer { margin-top: var(--s6); color: var(--mute); font-size: var(--t-xs); }
     <a class="back" href="/dashboard/runs/${escapeHtml(encodeURIComponent(run.id))}">Back to the run</a>
     <h1>${titleHtml(title)}</h1>
     <dl class="facts">${facts.map(([name, value]) => `<dt>${name}</dt><dd>${escapeHtml(value)}</dd>`).join('')}</dl>
-    ${pagesNotChecked(run).map((note) => `<p class="note">${note}</p>`).join('')}
+    ${[...pagesNotChecked(run), ...pagesCutOff(run.results)].map((note) => `<p class="note">${note}</p>`).join('')}
     ${rows.length ? table(['Page', 'Result', 'Width', 'Differs', 'AI answer'], rows) : ''}
     <footer>Run <code>${escapeHtml(run.id)}</code></footer>
   </main>

@@ -123,6 +123,8 @@ export async function processRun(
         viewports: run.viewports,
         browsers: run.browsers,
         threshold: run.threshold,
+        maxHeight: run.maxHeight,
+        viewportHeight: run.viewportHeight,
         ai: aiEnabled ? (run.ai ?? undefined) : undefined,
         ...(openaiKey ? { openaiKey } : {}),
         ...(anthropicKey ? { anthropicKey } : {}),
@@ -154,6 +156,8 @@ export async function processRun(
         diffPercentage: r.diffPercentage,
         classification: r.classification,
         timestamp: r.timestamp || new Date().toISOString(),
+        ...(r.truncatedHeight ? { truncatedHeight: r.truncatedHeight } : {}),
+        ...(r.hiddenBelow ? { hiddenBelow: r.hiddenBelow } : {}),
         ...(r.error ? { error: redact(r.error) } : {}),
         // Carry the AI-generated fix through to D1 (results is a JSON blob) so
         // the MCP `get_suggested_fix` tool can return it instead of a canned

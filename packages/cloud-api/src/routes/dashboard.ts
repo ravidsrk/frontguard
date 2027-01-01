@@ -20,7 +20,7 @@ import { z } from 'zod';
 import type { Bindings } from '../db/factory.js';
 import { getStore } from '../db/factory.js';
 import type { ScreenshotRecord, Store } from '../db/store.js';
-import type { Monitor } from '../db/monitors.js';
+import { isOfThisAddress, type Monitor } from '../db/monitors.js';
 import type { IgnoreMask } from '../db/masks.js';
 import { can } from '../db/teams.js';
 import { listPages, namePages, pagePath, runIdentity } from '../run-identity.js';
@@ -827,9 +827,11 @@ async function monitorPage(
   ]);
   const toSave = await findRunToSave(store, monitor, notCompared);
   const mayAnswer = await canUserApproveProject(store, monitor.projectId, monitor.userId);
+  const lastRun = runs.find((run) => run.runId && isOfThisAddress(monitor, run))?.runId;
+  const lastResults = lastRun ? ((await store.getRun(lastRun))?.results ?? null) : null;
   return renderHtmlWithCsp(
     c,
-    renderMonitorDetail(monitor, runs, new Date(), alertState, { csrfToken }, problem, problem ? undefined : c.req.query('saved'), notChecked[monitor.id], notCompared, toSave, outcomes, noMonitoring, mayAnswer),
+    renderMonitorDetail(monitor, runs, new Date(), alertState, { csrfToken }, problem, problem ? undefined : c.req.query('saved'), notChecked[monitor.id], notCompared, toSave, outcomes, noMonitoring, mayAnswer, lastResults),
     status,
   );
 }

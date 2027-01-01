@@ -119,9 +119,25 @@ export function runVerdict(run: Judged): RunVerdict {
     run.error === NO_COMPARISON_ERROR && total > errors
       ? 'The other screenshots are new. Open the run to save them as baselines.'
       : '';
-  const summary = [[found, notCompared].filter(Boolean).join(' '), failedPages(run), others].filter(Boolean).join('\n\n');
+  const summary = [[found, notCompared].filter(Boolean).join(' '), failedPages(run), others, ...partlyChecked(run.results, (route) => isolate(code(route)), code)].filter(Boolean).join('\n\n');
   return { ...counts, conclusion, firstRun, title, summary };
 }
+
+/** Pages of which the screenshots show only a part. No picture fails because of that. `name` writes a page. */
+export function partlyChecked(results: Judged['results'], name: (route: string) => string, setting?: (name: string) => string): string[] {
+  const pages = (height: 'truncatedHeight' | 'hiddenBelow', unit: string) => [
+    ...new Map((results ?? []).flatMap((r): [string, string][] => (r[height] && !isResultError(r) ? [[`${r.route} ${r.viewport}`, `${name(r.route ?? '')} at ${r.viewport}px (${r[height]} px ${unit})`]] : []))).values(),
+  ];
+  const list = (all: string[]) => all.slice(0, MAX_NAMED).join(', ') + (all.length > MAX_NAMED ? ` and ${all.length - MAX_NAMED} more` : '');
+  const more = (field: string) => (setting ? ` To check more, raise ${setting(field)} in the settings of the run.` : '');
+  const [cutOff, inside] = [pages('truncatedHeight', 'tall'), pages('hiddenBelow', 'more')];
+  return [
+    ...(cutOff.length ? [`Only the top was checked of what is taller than a screenshot: ${list(cutOff)}.${more('maxHeight')}`] : []),
+    ...(inside.length ? [`Only what shows without scrolling was checked where a part of the page scrolls by itself: ${list(inside)}.${more('viewportHeight')}`] : []),
+  ];
+}
+
+const code = (text: string): string => `\`${text.replaceAll('`', '')}\``;
 
 const WHOLE_FAILURE_HELP =
   'So this result says nothing about how the pages look. The problem is with the Frontguard service, or with the site that it opens. ' +
@@ -152,7 +168,6 @@ const MAX_NAMED = 10;
 /** One line of Markdown for each page that gives a reason why it was not compared. */
 function failedPages(run: Judged): string {
   const failed = (run.results ?? []).filter((r) => isResultError(r) && errorReason(r));
-  const code = (text: string) => `\`${text.replaceAll('`', '')}\``;
   const lines = failed.slice(0, MAX_NAMED).map((r) => `- ${isolate(code(r.route ?? ''))} at ${r.viewport}px: ${code(errorReason(r))}`);
   return [...lines, ...(failed.length > MAX_NAMED ? [`- and ${failed.length - MAX_NAMED} more`] : [])].join('\n');
 }

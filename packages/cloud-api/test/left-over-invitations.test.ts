@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { D1Store } from '../src/db/d1-store.js';
 import { migrate } from '../src/db/migrate.js';
 import { InMemoryStore, type Store, type TeamRole } from '../src/db/store.js';
+import { findInvitation } from '../src/teams/accept-invitation.js';
 import { createNodeSqliteD1, nodeSqliteAvailable } from './helpers/node-sqlite-d1.js';
 
 const at = '2026-01-01T00:00:00Z';
@@ -40,6 +41,19 @@ describe.each(stores)('invitations left over, %s store', (_kind, create) => {
     expect((await join('b'))?.acceptedAt).toBe(at);
     expect([await open(), await open('other')]).toEqual([['bob'], ['there']]);
     expect(await join('a')).toBeNull();
+  });
+
+  // R-1411
+  it('stay open with a higher role, and a closed one still tells a member that they are in', async () => {
+    const { store, invite, open, join } = await team();
+    await invite('viewer', { email: 'eve@acme.test' }, 't', 'viewer');
+    await invite('again', { githubLogin: 'eve-codes' }, 't', 'viewer');
+    await invite('admin', { email: 'eve@acme.test' });
+    expect(await join('viewer')).not.toBeNull();
+    expect(await open()).toEqual(['admin']);
+    expect(await findInvitation(store, 'eve', 'again')).toMatchObject({ ok: false, isIn: { team: 't', role: 'viewer' } });
+    expect(await join('admin')).not.toBeNull();
+    expect((await store.getMember('t', 'eve'))?.role).toBe('admin');
   });
 
   it('stay when the person could not join', async () => {

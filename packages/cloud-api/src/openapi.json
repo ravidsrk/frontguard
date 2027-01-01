@@ -1605,7 +1605,7 @@
         "operationId": "acceptTeamInvitation",
         "tags": ["Teams"],
         "summary": "Accept a team invitation",
-        "description": "Other open invitations of this team for the same person are closed.",
+        "description": "Other open invitations of this team for the same person are closed, except one with a higher role.",
         "security": [
           {
             "bearerAuth": []
@@ -3402,6 +3402,20 @@
             "default": 0.01,
             "description": "Maximum changed-pixel ratio. For example, 0.01 allows a 1% diff."
           },
+          "maxHeight": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20000,
+            "default": 5000,
+            "description": "How many pixels of a tall page are checked, from the top. Save the baselines of taller pages again after a change."
+          },
+          "viewportHeight": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10000,
+            "default": 720,
+            "description": "How tall the window is. An app that scrolls inside a part of its page is checked only as far as it shows. Save the baselines again after a change."
+          },
           "ai": {
             "anyOf": [
               {
@@ -3558,6 +3572,12 @@
             "minimum": 0,
             "maximum": 1,
             "description": "Maximum changed-pixel ratio. For example, 0.01 allows a 1% diff."
+          },
+          "maxHeight": {
+            "type": "integer"
+          },
+          "viewportHeight": {
+            "type": "integer"
           },
           "ai": {
             "anyOf": [
@@ -3731,6 +3751,14 @@
           "error": {
             "type": "string",
             "description": "Why the page was not captured or not compared."
+          },
+          "truncatedHeight": {
+            "type": "integer",
+            "description": "How tall the page is, when it goes on below its screenshot. The rest was not checked."
+          },
+          "hiddenBelow": {
+            "type": "integer",
+            "description": "How many pixels are below what shows, in a part of the page that scrolls by itself. They were not checked."
           },
           "suggestedFix": {
             "$ref": "#/components/schemas/SuggestedFix"

@@ -2054,10 +2054,10 @@ export class InMemoryStore implements Store {
     return true;
   }
   /** Closes what else invites this person, which would bring them back or give them their old role again. */
-  private closeInvitations(teamId: string, userId: string): void {
+  private closeInvitations(teamId: string, userId: string, upTo: TeamRole = 'owner'): void {
     const user = this.users.get(userId) ?? null;
-    for (const [token, inv] of this.invitations) {
-      if (inv.teamId === teamId && !inv.acceptedAt && userMatchesInvitation(user, inv)) this.invitations.delete(token);
+    for (const inv of this.invitations.values()) {
+      if (inv.teamId === teamId && !inv.acceptedAt && userMatchesInvitation(user, inv) && roleAtLeast(upTo, inv.role)) inv.acceptedAt = new Date().toISOString();
     }
   }
 
@@ -2096,7 +2096,7 @@ export class InMemoryStore implements Store {
       }
     }
     inv.acceptedAt = at;
-    if (join) this.closeInvitations(inv.teamId, join.userId);
+    if (join) this.closeInvitations(inv.teamId, join.userId, this.members.get(`${inv.teamId}:${join.userId}`)!.role);
     return inv;
   }
   async revokeInvitation(id: string, teamId: string): Promise<boolean> {

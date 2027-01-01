@@ -17,7 +17,7 @@ import { CHECK_NOT_FINISHED, countResults, isChange, isNewPage, isResultError, N
 import { answerByShot, answerTo } from '../page-answers.js';
 import { askedAbout, isSaved, nameOfResult, pictureName, pictureOf, picturesOfRun, resultsWithoutPictures, type PagePictures } from '../run-pictures.js';
 import type { Run, RunResult } from '../types.js';
-import { cell, count, dateTime, describeResult, escapeHtml, pageHtml, pagesInError, pagesNotChecked, pagesWithoutPicture, runTitle, table, titleHtml } from './format.js';
+import { cell, count, dateTime, describeResult, escapeHtml, pageHtml, pagesCutOff, pagesInError, pagesNotChecked, pagesWithoutPicture, runTitle, table, titleHtml } from './format.js';
 import { flakeScore, renderFlakeBadge } from './flake.js';
 import { actionLink, MARK, renderDocument, renderNotice } from './page.js';
 import { breakable, isolate } from '../page-text.js';
@@ -545,6 +545,7 @@ function runOutcomeBadge(run: Run, waiting = 0): string {
  * @param toSave     - The run that has such pictures.
  * @param outcomes   - What the last real checks found.
  * @param noMonitoring - Why no monitor of this person is checked, if that is so.
+ * @param lastResults - What the newest run of the monitor found.
  */
 export function renderMonitorDetail(
   monitor: Monitor,
@@ -560,6 +561,7 @@ export function renderMonitorDetail(
   outcomes: Outcomes = runs.filter(checkedSomething).slice(0, OUTCOMES_THAT_COUNT),
   noMonitoring?: string,
   mayAnswer = true,
+  lastResults: Run['results'] = null,
 ): string {
   const nowDate = typeof now === 'number' ? new Date(now) : now;
   const id = encodePathSegment(monitor.id);
@@ -614,6 +616,7 @@ export function renderMonitorDetail(
   ${notChecked && !stop ? `<p class="notice">Not checked. ${escapeHtml(notChecked)} <a href="https://frontguard.dev/pricing">About paid plans</a></p>` : ''}
   ${notCompared.length ? `<p class="notice">${pagesNotCompared(notCompared, mayAnswer ? undefined : 'a reviewer saves')} ${howToSave(toSave, !monitor.enabled)}</p>` : ''}
   ${stop ? `<p class="form-error">${escapeHtml(stopNotice(stop.reason, noMonitoring))}${noMonitoring ? ' <a href="https://frontguard.dev/pricing">About paid plans</a>' : ''}</p>` : ''}
+  ${pagesCutOff(lastResults, true).map((note) => `<p class="notice">${note}</p>`).join('')}
   ${lastError ? `<p class="form-error">The last check failed. ${escapeHtml(lastError)}${triedAgain}${lastCheck!.runId ? ` <a href="/dashboard/runs/${encodePathSegment(lastCheck!.runId)}">Look at that run</a>` : ''}</p>` : ''}
   ${snoozeBanner}
   ${hasChannel(monitor) ? '' : '<p class="notice">Nobody is alerted about this monitor. <a href="#alerts">Add an email address or a Slack webhook</a></p>'}
@@ -895,7 +898,7 @@ export function renderScreenshotComparison(
     ...(opts.notCompared?.length
       ? [`<p class="notice">${pagesNotCompared(opts.notCompared, opts.mayAnswer === false ? 'a reviewer saves' : undefined)}${firstRun || (opts.mayAnswer === false && opts.toSave === runId) ? '' : ` ${opts.toSave === runId ? 'Select the pictures below that look right and save them.' : howToSave(opts.toSave, !!opts.paused)}`}</p>`]
       : []),
-    ...[...pagesInError(errors.filter((result) => !isDone(result))), ...pagesNotChecked(opts.run ?? {})].map((note) => `<p class="notice">${note}</p>`),
+    ...[...pagesInError(errors.filter((result) => !isDone(result))), ...pagesNotChecked(opts.run ?? {}), ...pagesCutOff(opts.run?.results ?? null, !!opts.monitor)].map((note) => `<p class="notice">${note}</p>`),
     ...(alike > 0 && !missing
       ? [`<p class="same">${alike < results.length ? `${count(alike, 'page')} look${alike === 1 ? 's' : ''} the same. ` : ''}Pages without a difference keep no screenshots.</p>`]
       : []),

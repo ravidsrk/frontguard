@@ -9,6 +9,9 @@ export interface Run {
   threshold: number;
   /** Without a `model`, the CLI uses its default for the provider. */
   ai: { provider: string; model?: string } | null;
+  /** How much of a page is checked, and how tall the window is. Without them, the CLI uses its defaults. */
+  maxHeight?: number;
+  viewportHeight?: number;
   createdAt: string;
   completedAt?: string;
   duration?: number;
@@ -111,6 +114,10 @@ export interface RunResult {
   diffPercentage: number;
   classification?: string;
   timestamp: string;
+  /** The height of a page that goes on below its screenshot. */
+  truncatedHeight?: number;
+  /** How many pixels a part of the page that scrolls by itself has below what the screenshot shows. */
+  hiddenBelow?: number;
   /** Why the page was not captured or not compared. */
   error?: string;
   /** AI-generated fix for this diff, when an `ai` provider produced one. */
