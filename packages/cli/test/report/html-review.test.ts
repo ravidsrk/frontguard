@@ -1255,7 +1255,7 @@ describe('HTML report in a browser', () => {
       page.getByRole('button', { name }).evaluate((el) => getComputedStyle(el).backgroundColor);
     expect(await page.locator('#dock-pos').textContent()).toBe('2 of 2');
     // The browser takes the finger for a pointer a moment later.
-    await page.waitForFunction(() => document.querySelector('.dock-actions .btn:hover'));
+    await page.waitForFunction(() => document.querySelector('.dock-actions .btn:hover:not(:active)'));
     expect(await color('No, it’s a bug')).toBe(await color('It changes every run'));
   });
 

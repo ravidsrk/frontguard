@@ -114,6 +114,7 @@ export default defineConfig({
     globals: true,
     include: ['test/**/*.test.ts', '../../scripts/test/**/*.test.ts'],
     exclude: ['test/e2e/**'],
+    setupFiles: ['test/fixtures/not-in-ci.ts'],
     testTimeout: 30000,
     coverage: {
       provider: 'v8',

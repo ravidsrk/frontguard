@@ -1,6 +1,6 @@
 # Issues
 
-Every issue found in the December 2026 audit. Evidence was collected at commit 1d02ba5. The cloud API
+Every issue found in the December 2026 audit. Evidence was collected at commit 4d3dadf. The cloud API
 and the GitHub App, Slack and Vercel integrations are not deployed, so their severity means "if
 deployed as it is".
 
@@ -423,7 +423,7 @@ Paths without a package are under packages/cli/src.
 | R-177 | packages/mcp | `recent_runs` always says 0 routes for a local report | reviewer ran it | low | Fixed |
 | R-178 | packages/mcp/README.md | Names a file that Claude Code does not read | reviewer checked the docs of Claude Code | low | Fixed |
 | R-179 | web/routes/docs | Every page downloads the text of all docs articles | reviewer measured about 37 KB | low | Fixed |
-| R-180 | cli/core/pipeline-run.ts | The second look no longer keeps a page from failing (since 286f117) | reviewer ran it | high | Fixed |
+| R-180 | cli/core/pipeline-run.ts | The second look no longer keeps a page from failing (since a8d4293) | reviewer ran it | high | Fixed |
 | R-181 | cli/discovery/story-url.ts | A Storybook under a path saves 404 pages as baselines, then always passes | reviewer ran it | high | Fixed |
 | R-182 | cli/render/playwright.ts | A mode with a common time zone, such as Asia/Kolkata, stops the run | reviewer ran it | medium | Fixed |
 | R-183 | cli/discovery/storybook-parameters.ts | Storybook with automatic titles is slow to discover (24 s for 40 stories) | reviewer measured it | medium | Fixed |
@@ -915,19 +915,19 @@ Paths without a package are under packages/cli/src.
 | R-669 | cli/report/assets/report.css:499 | Print can separate the name of a page from its result | audit 24 design 4 | cosmetic | Fixed |
 | R-670 | apps/web/src/styles.css:1028 | Print splits a row of a docs table across two sheets | audit 24 design 5 | cosmetic | Fixed |
 | R-671 | cli/core/fingerprint.ts:416 | `monitor` with a slash at the end of the address looks up no fingerprint, so `strict` does nothing | audit 25 docs 1 | medium | Fixed: Open pages at one address everywhere |
-| R-672 | web/public/openapi.json:488 | The contract does not say that approving needs `confirmHumanReview` | audit 25 docs 2 | low | Fixed: bc6e893 |
+| R-672 | web/public/openapi.json:488 | The contract does not say that approving needs `confirmHumanReview` | audit 25 docs 2 | low | Fixed: eca83e6 |
 | R-673 | cli/report/verdict.ts:163 | "Raise maxHeight" at its maximum, and a wrong number for very wide pages | audit 25 docs 3 | low | Fixed: Open pages at one address everywhere |
 | R-674 | cli/core/pipeline-pages.ts:283 | The 404 message names the saved form of the address, not the one it opened | audit 25 docs 4 | low | Fixed: Open pages at one address everywhere |
-| R-675 | web/public/openapi.json:4497 | The contract allows an invitation as `owner` | audit 25 docs 5 | low | Fixed: bc6e893 |
-| R-676 | web/public/openapi.json | The contract lacks limits of monitors and runs that the API enforces | audit 25 docs 6 | low | Fixed: bc6e893 |
+| R-675 | web/public/openapi.json:4497 | The contract allows an invitation as `owner` | audit 25 docs 5 | low | Fixed: eca83e6 |
+| R-676 | web/public/openapi.json | The contract lacks limits of monitors and runs that the API enforces | audit 25 docs 6 | low | Fixed: eca83e6 |
 | R-677 | skills/frontguard/references/ci.md | The workflow of the skill posts no comment and keeps no report | audit 25 docs 7 | low | Fixed: Open pages at one address everywhere |
 | R-678 | cli/report/console.ts:586 | The hint for text snapshots gives a command that is refused | audit 25 docs 8 | low | Fixed: Open pages at one address everywhere |
-| R-679 | web/public/openapi.json:3078 | One text about team members describes every 409 | audit 25 docs 9 | cosmetic | Fixed: bc6e893 |
+| R-679 | web/public/openapi.json:3078 | One text about team members describes every 409 | audit 25 docs 9 | cosmetic | Fixed: eca83e6 |
 | R-680 | cli/plugins/figma.ts:35 | A comment promises page names of Figma | audit 25 docs 10 | cosmetic | Fixed: Open pages at one address everywhere |
-| R-681 | cloud-api/src/outcome.ts:16 | A comment stands above the wrong constant | audit 25 docs 11 | cosmetic | Fixed: bc6e893 |
+| R-681 | cloud-api/src/outcome.ts:16 | A comment stands above the wrong constant | audit 25 docs 11 | cosmetic | Fixed: eca83e6 |
 | R-682 | cli/report/assets/report.css:350 | In low windows the box of notices ends right below the first one, so nothing says that there are more | audit 25 design 1 | low | Fixed: Open pages at one address everywhere |
-| R-683 | cloud-api/src/dashboard/render.ts:702 | A new page shows its picture twice after it was saved or taken back | audit 25 design 2 | cosmetic | Fixed: bc6e893 |
-| R-684 | cloud-api/src/dashboard/render.ts notes | A run still asks to save a picture that was just saved | audit 25 design 3 | cosmetic | Fixed: bc6e893 |
+| R-683 | cloud-api/src/dashboard/render.ts:702 | A new page shows its picture twice after it was saved or taken back | audit 25 design 2 | cosmetic | Fixed: eca83e6 |
+| R-684 | cloud-api/src/dashboard/render.ts notes | A run still asks to save a picture that was just saved | audit 25 design 3 | cosmetic | Fixed: eca83e6 |
 | R-685 | cli/report/assets/report.css:499; apps/web/src/styles.css:1031 | Print can separate a heading from its table, and h4 from its text | audit 25 design 4 | cosmetic | Fixed: Open pages at one address everywhere |
 | R-686 | cli/render/playwright.ts:604 | Plugins open the 404 page of a page that a run found in the other slash form | audit 25 cli 1 | high | Fixed: Open pages at one address everywhere |
 | R-687 | cli/cli/index.ts:128 | `--routes` with the name of the report opens another address than the run, and can save another page as its baseline | audit 25 cli 2 | high | Fixed: Open pages at one address everywhere |
@@ -935,19 +935,19 @@ Paths without a package are under packages/cli/src.
 | R-689 | cli/cli/index.ts:178 | `--generate-fixes` and `--verify-fixes` say nothing when the config has no `ai` | audit 25 cli 4 | low | Fixed: Open pages at one address everywhere |
 | R-690 | playwright/src/visual-test.ts:687 | The plugin saves a picture of more than 50,000 px that it can never compare | audit 25 cli 5 | low | Fixed: Open pages at one address everywhere |
 | R-691 | cli/core/pipeline-pages.ts:246 | A monitored page in the other slash form counts as taken out by a plugin | audit 25 cli 6 | cosmetic | Fixed: Open pages at one address everywhere |
-| R-692 | cloud-api/src/billing/cancel.ts:67 | A team subscribed under another Stripe mode can never be deleted, the advice does not help, and an account's screenshots are deleted before that is found | audit 25 cloud 1 | medium | Fixed: 290fdfc |
-| R-693 | cloud-api/src/expected-pages.ts:45 | A run deleted during its first check reports that storing failed, and the re-run then blocks | audit 25 cloud 2 | low | Fixed: 1b11d00 |
-| R-694 | integrations/netlify/lib/core.js:287 | The Netlify plugin gives up on one 5xx answer | audit 25 cloud 3 | low | Fixed: 0869b7f |
-| R-695 | cloud-api/src/expected-pages.ts BASELINE_LOST | A page whose picture was not stored says to save it, without a form | audit 25 cloud 4 | cosmetic | Fixed: 709e760 |
-| R-696 | integrations/github-app/src/handler.ts | An older check that fails after a newer neutral one stays hidden behind it | audit 25 cloud, suspicion proven | medium | Fixed: 5bc7de7 |
+| R-692 | cloud-api/src/billing/cancel.ts:67 | A team subscribed under another Stripe mode can never be deleted, the advice does not help, and an account's screenshots are deleted before that is found | audit 25 cloud 1 | medium | Fixed: 9b2fe03 |
+| R-693 | cloud-api/src/expected-pages.ts:45 | A run deleted during its first check reports that storing failed, and the re-run then blocks | audit 25 cloud 2 | low | Fixed: 5b9e67d |
+| R-694 | integrations/netlify/lib/core.js:287 | The Netlify plugin gives up on one 5xx answer | audit 25 cloud 3 | low | Fixed: 0859554 |
+| R-695 | cloud-api/src/expected-pages.ts BASELINE_LOST | A page whose picture was not stored says to save it, without a form | audit 25 cloud 4 | cosmetic | Fixed: fd60c3c |
+| R-696 | integrations/github-app/src/handler.ts | An older check that fails after a newer neutral one stays hidden behind it | audit 25 cloud, suspicion proven | medium | Fixed: 883214a |
 | R-697 | apps/web/public/llms-full.txt:139 | The commands save baselines with other settings than they compare with, so a page with a date fails | audit 26 docs 1 | low | Fixed: docs and contract corrected, with tests |
 | R-698 | apps/web/public/openapi.json | The 503 of two DELETE operations has the wrong body | audit 26 docs 2 | low | Fixed: docs and contract corrected, with tests |
 | R-699 | README.md:267 | Cursor and Windsurf users are sent to the wrong MCP file | audit 26 docs 3 | low | Fixed: docs and contract corrected, with tests |
 | R-700 | apps/web/src/lib/docs-content.ts:457 | The sample output of `doctor` has the old hint | audit 26 docs 4 | cosmetic | Fixed: docs and contract corrected, with tests |
-| R-701 | cloud-api/src/approve-run.ts:208 | A yes to one change is dropped without a word when another change of the run gets a no, depending on the order of the answers | audit 26 cloud 1 | medium | Fixed: 0c5f7b4 |
-| R-702 | cloud-api/src/routes/teams.ts:206 | One database error after a team or role change leaves a person on a paid plan for good | audit 26 cloud 2 | medium | Fixed: e0b6cc7 |
-| R-703 | cloud-api/src/index.ts:696 | A run whose insert was committed but answered with an error is never queued, and is refunded twice | audit 26 cloud 3 | low | Fixed: 52fba90 |
-| R-704 | cloud-api/src/routes/cas.ts:384 | An image uploaded while its team is deleted stays in storage | audit 26 cloud 4 | low | Fixed: 2622d44 |
+| R-701 | cloud-api/src/approve-run.ts:208 | A yes to one change is dropped without a word when another change of the run gets a no, depending on the order of the answers | audit 26 cloud 1 | medium | Fixed: 2b50503 |
+| R-702 | cloud-api/src/routes/teams.ts:206 | One database error after a team or role change leaves a person on a paid plan for good | audit 26 cloud 2 | medium | Fixed: 387f07e |
+| R-703 | cloud-api/src/index.ts:696 | A run whose insert was committed but answered with an error is never queued, and is refunded twice | audit 26 cloud 3 | low | Fixed: 3e9c4fb |
+| R-704 | cloud-api/src/routes/cas.ts:384 | An image uploaded while its team is deleted stays in storage | audit 26 cloud 4 | low | Fixed: ee29eac |
 | R-705 | cli/storage/upload-stage.ts:41 | Two apps of one workflow upload pictures to the same address, so a comment can show those of the other app | audit 26 cli 1 | medium | Fixed: Open the page and not the start page |
 | R-706 | cli/core/pipeline-update.ts:49 | `update-baselines --routes` can still save the start page for another page when the start page changed too | audit 26 cli 2 | medium | Fixed: Open the page and not the start page |
 | R-707 | cli/cli/review-command.ts:368 | `review` checks accessibility at the wrong address when the address has a secret | audit 26 cli 3 | medium | Fixed: Open the page and not the start page |
@@ -956,10 +956,10 @@ Paths without a package are under packages/cli/src.
 | R-710 | cli/core/pipeline-pages.ts:293 | "Your config opens" when the address came from `--routes` | audit 26 cli 6 | cosmetic | Fixed: Open the page and not the start page |
 | R-711 | cli/core/pipeline-pages.ts | A plugin that rebuilds the pages loses the form of the address, and a healthy page fails | audit 26 cli, suspicion seen in a run | low | Fixed: Open the page and not the start page |
 | R-712 | cli/report/assets/report.css:350 | "More below" covers the note that has keyboard focus | audit 26 design 1 | medium | Fixed: with tests |
-| R-713 | cloud-api/src/report-html.ts:42 | On phones the hosted report scrolls sideways when a page has a long error | audit 26 design 2 | low | Fixed: a3062db |
+| R-713 | cloud-api/src/report-html.ts:42 | On phones the hosted report scrolls sideways when a page has a long error | audit 26 design 2 | low | Fixed: 99d9dde |
 | R-714 | cli/cli/doctor.ts:434 | `doctor` prints emoji instead of the marks of `run` | audit 26 design 3 | cosmetic | Fixed: with tests |
-| R-715 | cloud-api/src/approve-run.ts | Two reviewers who reject the same page can never take it back | cloud agent, while fixing R-701 | medium | Fixed: 8c586b7 |
-| R-716 | cloud-api/src/scheduler.ts | A monitor of a removed member can stop with the wrong reason | cloud agent, while fixing R-702 | cosmetic | Fixed: c5611ae |
+| R-715 | cloud-api/src/approve-run.ts | Two reviewers who reject the same page can never take it back | cloud agent, while fixing R-701 | medium | Fixed: 96b36e6 |
+| R-716 | cloud-api/src/scheduler.ts | A monitor of a removed member can stop with the wrong reason | cloud agent, while fixing R-702 | cosmetic | Fixed: 366b252 |
 | R-717 | cli/sandbox/daytona.ts:21, docs-content.ts:1764 | `fixSandbox: 'daytona'` needs more than a key and fails without a reason | audit 27 docs 1 | medium | Fixed: Audit 27, docs |
 | R-718 | CONTRIBUTING.md:138 | The documented release steps fail when they are followed literally | audit 27 docs 2 | low | Fixed: Audit 27, docs |
 | R-719 | packages/mcp, agents.md, llms-full.txt | The MCP and agent docs give the old meaning of `notSaved` | audit 27 docs 3 | low | Fixed: Audit 27, docs |
@@ -969,86 +969,86 @@ Paths without a package are under packages/cli/src.
 | R-723 | cli/discovery/storybook-parameters.ts | An ignored area (`rect`) in a story is dropped without a word | audit 27 docs 7 | low | Fixed: Audit 27, docs |
 | R-724 | cli/core/types.ts | The published type of `imageUpload.project` names the old default | audit 27 docs 8 | cosmetic | Fixed: Audit 27, docs |
 | R-725 | CHANGELOG.md | The item about the last slash promises too much | audit 27 docs 9 | cosmetic | Fixed: Audit 27, docs |
-| R-726 | cloud-api/src/review-policy.ts:207 | A reviewer's no to one page stops counting once they accept another page of the run | audit 27 hosted 1 | medium | Fixed: dd090d6 |
-| R-727 | cloud-api/src/approve-run.ts, db/d1-store.ts:1106 | Two reviewers who reject different saved pages at the same moment leave one of them as a baseline | audit 27 hosted 2 | low | Fixed: dd090d6 |
-| R-728 | cloud-api/src/dashboard/render.ts:728 | "Accept it again to save it" never goes away when the picture was not stored | audit 27 hosted 3 | low | Fixed: dd090d6 |
-| R-729 | cloud-api/src/approve-run.ts | A yes from somebody who has left the team can still become a baseline | audit 27 hosted, suspicion 1 | low | Fixed: dd090d6 |
+| R-726 | cloud-api/src/review-policy.ts:207 | A reviewer's no to one page stops counting once they accept another page of the run | audit 27 hosted 1 | medium | Fixed: cd7c914 |
+| R-727 | cloud-api/src/approve-run.ts, db/d1-store.ts:1106 | Two reviewers who reject different saved pages at the same moment leave one of them as a baseline | audit 27 hosted 2 | low | Fixed: cd7c914 |
+| R-728 | cloud-api/src/dashboard/render.ts:728 | "Accept it again to save it" never goes away when the picture was not stored | audit 27 hosted 3 | low | Fixed: cd7c914 |
+| R-729 | cloud-api/src/approve-run.ts | A yes from somebody who has left the team can still become a baseline | audit 27 hosted, suspicion 1 | low | Fixed: cd7c914 |
 | R-730 | cli/report/assets/report.css:423 | Flip cannot be operated by keyboard or screen reader in a narrow report | audit 27 design 1 | medium | Fixed: With tests |
 | R-731 | apps/web/src/styles.css:691 | Tables on the Installation and AI analysis pages cut off their last column | audit 27 design 2 | low | Fixed: With tests |
-| R-732 | cloud-api/src/dashboard/render.ts:1097 | The page of one change does not say that it already has an answer | audit 27 design 3 | low | Fixed: dd090d6 |
-| R-733 | cloud-api/src/alerts/index.ts:157 | Alert emails and Slack messages have no link to the run or the monitor | audit 27 design 4 | low | Fixed: fd9a998 |
-| R-734 | cloud-api/src/dashboard/styles.ts:361 | On paper the hosted report splits one page across two sheets | audit 27 design 5 | cosmetic | Fixed: 3befcd5 |
+| R-732 | cloud-api/src/dashboard/render.ts:1097 | The page of one change does not say that it already has an answer | audit 27 design 3 | low | Fixed: cd7c914 |
+| R-733 | cloud-api/src/alerts/index.ts:157 | Alert emails and Slack messages have no link to the run or the monitor | audit 27 design 4 | low | Fixed: 3bf5c18 |
+| R-734 | cloud-api/src/dashboard/styles.ts:361 | On paper the hosted report splits one page across two sheets | audit 27 design 5 | cosmetic | Fixed: b3c3c48 |
 | R-735 | cli/cli/doctor.ts:218 | `doctor` prints the same config warning three times | audit 27 design 6 | cosmetic | Fixed: With tests |
-| R-736 | cloud-api/src/teams/invite-email.ts:31 | Two emails are wider than a phone | audit 27 design 7 | cosmetic | Fixed: fd9a998 |
+| R-736 | cloud-api/src/teams/invite-email.ts:31 | Two emails are wider than a phone | audit 27 design 7 | cosmetic | Fixed: 3bf5c18 |
 | R-737 | cli/cli/baseline-confirm.ts:31 | A line falls out of the indent when a save is refused | audit 27 design 8 | cosmetic | Fixed: With tests |
-| R-738 | cloud-api/src/dashboard/styles.ts | In forced colors a wrapped heading of the hosted report loses the bottom of its letters | audit 27 design, suspicion | cosmetic | Fixed: 3befcd5 |
+| R-738 | cloud-api/src/dashboard/styles.ts | In forced colors a wrapped heading of the hosted report loses the bottom of its letters | audit 27 design, suspicion | cosmetic | Fixed: b3c3c48 |
 | R-739 | cli/core/pipeline-pages.ts:101 | `update-baselines --routes /docs` saves the start page as the baseline of `/docs/` | audit 27 command 1 | high | Fixed: With tests |
 | R-740 | cli/core/pipeline-discover.ts:236 | A run for stories passes when the Storybook, Ladle or Histoire is down | audit 27 command 2 | medium | Fixed: With tests |
 | R-741 | cli/cli/review-command.ts:364 | `review` cannot save a monitored page whose address has a secret, with the accessibility plugin | audit 27 command 3 | medium | Fixed: With tests |
 | R-742 | cli/cli/aged-ignores.ts:108 | `frontguard ignores` prints an internal remark | audit 27 command 4 | cosmetic | Fixed: With tests |
 | R-743 | cli/cli/aged-ignores.ts | `frontguard ignores` without options fails with a misleading message | audit 27 command 5 | cosmetic | Fixed: With tests |
 | R-744 | cli/core/pipeline-run.ts:927 | A re-run of a job uploads its pictures to the addresses of the first try | audit 27 command, suspicion 1 | low | Fixed: With tests |
-| R-745 | cloud-api/README.md:141 | The local Cloud API steps give a key that does not belong to your account | audit 28 docs 1 | medium | Fixed: 12523ac |
-| R-746 | cloud-api/src/github-callback.ts:29, github-app/README.md | A GitHub check never ends without `GITHUB_APP_URL`, and nothing says so | audit 28 docs 2 | medium | Fixed: 12523ac |
-| R-747 | docs-content.ts:1734 | "A verified fix counts as accepted by itself" is not true | audit 28 docs 3 | low | Fixed: 12523ac |
-| R-748 | cli/diff/ai-provider.ts, docs-content.ts:1665 | The example for a local model needs a key that it does not have | audit 28 docs 4 | low | Fixed: 12523ac |
-| R-749 | .env.example:1, docs-content.ts:1042 | The preview variables are missing from the lists of all variables | audit 28 docs 5 | low | Fixed: 12523ac |
-| R-750 | docs-content.ts:2416 | The docs say that `/health` checks the database | audit 28 docs 6 | cosmetic | Fixed: 12523ac |
-| R-751 | CONTRIBUTING.md:132 | The form of the package list in the release steps is wrong | audit 28 docs 7 | cosmetic | Fixed: 12523ac |
-| R-752 | github-app/README.md:186 | A GitHub permission has a wrong reason | audit 28 docs 8 | cosmetic | Fixed: 12523ac |
-| R-753 | cloud-api/src/approve-run.ts:148 | Two reviewers who each rejected another page block each other when both accept all | audit 28 hosted 1 | low | Fixed: f3d5a00 |
-| R-754 | cloud-api/src/routes/teams.ts:594 | A no to a run that has not finished never counts | audit 28 hosted 2 | low | Fixed: f3d5a00 |
-| R-755 | cloud-api/src/approve-run.ts:225 | The API says that everything was saved when a new screenshot is missing | audit 28 hosted 3 | low | Fixed: f3d5a00 |
-| R-756 | cloud-api/src/approve-run.ts:277 | A page saved in the middle of a no to the whole run stays a baseline | audit 28 hosted 4 | low | Fixed: f3d5a00 |
-| R-757 | cloud-api/src/alerts/index.ts | The monitor link of an alert is a 404 for team members who do not own it | audit 28 hosted 5 | cosmetic | Fixed: 4475202 |
-| R-758 | cloud-api/src/db/migrations 011 | A take-back becomes a no to the whole run when 011 is undone and applied again (suspicion) | audit 28 hosted, unproven | low | Fixed: c3e5b3b |
-| R-759 | apps/web/src/styles.css:653 | Between 1200 and 1259 px the docs have no "On this page" at all | audit 28 design 1, C3.png | medium | Fixed: 3b00687 |
-| R-760 | cloud-api/src/dashboard/render.ts:1117 | The page of a change whose new screenshot is missing does not say so | audit 28 design 2, B5.png | low | Fixed: f3d5a00 |
-| R-761 | cli/src/report/assets/report.css:249 | A printed report cuts off long lines of a suggested fix | audit 28 design 3, P4.png | low | Fixed: 3b00687 |
-| R-762 | cloud-api/src/alerts/index.ts:216 | The email about a failed check has a table with the wrong headings | audit 28 design 4, MAIL.png | cosmetic | Fixed: 4475202 |
-| R-763 | cli/src/core/pipeline-update.ts | `--undo` after the first save says "changed back" for files it removed (suspicion) | audit 28 design, unproven | cosmetic | Fixed: 3b00687 |
-| R-764 | cli/src/core/pipeline-pages.ts:99 | A page saved with `--routes /docs` fails or is compared with the start page once `/docs` is in `routes` | audit 28 command 1 | medium | Fixed: 3b00687 |
-| R-765 | cli/src/cli/review-command.ts:374 | The advice for a monitored page with a secret gives an invalid config | audit 28 command 2 | low | Fixed: 3b00687 |
-| R-766 | cli/src/sandbox/verify-fix.ts | Daytona is started for addresses of a private network, which it cannot open | audit 28 command, suspicion | low | Fixed: 3b00687 |
-| R-767 | cli/src/render/playwright.ts | A start page with a changing token is not recognised as the answer for a missing page | audit 28 command, suspicion | low | Fixed: 3b00687 |
-| R-768 | packages/mcp/.vitest/json/output.json | A test result is committed | audit 28 command, note | cosmetic | Fixed: 3b00687 |
-| R-769 | cli/src/report/assets/report.css | A printed report leaves out the details of a shot, with its fix, when they are closed on the screen | found by the new print test | low | Fixed: 3b00687 |
-| R-770 | cli/src/cli/doctor.ts:310 | `doctor` says that AI is off when a local model works without a key | audit 29 docs 1 | low | Fixed: 5d450fd |
-| R-771 | cloud-api/src/routes/monitors.ts:71 | A mistyped alert channel is dropped without a word, so the monitor alerts nobody | audit 29 docs 2 | low | Fixed: 5d450fd |
-| R-772 | docs-content.ts:1602 | The MCP page leaves out one kind of page that `promote_baseline` does not save | audit 29 docs 3 | cosmetic | Fixed: 5d450fd |
-| R-773 | cloud-api/src/run-pictures.ts | `notSaved` leaves out a new page whose screenshot was not stored | audit 29 hosted 2, N1 | low | Fixed: dc8e8e5 |
-| R-774 | cloud-api/src/run-pictures.ts, dashboard/render.ts | A changed page whose difference picture was not stored is treated like a new page | audit 29 hosted 3, N5 | low | Fixed: dc8e8e5 |
-| R-775 | cloud-api/src/dashboard | After a partial yes the title of the page says "Error" (suspicion) | audit 29 hosted, unproven | cosmetic | Fixed: dc8e8e5 |
-| R-776 | cli/src/storage/baseline-path.ts:35 | A page passes, or replaces the baseline of another page, when both names give one file | audit 29 command 1, p11, p13, p14 | high | Fixed: ff91006 |
-| R-777 | cli/src/storage/baseline-path.ts:35, core/config.ts:468 | Two pages with names in Japanese, Russian and so on cannot be listed together | audit 29 command 2, p12 | medium | Fixed: ff91006 |
-| R-778 | cli/src/core/pipeline-pages.ts:100 | A page with a letter like ü or a space has two names, so its baseline is not found | audit 29 command 3, p10 | medium | Fixed: ff91006 |
-| R-779 | cli/src/core/pipeline-pages.ts:112 | A listed page that is gone passes because the other slash form is opened | audit 29 command 4, p2 | medium | Fixed: ff91006 |
-| R-780 | cli/src/cli/storage/s3-baseline-layout.ts:72, image-upload.ts:31 | Two pages with names in other scripts may get one picture in the bucket or the comment | audit 29 command, suspicion 2 | low | Fixed: ff91006 (bucket layout); the pictures of a comment already got a mark of their own |
-| R-781 | cli/src/storage/prune-baselines.ts | Pruning a page may delete a picture that another page uses | audit 29 command, suspicion 1 | low | Fixed: ff91006 |
-| R-782 | apps/web/src/styles.css:1008 | The comparison table is unreadable on phones without JavaScript | audit 29 design 1 | low | Fixed: c4824a2 |
-| R-783 | packages/cloud-api/src/dashboard/render.ts:779 | After a saved yes the run page does not say that changes became baselines | audit 29 design 2 | low | Fixed: da3f11b |
-| R-784 | packages/cli/src/report/assets/report.css:508 | A printed report can leave the heading Capture alone at the end of a sheet | audit 29 design 3 | low | Fixed: 8432494 |
-| R-785 | packages/cli/src/report/assets/report.css:482 | The shot on screen prints in the view that was used last, so half of a screenshot can be missing | audit 29 design 4 | low | Fixed: 8432494 |
-| R-786 | dashboard/styles.ts:382, report.css:470 | In contrast themes the bar with the question has no edge | audit 29 design 5 | low | Fixed: 8432494, da3f11b |
-| R-787 | cli/src/render/playwright.ts:503 | A start page with a clock is not always recognised, so a dev server can pass it off as another page | audit 29 command, suspicion 3; seen in the code: only what differs between two reads is ignored, and a clock can stand still for those | low | Fixed: 9a4afa9 |
-| R-788 | apps/web/src/styles.css:1013 | Without JavaScript the comparison table hides its first section heading | audit 30 design 1, A1.png | medium | Fixed: 307fd24 |
-| R-789 | cli/src/report/console.ts:345 | Page names in Japanese push the marks of the terminal table out of their columns | audit 30 design 2, A2.png | low | Fixed: 307fd24 |
-| R-790 | cloud-api/src/dashboard/render.ts:713, cli/src/report/verdict.ts:157 | A page name in Arabic scrambles the width beside it | audit 30 design 3, A3.png | low | Fixed: 2667d9f |
-| R-791 | cloud-api/src/dashboard/render.ts:732 | After a new page is saved as a baseline, nothing says that it is one | audit 30 design 4, A4.png | low | Fixed: 2667d9f |
-| R-792 | cloud-api/src/dashboard/render.ts:1092 | Swipe in the viewer of the dashboard shows no seam and no labels | audit 30 design 5, A5.png | low | Fixed: 2667d9f |
-| R-793 | cloud-api/src/page-selection.ts:19 | A page with a long name in another script is refused as longer than 255 characters | audit 30 hosted 1, S2, S3, G1 | medium | Fixed: 0196ed3 |
-| R-794 | cloud-api/src/dashboard | After a change is accepted whose old picture was missing, the run page may show the new picture as the old one | audit 30 design, suspicion | low | Fixed: 2667d9f |
-| R-795 | cli/src/plugins/text-snapshot.ts:254 | With a TypeScript config, redactSensitive does not redact text snapshots: passwords and card numbers are saved in git | audit 30 docs 1, real-ts | high | Fixed: 0246525 |
-| R-796 | cli/src/plugins/accessibility.ts:124 | The accessibility plugin puts redacted values into the JSON result and the report folder | audit 30 docs 2, real-mjs | medium | Fixed: 0246525 |
-| R-797 | packages/playwright/README.md | The README recommends freezeTime where it is too late for a date written while loading, and seedRandom has the same limit | audit 30 docs 3 | low | Fixed: 0246525 |
-| R-798 | apps/web/public/openapi.json CasCheckRequest | The contract closes a request that accepts unknown fields | audit 30 docs 4 | low | Fixed: d3072ed |
-| R-799 | docs, CHANGELOG | Undocumented fetchTimeoutMs/projectRoot of story sources; the ARIA text also saves form values; the changelog promises warnings for all unknown settings | audit 30 docs, borderline | low | Fixed: 0246525 |
-| R-800 | cli/src/report/console.ts:574, pr-comment.ts:456, html-checks.ts:66 | Changed text snapshots do not say which mode they belong to | audit 30 command 1 | low | Fixed: 151b461 |
-| R-801 | cli/src/storage/git-orphan.ts | After an upgrade --undo may take back only the move of files to their new names | audit 30 command, suspicion | low | Fixed: 151b461 |
-| R-802 | cli/src/core/config.ts, cli/src/cli/index.ts:758 | doctor prints a config warning twice in the built CLI | audit 31 docs 1 | low | Fixed: 5056181 |
-| R-803 | docs-content.ts:719, guide.ts:95, index.ts:695, READMEs, CHANGELOG | Docs promise the --confirm-gone guard also when the config lists routes | audit 31 docs 2 | low | Fixed: 5056181 |
-| R-804 | CHANGELOG.md:486 | Wrong height limit for AI pictures: 5,000 px instead of 2,400 | audit 31 docs 3 | low | Fixed: 5056181 |
-| R-805 | packages/cli/README.md:159 | Says that only top-level unknown settings give a warning | audit 31 docs 4 | low | Fixed: 5056181 |
+| R-745 | cloud-api/README.md:141 | The local Cloud API steps give a key that does not belong to your account | audit 28 docs 1 | medium | Fixed: c307f48 |
+| R-746 | cloud-api/src/github-callback.ts:29, github-app/README.md | A GitHub check never ends without `GITHUB_APP_URL`, and nothing says so | audit 28 docs 2 | medium | Fixed: c307f48 |
+| R-747 | docs-content.ts:1734 | "A verified fix counts as accepted by itself" is not true | audit 28 docs 3 | low | Fixed: c307f48 |
+| R-748 | cli/diff/ai-provider.ts, docs-content.ts:1665 | The example for a local model needs a key that it does not have | audit 28 docs 4 | low | Fixed: c307f48 |
+| R-749 | .env.example:1, docs-content.ts:1042 | The preview variables are missing from the lists of all variables | audit 28 docs 5 | low | Fixed: c307f48 |
+| R-750 | docs-content.ts:2416 | The docs say that `/health` checks the database | audit 28 docs 6 | cosmetic | Fixed: c307f48 |
+| R-751 | CONTRIBUTING.md:132 | The form of the package list in the release steps is wrong | audit 28 docs 7 | cosmetic | Fixed: c307f48 |
+| R-752 | github-app/README.md:186 | A GitHub permission has a wrong reason | audit 28 docs 8 | cosmetic | Fixed: c307f48 |
+| R-753 | cloud-api/src/approve-run.ts:148 | Two reviewers who each rejected another page block each other when both accept all | audit 28 hosted 1 | low | Fixed: 1ebec5c |
+| R-754 | cloud-api/src/routes/teams.ts:594 | A no to a run that has not finished never counts | audit 28 hosted 2 | low | Fixed: 1ebec5c |
+| R-755 | cloud-api/src/approve-run.ts:225 | The API says that everything was saved when a new screenshot is missing | audit 28 hosted 3 | low | Fixed: 1ebec5c |
+| R-756 | cloud-api/src/approve-run.ts:277 | A page saved in the middle of a no to the whole run stays a baseline | audit 28 hosted 4 | low | Fixed: 1ebec5c |
+| R-757 | cloud-api/src/alerts/index.ts | The monitor link of an alert is a 404 for team members who do not own it | audit 28 hosted 5 | cosmetic | Fixed: cb96a9b |
+| R-758 | cloud-api/src/db/migrations 011 | A take-back becomes a no to the whole run when 011 is undone and applied again (suspicion) | audit 28 hosted, unproven | low | Fixed: 52f1fcc |
+| R-759 | apps/web/src/styles.css:653 | Between 1200 and 1259 px the docs have no "On this page" at all | audit 28 design 1, C3.png | medium | Fixed: c2ad518 |
+| R-760 | cloud-api/src/dashboard/render.ts:1117 | The page of a change whose new screenshot is missing does not say so | audit 28 design 2, B5.png | low | Fixed: 1ebec5c |
+| R-761 | cli/src/report/assets/report.css:249 | A printed report cuts off long lines of a suggested fix | audit 28 design 3, P4.png | low | Fixed: c2ad518 |
+| R-762 | cloud-api/src/alerts/index.ts:216 | The email about a failed check has a table with the wrong headings | audit 28 design 4, MAIL.png | cosmetic | Fixed: cb96a9b |
+| R-763 | cli/src/core/pipeline-update.ts | `--undo` after the first save says "changed back" for files it removed (suspicion) | audit 28 design, unproven | cosmetic | Fixed: c2ad518 |
+| R-764 | cli/src/core/pipeline-pages.ts:99 | A page saved with `--routes /docs` fails or is compared with the start page once `/docs` is in `routes` | audit 28 command 1 | medium | Fixed: c2ad518 |
+| R-765 | cli/src/cli/review-command.ts:374 | The advice for a monitored page with a secret gives an invalid config | audit 28 command 2 | low | Fixed: c2ad518 |
+| R-766 | cli/src/sandbox/verify-fix.ts | Daytona is started for addresses of a private network, which it cannot open | audit 28 command, suspicion | low | Fixed: c2ad518 |
+| R-767 | cli/src/render/playwright.ts | A start page with a changing token is not recognised as the answer for a missing page | audit 28 command, suspicion | low | Fixed: c2ad518 |
+| R-768 | packages/mcp/.vitest/json/output.json | A test result is committed | audit 28 command, note | cosmetic | Fixed: c2ad518 |
+| R-769 | cli/src/report/assets/report.css | A printed report leaves out the details of a shot, with its fix, when they are closed on the screen | found by the new print test | low | Fixed: c2ad518 |
+| R-770 | cli/src/cli/doctor.ts:310 | `doctor` says that AI is off when a local model works without a key | audit 29 docs 1 | low | Fixed: a3573f0 |
+| R-771 | cloud-api/src/routes/monitors.ts:71 | A mistyped alert channel is dropped without a word, so the monitor alerts nobody | audit 29 docs 2 | low | Fixed: a3573f0 |
+| R-772 | docs-content.ts:1602 | The MCP page leaves out one kind of page that `promote_baseline` does not save | audit 29 docs 3 | cosmetic | Fixed: a3573f0 |
+| R-773 | cloud-api/src/run-pictures.ts | `notSaved` leaves out a new page whose screenshot was not stored | audit 29 hosted 2, N1 | low | Fixed: fb17f6a |
+| R-774 | cloud-api/src/run-pictures.ts, dashboard/render.ts | A changed page whose difference picture was not stored is treated like a new page | audit 29 hosted 3, N5 | low | Fixed: fb17f6a |
+| R-775 | cloud-api/src/dashboard | After a partial yes the title of the page says "Error" (suspicion) | audit 29 hosted, unproven | cosmetic | Fixed: fb17f6a |
+| R-776 | cli/src/storage/baseline-path.ts:35 | A page passes, or replaces the baseline of another page, when both names give one file | audit 29 command 1, p11, p13, p14 | high | Fixed: 9322d20 |
+| R-777 | cli/src/storage/baseline-path.ts:35, core/config.ts:468 | Two pages with names in Japanese, Russian and so on cannot be listed together | audit 29 command 2, p12 | medium | Fixed: 9322d20 |
+| R-778 | cli/src/core/pipeline-pages.ts:100 | A page with a letter like ü or a space has two names, so its baseline is not found | audit 29 command 3, p10 | medium | Fixed: 9322d20 |
+| R-779 | cli/src/core/pipeline-pages.ts:112 | A listed page that is gone passes because the other slash form is opened | audit 29 command 4, p2 | medium | Fixed: 9322d20 |
+| R-780 | cli/src/cli/storage/s3-baseline-layout.ts:72, image-upload.ts:31 | Two pages with names in other scripts may get one picture in the bucket or the comment | audit 29 command, suspicion 2 | low | Fixed: 9322d20 (bucket layout); the pictures of a comment already got a mark of their own |
+| R-781 | cli/src/storage/prune-baselines.ts | Pruning a page may delete a picture that another page uses | audit 29 command, suspicion 1 | low | Fixed: 9322d20 |
+| R-782 | apps/web/src/styles.css:1008 | The comparison table is unreadable on phones without JavaScript | audit 29 design 1 | low | Fixed: 01161b3 |
+| R-783 | packages/cloud-api/src/dashboard/render.ts:779 | After a saved yes the run page does not say that changes became baselines | audit 29 design 2 | low | Fixed: 1a39988 |
+| R-784 | packages/cli/src/report/assets/report.css:508 | A printed report can leave the heading Capture alone at the end of a sheet | audit 29 design 3 | low | Fixed: 8b60a9f |
+| R-785 | packages/cli/src/report/assets/report.css:482 | The shot on screen prints in the view that was used last, so half of a screenshot can be missing | audit 29 design 4 | low | Fixed: 8b60a9f |
+| R-786 | dashboard/styles.ts:382, report.css:470 | In contrast themes the bar with the question has no edge | audit 29 design 5 | low | Fixed: 8b60a9f, 1a39988 |
+| R-787 | cli/src/render/playwright.ts:503 | A start page with a clock is not always recognised, so a dev server can pass it off as another page | audit 29 command, suspicion 3; seen in the code: only what differs between two reads is ignored, and a clock can stand still for those | low | Fixed: 45eabff |
+| R-788 | apps/web/src/styles.css:1013 | Without JavaScript the comparison table hides its first section heading | audit 30 design 1, A1.png | medium | Fixed: d23eafb |
+| R-789 | cli/src/report/console.ts:345 | Page names in Japanese push the marks of the terminal table out of their columns | audit 30 design 2, A2.png | low | Fixed: d23eafb |
+| R-790 | cloud-api/src/dashboard/render.ts:713, cli/src/report/verdict.ts:157 | A page name in Arabic scrambles the width beside it | audit 30 design 3, A3.png | low | Fixed: f8b1ebc |
+| R-791 | cloud-api/src/dashboard/render.ts:732 | After a new page is saved as a baseline, nothing says that it is one | audit 30 design 4, A4.png | low | Fixed: f8b1ebc |
+| R-792 | cloud-api/src/dashboard/render.ts:1092 | Swipe in the viewer of the dashboard shows no seam and no labels | audit 30 design 5, A5.png | low | Fixed: f8b1ebc |
+| R-793 | cloud-api/src/page-selection.ts:19 | A page with a long name in another script is refused as longer than 255 characters | audit 30 hosted 1, S2, S3, G1 | medium | Fixed: 8052f7a |
+| R-794 | cloud-api/src/dashboard | After a change is accepted whose old picture was missing, the run page may show the new picture as the old one | audit 30 design, suspicion | low | Fixed: f8b1ebc |
+| R-795 | cli/src/plugins/text-snapshot.ts:254 | With a TypeScript config, redactSensitive does not redact text snapshots: passwords and card numbers are saved in git | audit 30 docs 1, real-ts | high | Fixed: c9ee646 |
+| R-796 | cli/src/plugins/accessibility.ts:124 | The accessibility plugin puts redacted values into the JSON result and the report folder | audit 30 docs 2, real-mjs | medium | Fixed: c9ee646 |
+| R-797 | packages/playwright/README.md | The README recommends freezeTime where it is too late for a date written while loading, and seedRandom has the same limit | audit 30 docs 3 | low | Fixed: c9ee646 |
+| R-798 | apps/web/public/openapi.json CasCheckRequest | The contract closes a request that accepts unknown fields | audit 30 docs 4 | low | Fixed: 5efc356 |
+| R-799 | docs, CHANGELOG | Undocumented fetchTimeoutMs/projectRoot of story sources; the ARIA text also saves form values; the changelog promises warnings for all unknown settings | audit 30 docs, borderline | low | Fixed: c9ee646 |
+| R-800 | cli/src/report/console.ts:574, pr-comment.ts:456, html-checks.ts:66 | Changed text snapshots do not say which mode they belong to | audit 30 command 1 | low | Fixed: 87799a4 |
+| R-801 | cli/src/storage/git-orphan.ts | After an upgrade --undo may take back only the move of files to their new names | audit 30 command, suspicion | low | Fixed: 87799a4 |
+| R-802 | cli/src/core/config.ts, cli/src/cli/index.ts:758 | doctor prints a config warning twice in the built CLI | audit 31 docs 1 | low | Fixed: 82b8c10 |
+| R-803 | docs-content.ts:719, guide.ts:95, index.ts:695, READMEs, CHANGELOG | Docs promise the --confirm-gone guard also when the config lists routes | audit 31 docs 2 | low | Fixed: 82b8c10 |
+| R-804 | CHANGELOG.md:486 | Wrong height limit for AI pictures: 5,000 px instead of 2,400 | audit 31 docs 3 | low | Fixed: 82b8c10 |
+| R-805 | packages/cli/README.md:159 | Says that only top-level unknown settings give a warning | audit 31 docs 4 | low | Fixed: 82b8c10 |
 | R-806 | cloud-api/src/index.ts:879, routes/monitors.ts:225,368, routes/teams.ts:185 | A JSON body with a typing mistake counts as empty: an approval saves, a pause does nothing, "end the quiet time" becomes 24 hours of silence; approve also ignores unknown fields | audit 31 hosted 1, J1, J2 | medium | Fixed: One reader for all JSON bodies; test/broken-json.test.ts goes through every route |
 | R-807 | cloud-api/src/alerts/index.ts:197,533 | Slack refuses every alert of a monitor with a very long address | audit 31 hosted 2, M1 | low | Fixed: Names and addresses are shortened, whole rows left out; tests in alerts.test.ts |
 | R-808 | cloud-api/src/security/render-target.ts:475, index.ts:372, daytona-runner.ts:326 | A run with a long path in another alphabet is accepted, charged, and then fails | audit 31 hosted 3, L2 | low | Fixed: The length is measured as in an address, before the run is charged |
@@ -1176,7 +1176,7 @@ Paths without a package are under packages/cli/src.
 | R-930 | docs-content.ts, CHANGELOG.md | The docs say an error page after actions always fails, but not when it is the baseline already | audit 37 docs 2 | low | Fixed: with a test; docs corrected |
 | R-931 | cli/src/render/playwright.ts:652 | A route whose status names the page its actions lead to warns about HTTP 200 on every run | audit 37 docs 3 | cosmetic | Fixed: with a test; docs corrected |
 | R-932 | cli/src/cli | Piping the output into head ends the run with an error | audit 37 docs 4 | cosmetic | Fixed: with a test; docs corrected |
-| R-933 | cli/src/plugins/monitor.ts | monitor no longer follows a webhook that answers 307 or 308, so the alert is lost (from c484120) | audit 37 command 1 | medium | Fixed: with a test |
+| R-933 | cli/src/plugins/monitor.ts | monitor no longer follows a webhook that answers 307 or 308, so the alert is lost (from 95aceb2) | audit 37 command 1 | medium | Fixed: with a test |
 | R-934 | cli/src/render/playwright.ts | A page that answers 401 fails although its actions sign in and end on a page that answers 200 | audit 37 command 2 | low | Fixed: with a test |
 | R-935 | cli/src/render/route-actions.ts | After a last waitForSelector the screenshot does not wait for the picture of that element | audit 37 command 3 | medium | Fixed: with a test |
 | R-936 | report.client.js, show | On low screens the next shot opens with its picture scrolled out of view while the question is asked | audit 37 design 1 | medium | Fixed: with a test in html-review.test.ts |
@@ -1596,3 +1596,9 @@ Paths without a package are under packages/cli/src.
 | R-1350 | apps/web/browser/check.mjs | The check of the copy buttons clicks before the page is ready on a slow computer | CI of PR 447 | low | Fixed: It waits until the buttons work. |
 | R-1351 | packages/cloud-api/src/index.ts | A PagerDuty incident stays open when a check ends while its account is erased | Audit 63: states are read before the images are deleted | low | Fixed: The states are read again after the images are gone, and a check that finds its monitor gone closes what it opened. Tests, and the reviewer's case. |
 | R-1352 | packages/cloud-api/src/db/d1-store.ts | An account whose erasure fails while the database is away, or whose Worker dies, stays closed for writing | Automatic review of PR 447 | medium | Fixed: The minute tick opens an account again whose erasure has not ended after an hour. Test with both stores. |
+| R-1353 | packages/cli/src/diff/recolor.ts | A link or small text in a new color passes without a word where the browser draws letters with colored edges, as on GitHub's computers | CI of PR 447; 10 tests, seen here with Ubuntu's font settings | high | Fixed: Each color channel is judged by itself. Tests with such letters on every computer. |
+| R-1354 | packages/cli/src/diff/pixel.ts | Text that moved by a quarter of a pixel fails a page there, because colored edges count two or three times as many pixels | CI of PR 447; 4 tests | medium | Fixed: The limit for one spot counts brightness when only colored edges moved. Edits and new colors still fail. |
+| R-1355 | packages/cli/src/report/assets/report.css | The toolbar of the report wraps at 901 px where the width of letters is rounded | CI of PR 447 | low | Fixed: Text has the same width on every computer. |
+| R-1356 | packages/cloud-api/src/dashboard/styles.ts | The address of a site wraps in the list of monitors at 901 px on such a computer | CI of PR 447 | low | Fixed: Text has the same width on every computer. |
+| R-1357 | packages/cli/vitest.config.ts | 15 tests fail on GitHub, because CI is set there and Frontguard is stricter then | CI of PR 447; saving baselines, a remote, the plugin | medium | Fixed: The tests run without CI, and those about it set it. |
+| R-1358 | packages/cli/test/report/html-review.test.ts | A test reads the color of a button while it is still pressed | CI of PR 447 | low | Fixed: It waits until the button is let go. |

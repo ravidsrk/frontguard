@@ -36,6 +36,8 @@ beforeAll(async () => {
     GIT_CONFIG_GLOBAL: '/dev/null',
     GIT_CONFIG_SYSTEM: '/dev/null',
     GIT_CEILING_DIRECTORIES: root,
+    // A sandbox has none, but GitHub sets it for this test.
+    CI: '',
   };
   h.create = async () => {
     const home = await mkdtemp(join(root, 'home-'));
