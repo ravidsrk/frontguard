@@ -10,13 +10,15 @@
 
 import chalk from 'chalk';
 import ora, { type Ora } from 'ora';
-import type { DiffResult, Reporter, PipelineStage, RunResult } from '../core/types.js';
+import type { DiffResult, Reporter, PipelineStage, RunResult, TextSnapshotReport } from '../core/types.js';
 import { setStageShown } from '../utils/logger.js';
 import { redact } from '../utils/redact.js';
 import { approveInCiUrl, differsFromCi, fromAnotherSystem, isCi, MAKE_THEM_IN_CI, setupNote } from '../utils/approve.js';
-import { CLI_COMMAND, formatDeltaPct, formatPerfValue, oneLineError } from '../utils/text.js';
+import { CLI_COMMAND, displayWidth, formatDeltaPct, formatPerfValue, oneLineError, plural, shortId, signsOf, withoutLogs } from '../utils/text.js';
+import { beforePush, pushCommand } from '../storage/baseline-state.js';
+import { QuietProgress, STAGE_LABELS } from './progress.js';
 import { captureVariant } from './html-shot.js';
-import { sharedError } from './verdict.js';
+import { countPages, cutPagesNote, limitOf, notCheckedNote, sharedError, tally, textSnapshotNote } from './verdict.js';
 
 // Strip ANSI CSI/OSC/DCS/ESC sequences and C0/C1 control chars (preserving \n and \t).
 const TERMINAL_ESCAPE_RE =
@@ -24,7 +26,7 @@ const TERMINAL_ESCAPE_RE =
 
 /** Strips terminal escape sequences and redacts secrets from untrusted console strings. */
 export function sanitizeConsoleText(text: string): string {
-  return redact(text).replace(TERMINAL_ESCAPE_RE, '');
+  return withoutLogs(redact(text)).replace(TERMINAL_ESCAPE_RE, '');
 }
 
 /** `/home @ 1440px`, plus the browser, if the run used several, and the mode. */
@@ -41,27 +43,17 @@ function shotLabel(
 // Constants
 // ---------------------------------------------------------------------------
 
-const STAGE_LABELS: Record<PipelineStage, string> = {
-  init: 'Loading config',
-  discover: 'Discovering routes',
-  filter: 'Filtering',
-  render: 'Rendering',
-  compare: 'Comparing',
-  analyze: 'Analyzing',
-  fix: 'Generating fixes',
-  report: 'Reporting',
-};
-
 /** How many changed areas to name under one shot. The report lists all of them. */
 const MAX_AREAS = 3;
 
-const STATUS_ICONS: Record<string, string> = {
-  pass: chalk.green('✓'),
-  changed: chalk.yellow('⚠'),
-  regression: chalk.red('✘'),
-  new: chalk.blue('★'),
-  error: chalk.red('✘'),
-  flaky: chalk.yellow('~'),
+/** Made when they are printed, because only then it is known whether to print colors. */
+const STATUS_ICONS: Record<string, () => string> = {
+  pass: () => chalk.green('✓'),
+  changed: () => chalk.yellow('⚠'),
+  regression: () => chalk.red('✘'),
+  new: () => chalk.blue('★'),
+  error: () => chalk.red('✘'),
+  flaky: () => chalk.yellow('~'),
 };
 
 // ---------------------------------------------------------------------------
@@ -82,12 +74,14 @@ function progressBar(current: number, total: number, width = 20): string {
 export class ConsoleReporter implements Reporter {
   private spinner: Ora | null = null;
   private currentStage: PipelineStage | null = null;
+  private quiet = new QuietProgress();
 
   onStageStart(stage: PipelineStage, detail?: string): void {
     setStageShown(true);
     // Two spinners at once overwrite each other's lines.
     this.spinner?.stop();
     this.currentStage = stage;
+    this.quiet.start();
     const label = STAGE_LABELS[stage] ?? stage;
     const text = detail ? `${label} ${chalk.dim(`— ${sanitizeConsoleText(detail)}`)}` : label;
 
@@ -102,6 +96,8 @@ export class ConsoleReporter implements Reporter {
     if (!this.spinner) return;
 
     const label = STAGE_LABELS[stage] ?? stage;
+    // The log of a CI job shows no moving line.
+    if (!process.stderr.isTTY) return this.quiet.show(label, current, total);
     const bar = progressBar(current, total);
     const detailSuffix = detail ? ` ${chalk.dim(sanitizeConsoleText(detail))}` : '';
     this.spinner.text = `${label} ${bar}${detailSuffix}`;
@@ -111,8 +107,12 @@ export class ConsoleReporter implements Reporter {
     if (this.spinner) {
       const label = STAGE_LABELS[stage] ?? stage;
       const safeDetail = detail && sanitizeConsoleText(detail);
-      if (safeDetail?.startsWith('Failed')) this.spinner.fail(`${label} — ${safeDetail}`);
-      else this.spinner.succeed(safeDetail ?? label);
+      const isFailed = safeDetail?.startsWith('Failed');
+      const text = isFailed ? `${label} — ${safeDetail}` : (safeDetail ?? label);
+      // Its own marks keep their color with `--no-color`.
+      if (chalk.level === 0) this.spinner.stopAndPersist({ symbol: isFailed ? '✘' : '✓', text });
+      else if (isFailed) this.spinner.fail(text);
+      else this.spinner.succeed(text);
       this.spinner = null;
     }
     this.currentStage = null;
@@ -123,7 +123,8 @@ export class ConsoleReporter implements Reporter {
     setStageShown(false);
     const safeMsg = sanitizeConsoleText(error.message);
     if (this.spinner) {
-      this.spinner.fail(chalk.red(safeMsg));
+      if (chalk.level === 0) this.spinner.stopAndPersist({ symbol: '✘', text: safeMsg });
+      else this.spinner.fail(chalk.red(safeMsg));
       this.spinner = null;
     } else {
       console.error(chalk.red(`\n  ✘ ${safeMsg}`));
@@ -155,7 +156,8 @@ export class ConsoleReporter implements Reporter {
       const hasNewPages = result.summary.newPages > 0;
 
       if (!hasRegressions && !hasWarnings && !hasErrors && !hasNewPages) {
-        console.log(chalk.green.bold('  ✓ All pages match baselines'));
+        const left = countPages(result.notChecked ?? []);
+        console.log(chalk.green.bold(left > 0 ? `  ✓ Every checked page matches. ${plural(left, 'page')} not checked` : '  ✓ All pages match baselines'));
         console.log('');
       } else {
         this.printRegressions(result);
@@ -189,6 +191,11 @@ export class ConsoleReporter implements Reporter {
     console.log(chalk.bold('  JUDGE VERDICTS'));
     console.log('');
     for (const j of judgements) {
+      const shot = `${chalk.bold(sanitizeConsoleText(j.route.path))} @ ${j.viewport}px [${sanitizeConsoleText(j.browser)}${j.mode ? ` ${sanitizeConsoleText(j.mode)}` : ''}]`;
+      if (j.skipped) {
+        console.log(`    ${chalk.yellow('- SKIPPED')}  ${shot}  ${chalk.dim('(ai.maxCalls reached)')}`);
+        continue;
+      }
       const statusLabel = j.error
         ? chalk.red('✘ ERROR')
         : j.pass
@@ -196,8 +203,11 @@ export class ConsoleReporter implements Reporter {
           : chalk.red('✘ FAIL');
       const score = `${Math.round(j.confidence * 100)}%`;
       console.log(
-        `    ${statusLabel}  ${chalk.bold(sanitizeConsoleText(j.route.path))} @ ${j.viewport}px [${sanitizeConsoleText(j.browser)}]  ${chalk.dim(`(confidence: ${score})`)}`,
+        `    ${statusLabel}  ${shot}  ${chalk.dim(`(confidence: ${score})`)}`,
       );
+      if (j.cropped) {
+        console.log(chalk.dim(`      Saw only the top ${j.cropped.shownHeight}px of ${j.cropped.pageHeight}px`));
+      }
       if (j.error) {
         console.log(chalk.red(`      ${sanitizeConsoleText(j.error)}`));
       } else if (j.issues.length > 0) {
@@ -224,6 +234,10 @@ export class ConsoleReporter implements Reporter {
 
   private printAccessibility(result: RunResult): void {
     const a11y = result.accessibility;
+    if (result.accessibilityFailure) {
+      console.log(chalk.red.bold(`  ✘ ${sanitizeConsoleText(result.accessibilityFailure)}`));
+      console.log('');
+    }
     if (!a11y || a11y.length === 0) return;
     const withViolations = a11y.filter((r) => r.violations.length > 0);
     if (withViolations.length === 0) {
@@ -235,7 +249,7 @@ export class ConsoleReporter implements Reporter {
     console.log(chalk.yellow.bold(`  ⚠ ACCESSIBILITY (${total} violation${total !== 1 ? 's' : ''})`));
     console.log('');
     for (const r of withViolations) {
-      console.log(chalk.yellow(`    ${sanitizeConsoleText(r.route)} @ ${r.viewport}px`));
+      console.log(chalk.yellow(`    ${sanitizeConsoleText(r.route)} @ ${r.viewport}px${r.mode ? ` (${sanitizeConsoleText(r.mode)})` : ''}`));
       for (const v of r.violations) {
         const impactColor =
           v.impact === 'critical' ? chalk.red :
@@ -316,33 +330,40 @@ export class ConsoleReporter implements Reporter {
 
     // Header
     const vpHeaders = viewports.map((vp) => chalk.dim(padCenter(`${vp}px`, 8)));
-    const routeColWidth = Math.max(30, ...routes.map((r) => r.length + 2));
+    // A comparison with the design gets a row of its own.
+    const modeOf = ({ mode, design }: DiffResult): string => [mode, design && 'design'].filter(Boolean).join(', ');
+    const modeKeys = [...new Set(result.diffs.map(modeOf))];
     // The same browser on every row says nothing.
     const browserColWidth = browsers.length > 1
       ? Math.max(10, ...browsers.map((browser) => browser.length + 2))
       : 0;
+    const room = Math.max(11, terminalWidth() - 2 - browserColWidth - viewports.length * 9);
+    const label = (route: string, mode: string): string => {
+      const suffix = sanitizeConsoleText(mode && ` (${mode})`);
+      return shortenMiddle(sanitizeConsoleText(route), Math.max(9, room - 2 - displayWidth(suffix))) + suffix;
+    };
+    // As wide as the names need, and at least 30 where there is room for it.
+    const routeColWidth = Math.max(Math.min(30, room), ...routes.flatMap((route) => modeKeys.map((mode) => displayWidth(label(route, mode)) + 2)));
     const browserHeader = browserColWidth > 0 ? chalk.bold(padRight('Browser', browserColWidth)) : '';
     const header = `  ${chalk.bold(padRight('Route', routeColWidth))}${browserHeader}${vpHeaders.join(' ')}`;
     console.log(header);
     console.log(chalk.dim(`  ${'─'.repeat(routeColWidth + browserColWidth + viewports.length * 9)}`));
 
     // Rows
-    const modeKeys = [...new Set(result.diffs.map((d) => d.mode ?? ''))];
     for (const route of routes) {
       for (const browser of browsers) {
         for (const mode of modeKeys) {
-          if (!result.diffs.some((d) => d.route.path === route && d.browser === browser && (d.mode ?? '') === mode)) continue;
+          if (!result.diffs.some((d) => d.route.path === route && d.browser === browser && modeOf(d) === mode)) continue;
           const cells = viewports.map((vp) => {
             const diff = result.diffs.find(
-              (d) => d.route.path === route && d.viewport === vp && d.browser === browser && (d.mode ?? '') === mode,
+              (d) => d.route.path === route && d.viewport === vp && d.browser === browser && modeOf(d) === mode,
             );
             if (!diff) return chalk.dim(padCenter('–', 8));
-            const icon = STATUS_ICONS[diff.status] ?? chalk.dim('?');
+            const icon = STATUS_ICONS[diff.status]?.() ?? chalk.dim('?');
             return padCenter(icon, 8);
           });
 
-          const routeDisplay = mode ? `${route} (${mode})` : route;
-          const routeLabel = padRight(sanitizeConsoleText(routeDisplay), routeColWidth);
+          const routeLabel = padRight(label(route, mode), routeColWidth);
           const browserLabel = browserColWidth > 0 ? padRight(sanitizeConsoleText(browser), browserColWidth) : '';
           console.log(`  ${routeLabel}${browserLabel}${cells.join(' ')}`);
         }
@@ -358,16 +379,22 @@ export class ConsoleReporter implements Reporter {
 
   /** What changed: how much, against which limit, and where on the page. */
   private printChange(diff: DiffResult, result: RunResult): void {
-    const limit = (diff.route.threshold ?? result.config.threshold) * 100;
+    const limit = limitOf(diff, result) * 100;
     const limitText = `${Number(limit.toFixed(4))}%`;
     const percent = diff.diffPercentage > 0 && diff.diffPercentage < 0.01
       ? 'less than 0.01'
       : diff.diffPercentage.toFixed(2);
-    console.log(`    ${percent}% of pixels changed ${chalk.dim(`(limit ${limitText})`)}`);
+    console.log(diff.design
+      ? `    ${percent}% of pixels differ from the design ${chalk.dim(`(tolerance ${limitText})`)}`
+      : `    ${percent}% of pixels changed ${chalk.dim(`(limit ${limitText})`)}`);
     if (diff.windowMax !== undefined && diff.diffPercentage <= limit) {
       console.log(
-        chalk.dim(`    Within the limit, but packed into one spot: ${diff.windowMax} of 256 pixels in a 16×16 square (limit 64)`),
+        chalk.dim(`    Within the limit, but packed into one spot: ${diff.windowMax} of 256 pixels in 16×16 (limit 64)`),
       );
+    }
+
+    if (diff.ssimOverride) {
+      console.log(chalk.dim('    Over the limit, but the shapes are the same and no color changed clearly, so it does not fail the run'));
     }
 
     const clusters = diff.clusters ?? [];
@@ -463,10 +490,15 @@ export class ConsoleReporter implements Reporter {
             ) +
             badge,
         );
+        if (diff.fixVerification?.error) console.log(chalk.yellow(`    ${sanitizeConsoleText(oneLineError(diff.fixVerification.error))}`));
         console.log(chalk.dim(`    ${sanitizeConsoleText(fix.explanation)}`));
         // Indent the patch.
         for (const line of sanitizeConsoleText(fix.patch).split('\n')) {
           console.log(chalk.green(`      ${line}`));
+        }
+        if (fix.patternId) {
+          const id = shortId(sanitizeConsoleText(fix.patternId));
+          console.log(chalk.dim(`    Good or bad? ${CLI_COMMAND} accept-fix ${id}, or reject-fix ${id}`));
         }
       }
 
@@ -502,10 +534,15 @@ export class ConsoleReporter implements Reporter {
   // -------------------------------------------------------------------------
 
   private printWarnings(result: RunResult): void {
-    const warnings = result.diffs.filter((d) => d.status === 'changed');
+    const changed = result.diffs.filter((d) => d.status === 'changed');
+    this.printChanged('WARNINGS', changed.filter((d) => !d.design), result);
+    this.printChanged('DIFFERENT FROM THE DESIGN', changed.filter((d) => d.design), result);
+  }
+
+  private printChanged(title: string, warnings: readonly DiffResult[], result: RunResult): void {
     if (warnings.length === 0) return;
 
-    console.log(chalk.yellow.bold(`  ⚠ WARNINGS (${warnings.length})`));
+    console.log(chalk.yellow.bold(`  ⚠ ${title} (${warnings.length})`));
     console.log('');
 
     for (const diff of warnings) {
@@ -529,17 +566,28 @@ export class ConsoleReporter implements Reporter {
     const notable = rows.filter((row) => row.status !== 'match');
     console.log(chalk.bold('  TEXT SNAPSHOTS — not a pixel result'));
     if (notable.length === 0) {
-      console.log(chalk.dim('  Text snapshots match. Pixel status is unchanged.'));
+      console.log(chalk.dim(result.baselineUpdate ? '  The saved text snapshots did not change.' : '  Text snapshots match. Pixel status is unchanged.'));
       console.log('');
       return;
     }
     for (const row of notable) {
       console.log(
-        `  ${sanitizeConsoleText(row.kind)} ${sanitizeConsoleText(row.status)}: ${sanitizeConsoleText(row.route)} @ ${row.viewport}px [${sanitizeConsoleText(row.browser)}]`,
+        `  ${textSnapshotNote(row)}: ${sanitizeConsoleText(row.route)} @ ${row.viewport}px [${sanitizeConsoleText([row.browser, row.mode].filter(Boolean).join(' '))}]`,
       );
       if (row.excerpt) console.log(chalk.dim(`  ${sanitizeConsoleText(row.excerpt)}`));
     }
-    console.log(chalk.dim('  A text mismatch does not pass or fail the pixel comparison.'));
+    if (!result.baselineUpdate) {
+      console.log(chalk.dim('  A text mismatch does not pass or fail the pixel comparison.'));
+      const changed = notable.filter((row) => row.status !== 'error');
+      const inReview = (row: TextSnapshotReport): boolean =>
+        result.diffs.some(({ route, status }) => route.path === row.route && (status === 'regression' || status === 'new'));
+      const ways = [
+        ...(changed.some(inReview) ? [`accept their pages with \`${CLI_COMMAND} review --confirm-baselines\``] : []),
+        ...(changed.some((row) => !inReview(row)) ? [`run \`${CLI_COMMAND} update-baselines --confirm-baselines\` for pages whose picture is within the limit`] : []),
+      ];
+      // Nothing can be saved while the accessibility check fails.
+      if (ways.length > 0 && !isCi() && !result.accessibilityFailure) console.log(chalk.dim(`  To save the texts, ${ways.join(', and ')}.`));
+    }
     console.log('');
   }
 
@@ -549,7 +597,7 @@ export class ConsoleReporter implements Reporter {
     console.log(chalk.bold('  HORIZONTAL OVERFLOW — not a pixel result'));
     for (const row of rows) {
       console.log(
-        `  ${sanitizeConsoleText(row.route)} @ ${row.viewport}px [${sanitizeConsoleText(row.browser)}] scroll ${row.scrollWidth} > inner ${row.innerWidth}`,
+        `  ${sanitizeConsoleText(row.route)} @ ${row.viewport}px [${sanitizeConsoleText([row.browser, row.mode].filter(Boolean).join(' '))}] scroll ${row.scrollWidth} > inner ${row.innerWidth}`,
       );
       for (const el of row.elements) {
         console.log(`    ${sanitizeConsoleText(el.selector)} ${el.overflowPx}px`);
@@ -570,11 +618,16 @@ export class ConsoleReporter implements Reporter {
     if (result.summary.newPages === 0) return;
 
     if (result.baselineUpdate) {
-      console.log(
-        chalk.blue.bold(
-          `  ★ BASELINES UPDATED (${result.summary.newPages}) — accepted and committed locally`,
-        ),
-      );
+      const { saved, replaced } = result.savedBaselines ?? { saved: result.summary.newPages, replaced: 0 };
+      const written = saved + replaced;
+      const texts = newTexts(result);
+      console.log(chalk.blue.bold(
+        written > 0
+          ? `  ★ BASELINES UPDATED (${written})${texts > 0 ? ` with ${plural(texts, 'text snapshot')}` : ''} — accepted and committed locally`
+          : texts > 0
+            ? `  ★ TEXT SNAPSHOTS UPDATED (${texts}) — accepted and committed locally. The pictures did not change`
+            : '  ✓ BASELINES UNCHANGED — nothing new to save',
+      ));
       console.log('');
       return;
     }
@@ -595,19 +648,31 @@ export class ConsoleReporter implements Reporter {
 
   private printSummary(result: RunResult): void {
     const { summary, timing, config } = result;
+    const { passed, warnings, design } = tally(result);
 
     const parts: string[] = [];
 
     if (summary.regressions > 0) {
       parts.push(chalk.red(`${summary.regressions} regression${summary.regressions !== 1 ? 's' : ''}`));
     }
-    if (summary.warnings > 0) {
-      parts.push(chalk.yellow(`${summary.warnings} warning${summary.warnings !== 1 ? 's' : ''}`));
+    if (warnings > 0) {
+      parts.push(chalk.yellow(`${warnings} warning${warnings !== 1 ? 's' : ''}`));
     }
-    if (summary.passed > 0) {
-      parts.push(chalk.green(`${summary.passed} passed`));
+    if (passed > 0) {
+      parts.push(chalk.green(`${passed} passed`));
     }
-    if (summary.newPages > 0) {
+    if (design.total > 0) {
+      parts.push(design.differ > 0
+        ? chalk.yellow(`${design.differ} of ${plural(design.total, 'design')} ${design.differ === 1 ? 'differs' : 'differ'}`)
+        : chalk.green(`${plural(design.total, 'design')} ${design.total === 1 ? 'matches' : 'match'}`));
+    }
+    if (result.savedBaselines) {
+      const { saved, replaced, unchanged } = result.savedBaselines;
+      if (saved > 0) parts.push(chalk.blue(`${saved} saved`));
+      if (replaced > 0) parts.push(chalk.blue(`${replaced} replaced`));
+      if (unchanged > 0) parts.push(`${unchanged} unchanged`);
+      if (newTexts(result) > 0) parts.push(chalk.blue(`${plural(newTexts(result), 'text snapshot')} saved`));
+    } else if (summary.newPages > 0) {
       parts.push(chalk.blue(`${summary.newPages} new`));
     }
     if (summary.errors > 0) {
@@ -616,7 +681,14 @@ export class ConsoleReporter implements Reporter {
 
     console.log(`  ${parts.join(chalk.dim(' · '))}`);
 
-    console.log(`  Report: ${sanitizeConsoleText(`${config.outputDir}/report.html`)}`);
+    const left = notCheckedNote(result);
+    for (const line of left ? left.split('\n') : []) console.log(chalk.yellow(`  ${sanitizeConsoleText(line)}`));
+
+    const cut = cutPagesNote(result);
+    if (cut) console.log(chalk.yellow(`  ${sanitizeConsoleText(cut)}`));
+
+    // The judge writes no report, and one of an earlier run says something else.
+    if (!result.judgements) console.log(`  Report: ${sanitizeConsoleText(`${config.outputDir}/report.html`)}`);
 
     // Timing
     const totalSec = (timing.total / 1000).toFixed(1);
@@ -635,8 +707,13 @@ export class ConsoleReporter implements Reporter {
   private printNextStep(result: RunResult): void {
     if (result.baselineRefusal) return;
     if (result.baselineUpdate) {
-      console.log('  Next: open the report and check the screenshots, then share them with CI:');
-      console.log(`    ${chalk.cyan('git push origin frontguard-baselines')}`);
+      const { saved, replaced } = result.savedBaselines ?? { saved: 1, replaced: 0 };
+      const first = beforePush();
+      if (first) console.log(`  ${first.trimEnd()}`);
+      console.log(saved + replaced + newTexts(result) > 0
+        ? '  Next: open the report and check the screenshots, then share them with CI:'
+        : '  If you have not shared them with CI yet:');
+      console.log(`    ${chalk.cyan(pushCommand())}`);
       if (differsFromCi()) {
         console.log(`  ${MAKE_THEM_IN_CI}:`);
         console.log(`    ${chalk.cyan(approveInCiUrl())}`);
@@ -661,14 +738,36 @@ export class ConsoleReporter implements Reporter {
 // String Helpers
 // ---------------------------------------------------------------------------
 
+/** Text snapshots that an update wrote. */
+function newTexts({ savedTexts }: RunResult): number {
+  return savedTexts ? savedTexts.saved + savedTexts.replaced : 0;
+}
+
+/** How wide a row of the table can be. A log in CI has no width of its own. */
+function terminalWidth(): number {
+  return (process.stdout.isTTY && process.stdout.columns) || 120;
+}
+
+/** Both ends of a long address tell pages apart, so the middle goes. */
+function shortenMiddle(text: string, width: number): string {
+  if (displayWidth(text) <= width) return text;
+  const end = Math.floor((width - 1) / 2);
+  const upTo = (signs: ReturnType<typeof signsOf>, room: number): string[] => {
+    let used = 0;
+    return signs.slice(0, signs.findIndex((sign) => (used += sign.width) > room)).map(({ sign }) => sign);
+  };
+  const signs = signsOf(text);
+  return `${upTo(signs, width - 1 - end).join('')}…${upTo([...signs].reverse(), end).reverse().join('')}`;
+}
+
 function padRight(str: string, width: number): string {
-  return str.length >= width ? str : str + ' '.repeat(width - str.length);
+  return str + ' '.repeat(Math.max(0, width - displayWidth(str)));
 }
 
 function padCenter(str: string, width: number): string {
   // Strip ANSI for length calculation
   const stripped = str.replace(/\u001b\[[0-9;]*m/g, '');
-  const remaining = width - stripped.length;
+  const remaining = width - displayWidth(stripped);
   if (remaining <= 0) return str;
   const left = Math.floor(remaining / 2);
   const right = remaining - left;

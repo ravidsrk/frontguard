@@ -44,9 +44,8 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
+import type { CallToolResult } from '@modelcontextprotocol/client';
 import { z } from 'zod';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -67,14 +66,14 @@ const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, '../../..');
 
 const INPUT_SHAPES: Record<string, z.ZodRawShape> = {
-  list_regressions: listRegressionsInputSchema,
-  list_horizontal_overflow: listHorizontalOverflowInputSchema,
-  get_suggested_fix: getSuggestedFixInputSchema,
-  accept_baseline: acceptBaselineInputSchema,
-  recent_runs: recentRunsInputSchema,
-  inspect_diff_cluster_dom: inspectDiffClusterDomInputSchema,
-  verify_css_patch: verifyCssPatchInputSchema,
-  promote_baseline: promoteBaselineInputSchema,
+  list_regressions: listRegressionsInputSchema.shape,
+  list_horizontal_overflow: listHorizontalOverflowInputSchema.shape,
+  get_suggested_fix: getSuggestedFixInputSchema.shape,
+  accept_baseline: acceptBaselineInputSchema.shape,
+  recent_runs: recentRunsInputSchema.shape,
+  inspect_diff_cluster_dom: inspectDiffClusterDomInputSchema.shape,
+  verify_css_patch: verifyCssPatchInputSchema.shape,
+  promote_baseline: promoteBaselineInputSchema.shape,
 };
 
 const ALL_INPUT_KEYS = new Set(Object.values(INPUT_SHAPES).flatMap((shape) => Object.keys(shape)));
@@ -150,7 +149,7 @@ function htmlToMarkdown(html: string): string {
 
 function docsContentDocs(): Doc[] {
   return articles
-    .filter((article) => article.html.includes('@frontguard/mcp'))
+    .filter((article) => article.html.replaceAll('<wbr>', '').includes('@frontguard/mcp'))
     .map((article) => ({
       label: `apps/web/src/lib/docs-content.ts#${article.id}`,
       text: htmlToMarkdown(article.html),

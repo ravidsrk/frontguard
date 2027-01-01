@@ -19,11 +19,11 @@ interface CliRun {
   stderr: string;
 }
 
-function runCli(args: string[], cwd: string): Promise<CliRun> {
+function runCli(args: string[], cwd: string, env: Record<string, string> = {}): Promise<CliRun> {
   return new Promise((resolveRun, reject) => {
     const child = spawn(process.execPath, [cliBin, ...args], {
       cwd,
-      env: { ...process.env, CI: 'false', NODE_ENV: 'test', FRONTGUARD_TELEMETRY: '0' },
+      env: { ...process.env, CI: 'false', NODE_ENV: 'test', FRONTGUARD_TELEMETRY: '0', ...env },
     });
     let stdout = '';
     let stderr = '';
@@ -140,6 +140,17 @@ describe('built CLI baseline lifecycle', () => {
     await save();
     expect((await check()).stdout).toContain('All pages match baselines');
 
+    const refused = await runCli(['update-baselines', '--undo'], repoDir);
+    expect(refused.exitCode, refused.stderr).toBe(2);
+    const undone = await runCli(['update-baselines', '--undo', '--confirm-baselines'], repoDir);
+    expect(undone.exitCode, undone.stderr).toBe(0);
+    expect(undone.stderr).toContain('3 screenshots changed back');
+    expect((await check()).stdout).toContain('3 warnings');
+    const back = await runCli(['update-baselines', '--undo', '--confirm-baselines'], repoDir);
+    expect(back.stderr).toContain('3 screenshots removed, because that save had added them:');
+    expect((await check()).stdout).toContain('NEW PAGES (3)');
+    await save();
+
     changed = true;
     const big = await check();
     expect(big.exitCode, big.stderr).toBe(1);
@@ -150,6 +161,37 @@ describe('built CLI baseline lifecycle', () => {
     const own = await runCli(['monitor', '--url', serverUrl, '--config', 'live.config.mjs', '--once'], repoDir);
     expect(own.exitCode, own.stderr).toBe(0);
     expect(own.stdout).toContain('(limit 100%)');
+
+    // A page that got too slow is an alert as well.
+    writeFileSync(join(repoDir, 'slow.config.mjs'), [
+      `import { createPerfBudgetPlugin } from ${JSON.stringify(join(cliDir, 'dist/plugins/index.js'))};`,
+      'const plugins = [createPerfBudgetPlugin({ budgets: { ttfb: 0 }, failOnBudgetExceeded: true })];',
+      `export default { version: 1, baseUrl: '${serverUrl}', threshold: 1, plugins };\n`,
+    ].join('\n'));
+    const slow = await runCli(['monitor', '--url', serverUrl, '--config', 'slow.config.mjs', '--once'], repoDir);
+    expect(slow.exitCode, slow.stderr).toBe(1);
+  });
+
+  it('posts its comment on a pull request, which it loads from a file of its own', async () => {
+    const posted: string[] = [];
+    const github = createServer((request, response) => {
+      let body = '';
+      request.on('data', (chunk: Buffer) => { body += chunk.toString(); });
+      request.on('end', () => {
+        if (request.method === 'POST') posted.push(`${request.url} ${body}`);
+        response.writeHead(request.method === 'POST' ? 201 : 200, { 'content-type': 'application/json' }).end(request.method === 'POST' ? '{"id":1}' : '[]');
+      });
+    });
+    await new Promise<void>((done) => github.listen(0, '127.0.0.1', done));
+    const ran = await runCli(['run', '--url', serverUrl, '--routes', '/', '--viewports', '375', '--browsers', 'chromium'], repoDir, {
+      GITHUB_ACTIONS: 'true', GITHUB_TOKEN: 'token', GITHUB_REPOSITORY: 'acme/web', GITHUB_REF: 'refs/pull/42/merge',
+      GITHUB_API_URL: `http://127.0.0.1:${(github.address() as AddressInfo).port}`,
+    });
+    github.close();
+    expect(ran.exitCode, ran.stderr).toBe(1);
+    expect(posted).toHaveLength(1);
+    expect(posted[0]).toContain('/repos/acme/web/issues/42/comments');
+    expect(posted[0]).toContain('frontguard');
   });
 
   it('seeds, passes unchanged, and reports a changed page with image evidence', async () => {

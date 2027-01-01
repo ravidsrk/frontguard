@@ -12,6 +12,10 @@
  * @module rate-limit
  */
 
+import type { Context } from 'hono';
+import { count } from './dashboard/format.js';
+import { messagePage, wantsHtml } from './message-page.js';
+
 export interface RateLimitEntry {
   count: number;
   resetAt: number;
@@ -129,14 +133,21 @@ export function clientIpFromHeaders(getHeader: (name: string) => string | undefi
 }
 
 /**
- * Checks a rate limit key, sets standard `X-RateLimit-*` response headers, and
- * returns a 429 JSON response when exceeded (or `null` when allowed).
+ * The screenshots on dashboard pages. One page shows three for every change, so a large run
+ * needs far more of these than of pages.
+ */
+export const imageRateLimiter = new BoundedRateLimiter({
+  limit: 3000,
+  windowMs: 60_000,
+  maxEntries: 10_000,
+});
+
+/**
+ * Checks a rate limit key, sets standard `X-RateLimit-*` response headers, and returns a 429
+ * when exceeded (or `null` when allowed): a page for a person, JSON for everything else.
  */
 export function enforceRateLimit(
-  c: {
-    header: (name: string, value: string) => void;
-    json: (body: unknown, status?: 429) => Response;
-  },
+  c: Context,
   key: string,
   limiter: BoundedRateLimiter = apiRateLimiter,
 ): Response | null {
@@ -144,14 +155,10 @@ export function enforceRateLimit(
   c.header('X-RateLimit-Limit', String(rl.limit));
   c.header('X-RateLimit-Remaining', String(rl.remaining));
   c.header('X-RateLimit-Reset', String(Math.ceil(rl.resetAt / 1000)));
-  if (!rl.allowed) {
-    return c.json(
-      {
-        error: `Rate limit exceeded. Max ${rl.limit} requests per minute.`,
-        retryAfter: Math.max(1, Math.ceil((rl.resetAt - Date.now()) / 1000)),
-      },
-      429,
-    );
-  }
-  return null;
+  if (rl.allowed) return null;
+  const retryAfter = Math.max(1, Math.ceil((rl.resetAt - Date.now()) / 1000));
+  c.header('Retry-After', String(retryAfter));
+  return wantsHtml(c)
+    ? messagePage(c, 'Too many requests', `Wait ${count(retryAfter, 'second')}, then load the page again.`, 429)
+    : c.json({ error: `Rate limit exceeded. Max ${rl.limit} requests per minute.`, retryAfter }, 429);
 }

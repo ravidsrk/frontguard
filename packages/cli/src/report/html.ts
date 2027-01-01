@@ -12,24 +12,28 @@
 
 import { createHash } from 'node:crypto';
 import { writeFileSync, mkdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import type { Reporter, PipelineStage, RunResult, DiffResult } from '../core/types.js';
 import { loadReview } from '../cli/load-review.js';
 import { approveInCiUrl, differsFromCi, fromAnotherSystem, isCi, setupNote } from '../utils/approve.js';
 import { logger } from '../utils/logger.js';
 import { redact } from '../utils/redact.js';
 import { renderChecks, type CheckPage } from './html-checks.js';
-import { captureName, renderShot, shotSummary, type ImageResolver, type Shot } from './html-shot.js';
+import { captureName, renderShot, shiftOf, shotSummary, type ImageResolver, type Shot } from './html-shot.js';
 import {
   MARK_SVG,
+  breakable,
   escapeHtml,
+  fontFace,
   formatSeconds,
   plural,
   readAsset,
   safeCssToken,
   statusIcon,
 } from './html-util.js';
-import { runFailed, verdict, verdictNote } from './verdict.js';
+import { cutPagesNote, designNote, notCheckedGroups, runFailed, tally, verdict, verdictNote } from './verdict.js';
+import { arePushedByAction, beforePush, pushCommand } from '../storage/baseline-state.js';
+import { baselineRemote, gitIn } from '../storage/saved-from.js';
 
 // ---------------------------------------------------------------------------
 // HTML Reporter
@@ -63,7 +67,15 @@ export class HTMLReporter implements Reporter {
   }
 
   async onComplete(result: RunResult): Promise<void> {
+    const began = performance.now();
+    // The slow part, before anything is written. Ctrl-C is heard in between.
+    for (const diff of result.diffs) {
+      shiftOf(diff);
+      await new Promise((done) => setImmediate(done));
+    }
     await this.writeReport(result, result.config.outputDir);
+    // The time that the terminal shows is the whole one.
+    result.timing.total += Math.round(performance.now() - began);
     await this.delegate?.onComplete(result);
   }
 
@@ -83,7 +95,8 @@ export class HTMLReporter implements Reporter {
       && group.routes.some((route) => route.shots.some((shot) => shot.diff.currentImage)));
     // Elsewhere, `review` would save baselines that do not fit the others.
     const approve = isCi() || fromAnotherSystem(result) ? approveInCiUrl(result) : undefined;
-    const address = result.config.baseUrl.replace(/^https?:\/\//, '').replace(/\/$/, '');
+    // Without a login, because the address is cut and nothing would recognise the password in it.
+    const address = result.config.baseUrl.replace(/^https?:\/\/(?:[^/?#]*@)?/, '').replace(/\/$/, '');
 
     return `<!DOCTYPE html>
 <html lang="en">
@@ -91,9 +104,9 @@ export class HTMLReporter implements Reporter {
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>${escapeHtml(verdict(result))} · Frontguard</title>
-<style>${readAsset('report.css')}</style>
+<style>${fontFace()}${readAsset('report.css')}</style>
 </head>
-<body data-run="${result.baselineUpdate ? 'update' : 'compare'}" data-run-id="${runId(result)}" data-base-url="${escapeHtml(result.config.baseUrl)}"${approve ? ` data-approve-url="${approve}"` : ''}${isCi() ? ' data-from-ci="true"' : ''}>
+<body data-run="${result.baselineUpdate ? 'update' : 'compare'}" data-run-id="${runId(result)}" data-base-url="${escapeHtml(result.config.baseUrl)}"${approve ? ` data-approve-url="${approve}"` : ''}${isCi() ? ' data-from-ci="true"' : ''} data-remote="${escapeHtml(baselineRemote(gitIn(process.cwd())) ?? '')}">
 ${renderNotices(result, this.errors)}
 <div class="layout">
   <nav class="rail" id="rail" aria-label="Report">
@@ -101,26 +114,23 @@ ${renderNotices(result, this.errors)}
       <p class="brand">${MARK_SVG} frontguard</p>
       <h1 class="verdict">${escapeHtml(verdict(result))}</h1>
       <p class="verdict-note">${escapeHtml([verdictNote(result), address].filter(Boolean).join(' '))}</p>
-      <button type="button" class="btn rail-toggle js-only" data-action="rail" aria-expanded="false" aria-controls="rail">All shots</button>
+      ${canReview ? '<p class="progress js-only" id="progress"><span></span><progress value="0" max="1" aria-hidden="true"></progress></p>' : ''}
+      ${shots.length + checks.length > 0 ? '<button type="button" class="btn rail-toggle js-only" data-action="rail" aria-expanded="false" aria-controls="rail">All shots</button>' : ''}
     </div>
-    ${shots.length > 8 ? `<div class="search js-only"><input type="search" id="route-search" placeholder="Find a page" aria-label="Search routes"></div>` : ''}
+    ${shots.length > 8 ? `<div class="rail-filter js-only">
+      <div class="search"><input type="search" id="route-search" placeholder="Find a page" aria-label="Search routes"></div>
+      ${canReview ? `<div class="seg" role="group" aria-label="Which shots to list">
+        <button type="button" data-list="all" aria-pressed="true">All</button><button type="button" data-list="open" aria-pressed="false">Still to decide</button>
+      </div>` : ''}
+    </div>` : ''}
     <div class="rail-list">
       ${groups.map((group) => renderGroup(group, result)).join('\n      ')}
       ${checks.length > 0 ? renderCheckLinks(checks) : ''}
-      <p class="empty-filter-state" id="empty-filter-state" hidden>No routes match this filter</p>
+      <p class="empty-filter-state" id="empty-filter-state" hidden>No pages match</p>
     </div>
     <div class="rail-foot">
       ${canReview ? '<a class="btn js-only" id="next-steps-link" href="#next-steps">What to do next</a>' : ''}
-      ${canReview ? `<details class="shortcuts js-only">
-        <summary>Keyboard shortcuts</summary>
-        <dl>
-          <dt><kbd>j</kbd>/<kbd>k</kbd></dt><dd>next, previous shot</dd>
-          <dt><kbd>n</kbd>/<kbd>p</kbd></dt><dd>next, previous change</dd>
-          <dt><kbd>1</kbd> to <kbd>4</kbd></dt><dd>how to compare</dd>
-          <dt><kbd>a</kbd>/<kbd>x</kbd></dt><dd>keep it, it’s a bug</dd>
-          <dt><kbd>b</kbd>/<kbd>d</kbd></dt><dd>outlines, details</dd>
-        </dl>
-      </details>
+      ${canReview ? `<button type="button" class="text-btn keys-btn js-only" data-action="keys">Keyboard shortcuts</button>
       <p class="no-js">To keep a change, ${approve
         ? `<a href="${approve}">save it as the baseline in CI</a>`
         : 'run <code>npx -p @frontguard/cli frontguard review --confirm-baselines</code>'}.</p>` : ''}
@@ -129,7 +139,7 @@ ${renderNotices(result, this.errors)}
   </nav>
   <main class="main" id="main">
     ${canReview ? '' : renderOpening(result, ordered)}
-    ${ordered.map((shot) => renderShot(shot, sizesOf(shots, shot.diff.route.path), result, resolveImage)).join('\n    ')}
+    ${ordered.map((shot, i) => renderShot(shot, sizesOf(shots, shot.diff.route.path), result, resolveImage, i === 0)).join('\n    ')}
     ${checks.map((check) => check.html).join('\n    ')}
     ${canReview ? `<section class="page js-only" id="next-steps" tabindex="-1"><h2>Next steps</h2><div id="next-steps-body"></div></section>` : ''}
     ${renderDock()}
@@ -148,7 +158,12 @@ ${renderNotices(result, this.errors)}
    * If that folder cannot be created they are embedded as data URIs instead.
    */
   writeReport(result: RunResult, outputDir: string): Promise<void> {
-    mkdirSync(outputDir, { recursive: true });
+    try {
+      mkdirSync(outputDir, { recursive: true });
+    } catch (err) {
+      // On a read-only disk Node says that the folder does not exist.
+      throw new Error(`Could not make the folder for the report, ${resolve(outputDir)}. Can this user write there? (${(err as Error).message})`, { cause: err });
+    }
 
     let resolveImage: ImageResolver = inlineImage;
     const imagesDir = join(outputDir, 'images');
@@ -225,19 +240,20 @@ interface Group {
 }
 
 /** Most urgent first. `review` accepts the reviewable ones. */
-const GROUPS: Array<{ status: DiffResult['status']; title: string; reviewable: boolean }> = [
+const GROUPS: Array<{ status: DiffResult['status']; title: string; reviewable: boolean; design?: true }> = [
   { status: 'regression', title: 'Regressions', reviewable: true },
   { status: 'error', title: 'Errors', reviewable: true },
   { status: 'new', title: 'New pages', reviewable: true },
   { status: 'flaky', title: 'Flaky', reviewable: false },
-  { status: 'changed', title: 'Small changes', reviewable: false },
+  { status: 'changed', title: 'Changed, but passed', reviewable: false },
+  { status: 'changed', title: 'Different from the design', reviewable: false, design: true },
   { status: 'pass', title: 'Passed', reviewable: false },
 ];
 
 function groupShots(shots: readonly Shot[], result: RunResult): Group[] {
   const largest = (list: readonly Shot[]): number => Math.max(...list.map((s) => s.diff.diffPercentage));
-  return GROUPS.flatMap(({ status, title, reviewable }) => {
-    const inGroup = shots.filter((shot) => shot.diff.status === status);
+  return GROUPS.flatMap(({ status, title, reviewable, design }) => {
+    const inGroup = shots.filter((shot) => shot.diff.status === status && (status === 'pass' || Boolean(shot.diff.design) === Boolean(design)));
     if (inGroup.length === 0) return [];
     const routes = [...new Set(inGroup.map((shot) => shot.diff.route.path))]
       .map((path) => ({ path, shots: sizesOf(inGroup, path) }))
@@ -260,20 +276,20 @@ function groupShots(shots: readonly Shot[], result: RunResult): Group[] {
 /** What the report opens on when no shot needs a decision. */
 function renderOpening(result: RunResult, shots: readonly Shot[]): string {
   if (result.baselineUpdate || (result.judgements?.length ?? 0) > 0) return '';
-  const { summary } = result;
+  const { passed, warnings, design } = tally(result);
   if (shots.length === 0) {
     return `<section class="page" id="summary"><h2>There was nothing to compare</h2>
       <p>Add routes to your config, or pass --routes, then run Frontguard again.</p></section>`;
   }
-  if (summary.errors > 0 || result.baselineRefusal) return '';
+  if (result.summary.errors > 0 || result.baselineRefusal) return '';
   // A budget or a strict setup check can fail a run in which every pixel matches.
   const outcome = runFailed(result) ? `${verdict(result)}, so the run fails.` : 'The run passes.';
   const changed = shots.find((shot) => shot.diff.status === 'changed');
   return `<section class="page" id="summary"><h2>There’s nothing to review</h2>
-      <p>${summary.warnings > 0
-        ? `${plural(summary.warnings, 'shot')} changed a little, within your limit.`
-        : `${plural(summary.passed, 'shot')} compared and no visible change.`} ${outcome}</p>
-      ${changed ? `<a class="btn" href="#${changed.id}">Look at the change${summary.warnings === 1 ? '' : 's'}</a>` : ''}</section>`;
+      <p>${[warnings > 0
+        ? `${plural(warnings, 'shot')} changed, but not enough to fail.`
+        : `${plural(passed, 'shot')} compared and no visible change.`, designNote(design), outcome].filter(Boolean).join(' ')}</p>
+      ${changed ? `<a class="btn" href="#${changed.id}">Look at the ${warnings > 0 ? 'change' : 'difference'}${(warnings || design.differ) === 1 ? '' : 's'}</a>` : ''}</section>`;
 }
 
 function renderGroup(group: Group, result: RunResult): string {
@@ -283,8 +299,8 @@ function renderGroup(group: Group, result: RunResult): string {
   return `<details class="group"${open ? ' open' : ''} data-status="${group.status}">
         <summary>${statusIcon(group.status)} ${group.title} (${group.count})</summary>
         <div class="group-body">
-          ${group.routes.map((route) => `<div class="rail-shots${group.status === 'pass' ? ' is-compact' : ''}" data-route="${escapeHtml(route.path)}">
-            <p class="rail-route">${escapeHtml(route.path)}</p>
+          ${group.routes.map((route) => `<div class="rail-shots${group.status === 'pass' ? ' is-compact' : ''}" role="group" aria-label="${escapeHtml(route.path)}" data-route="${escapeHtml(route.path)}">
+            <p class="rail-route">${breakable(route.path)}</p>
             <div>${route.shots.map((shot) => {
               const name = escapeHtml(captureName(shot.diff, result));
               return group.status === 'pass'
@@ -307,19 +323,21 @@ function renderCheckLinks(checks: readonly CheckPage[]): string {
 
 /** Hidden until the script fills it in. Without the script there is nothing to record. */
 function renderDock(): string {
-  return `<section class="dock" id="dock" aria-label="Your decision">
+  return `<div class="foot"><p class="undo js-only" id="undo" hidden><span></span><button type="button" class="text-btn" data-action="undo">Undo</button></p>
+    <section class="dock" id="dock" aria-label="Your decision">
       <p class="dock-q" id="dock-q"></p>
       <div class="dock-actions">
         <button type="button" class="btn" data-decide="accept" aria-pressed="false">Yes, keep it</button>
         <button type="button" class="btn" data-decide="bug" aria-pressed="false">No, it’s a bug</button>
         <button type="button" class="btn" data-decide="noise" aria-pressed="false">It changes every run</button>
       </div>
+      <label class="dock-same" hidden><input type="checkbox" id="dock-same"><span> <span class="sr-only">with this change</span></span></label>
       <div class="dock-pos push">
         <button type="button" class="tool" data-go="-1" aria-label="Previous shot">‹</button>
         <span id="dock-pos"></span>
         <button type="button" class="tool" data-go="1" aria-label="Next shot">›</button>
       </div>
-    </section>`;
+    </section></div>`;
 }
 
 function renderNotices(result: RunResult, errors: readonly Error[]): string {
@@ -338,7 +356,20 @@ function renderNotices(result: RunResult, errors: readonly Error[]): string {
     const elsewhere = differsFromCi()
       ? ` CI usually runs Linux, where text looks a little different. <a href="${approveInCiUrl(result)}">Here is how to make them there instead</a>.`
       : '';
-    notices.push(`<div class="notice"><strong>These screenshots are now your baselines.</strong> They are committed on this machine only. To use them in CI, run <code>git push origin frontguard-baselines</code>.${elsewhere}</div>`);
+    notices.push(`<div class="notice"><strong>These screenshots are now your baselines.</strong> ${arePushedByAction() ? 'The job that made this report also pushes them to origin.' : `They are committed on this machine only. ${beforePush()}To use them in CI, run <code>${escapeHtml(pushCommand())}</code>.${elsewhere}`}</div>`);
+  }
+  if (result.otherPages) {
+    notices.push(`<div class="notice notice-fail"><strong>The app showed another page.</strong> ${escapeHtml(result.otherPages.join(' '))}</div>`);
+  }
+  const cut = cutPagesNote(result);
+  if (cut) notices.push(`<div class="notice"><strong>Not every page was checked to its end.</strong> ${escapeHtml(cut)}</div>`);
+  if (result.accessibilityFailure) {
+    notices.push(`<div class="notice notice-fail"><strong>The accessibility check failed.</strong> ${escapeHtml(result.accessibilityFailure)}</div>`);
+  }
+  for (const { what, why, pages, hint } of notCheckedGroups(result)) {
+    notices.push(`<details class="notice"><summary><strong>${escapeHtml(what)}</strong>, ${escapeHtml(why)}.${hint && ' <code>--all-routes</code> checks every page.'}</summary><ul class="names">${pages
+      .map((path) => `<li><code>${escapeHtml(path)}</code></li>`)
+      .join('')}</ul></details>`);
   }
   const machine = result.fingerprintCheck?.lines ?? [];
   if (machine.length > 0) {
@@ -347,7 +378,7 @@ function renderNotices(result: RunResult, errors: readonly Error[]): string {
       .map((line) => `<li><code>${escapeHtml(line)}</code></li>`)
       .join('')}</ul></details>`);
   }
-  return notices.join('\n');
+  return notices.length > 0 ? `<section class="notices" aria-label="About this run">${notices.join('\n')}</section>` : '';
 }
 
 function renderTiming(result: RunResult): string {
@@ -355,8 +386,10 @@ function renderTiming(result: RunResult): string {
   return `<p class="timing">Completed in ${formatSeconds(t.total)}. Discovery ${formatSeconds(t.discovery)}, Render ${formatSeconds(t.render)}, Compare ${formatSeconds(t.compare)}${t.ai > 0 ? `, AI ${formatSeconds(t.ai)}` : ''}.</p>`;
 }
 
-/** Stable for the same results, so decisions survive a reload but not a new outcome. */
+/** Stable for the same pictures, so decisions survive a reload but never carry over to a picture nobody looked at. */
 function runId(result: RunResult): string {
-  const facts = result.diffs.map((d) => [d.route.path, d.viewport, d.browser, d.mode, d.status, d.diffPercentage]);
+  const facts = result.diffs.map((d) => [
+    d.route.path, d.viewport, d.browser, d.mode, d.status, d.diffPercentage,
+    ...[d.baselineImage, d.currentImage].map((picture) => picture ? createHash('sha256').update(picture).digest('hex') : '')]);
   return createHash('sha256').update(JSON.stringify([result.config.baseUrl, facts])).digest('hex').slice(0, 12);
 }

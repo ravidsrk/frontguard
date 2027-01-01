@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FrontguardConfig, Reporter, RunResult, ScreenshotResult } from '../../src/core/types.js';
 import { comparisonExitCode } from '../../src/cli/exit-code.js';
@@ -46,6 +47,7 @@ vi.mock('../../src/storage/git-orphan.js', () => ({
 vi.mock('../../src/utils/logger.js', () => ({
   logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
   setLogLevel: vi.fn(),
+  setStageShown: vi.fn(),
 }));
 vi.mock('playwright', () => {
   const engine = (name: string) => ({
@@ -57,10 +59,11 @@ vi.mock('playwright', () => {
           mocks.contextOptions = options;
           return {
             route: async (
-              _pattern: string,
+              matches: (url: URL) => boolean,
               handler: NonNullable<typeof mocks.routeHandler>,
             ) => {
-              mocks.routeHandler = handler;
+              // As a browser does: what does not match is loaded.
+              mocks.routeHandler = (route) => (matches(new URL(route.request().url())) ? handler(route) : route.continue());
             },
             newPage: async () => ({
               goto: async (url: string) => {
@@ -101,6 +104,7 @@ vi.mock('playwright', () => {
 });
 
 import { runPipeline, updateBaselines } from '../../src/core/pipeline.js';
+import { ConsoleReporter } from '../../src/report/console.js';
 import { createTextSnapshotPlugin } from '../../src/plugins/text-snapshot.js';
 
 function screenshot(): ScreenshotResult {
@@ -198,6 +202,8 @@ describe('text snapshots beside a pixel comparison', () => {
         kind: 'aria',
         status: 'mismatch',
         excerpt: 'was - button "Cancel" now - button "Save"',
+        body: '- button "Save"',
+        before: '- button "Cancel"',
       },
     ]);
     expect(mocks.textFile).not.toHaveBeenCalledWith('/', 1440, 'chromium', '.aria.txt', expect.any(String));
@@ -323,8 +329,35 @@ describe('text snapshots on baseline update', () => {
     expect(wroteText).toBeGreaterThan(mocks.writeBaseline.mock.invocationCallOrder[0]);
     expect(result.baselineUpdate).toBe(true);
     expect(result.diffs[0]?.status).toBe('new');
-    expect(result.textSnapshots?.[0]?.status).toBe('new');
+    // The mocked storage has another text for this page.
+    expect(result.textSnapshots?.[0]?.status).toBe('replaced');
     expect(output.completed).toHaveBeenCalledWith(result);
+  });
+
+  it.each([
+    ['another text', 'new', 'replaced', { saved: 0, replaced: 1, unchanged: 0 }],
+    ['no text', null, 'new', { saved: 1, replaced: 0, unchanged: 0 }],
+    ['the same text', '- button "Save"', 'match', { saved: 0, replaced: 0, unchanged: 1 }],
+  ])('says what it did when the baseline had %s', async (_name, saved, status, counts) => {
+    mocks.textFile.mockImplementation(async (...args: unknown[]) => (args[4] === undefined ? saved : null));
+    const sha256 = createHash('sha256').update(screenshot().buffer).digest('hex');
+    mocks.readManifest.mockResolvedValue({ version: 2, routes: { '/': { snapshots: { '1440/chromium': { sha256 } } } } });
+    const result = await updateBaselines(config(), reporter());
+    expect(result.savedBaselines).toEqual({ saved: 0, replaced: 0, unchanged: 1 });
+    expect(result.savedTexts).toEqual(counts);
+    expect(result.textSnapshots?.[0]?.status).toBe(status);
+
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    await new ConsoleReporter().onComplete(result);
+    const text = log.mock.calls.flat().join('\n');
+    log.mockRestore();
+    if (status === 'match') expect(text).toContain('nothing new to save');
+    else {
+      expect(text).toContain('TEXT SNAPSHOTS UPDATED (1)');
+      expect(text).toContain('1 text snapshot saved');
+      expect(text).not.toContain('nothing new to save');
+    }
+    expect(text).not.toContain('mismatch');
   });
 
   it('throws before writing a PNG when capture fails', async () => {

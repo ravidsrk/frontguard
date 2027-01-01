@@ -13,6 +13,8 @@
  * @module github-api
  */
 
+import { isProduction, type CommitStatusEvent, type DeploymentStatusEvent } from './preview-url.js';
+
 const DEFAULT_GITHUB_TIMEOUT_MS = 15_000;
 
 /** base64url-encodes a string or bytes (no padding). */
@@ -84,6 +86,8 @@ export function encodeContentsPath(filePath: string): string {
  * (`BEGIN RSA PRIVATE KEY`) PEM private key for RS256 signing.
  */
 export async function importPrivateKey(pem: string, subtle: SubtleCrypto = crypto.subtle): Promise<CryptoKey> {
+  // A key kept in one line has the two characters \\n where it had line breaks.
+  pem = pem.replace(/\\n/g, '\n');
   const isPkcs1 = /-----BEGIN RSA PRIVATE KEY-----/.test(pem);
   const isPkcs8 = /-----BEGIN PRIVATE KEY-----/.test(pem);
   if (!isPkcs1 && !isPkcs8) {
@@ -186,6 +190,108 @@ export async function createCheckRun(
   return (await res.json()) as { id: number };
 }
 
+/** A Check Run as GitHub lists it (subset). */
+export interface ListedCheck {
+  id: number;
+  status: string;
+  conclusion?: string | null;
+  external_id?: string | null;
+  output?: { title?: string | null; summary?: string | null };
+}
+
+/** The Check Runs of this app that a commit has, also those that a newer one replaced. */
+export async function listCheckRuns(
+  token: string,
+  owner: string,
+  repo: string,
+  { commitSha, name }: { commitSha: string; name: string },
+  fetchImpl: typeof fetch = fetch,
+): Promise<ListedCheck[]> {
+  const res = await fetchImpl(
+    `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/commits/${encodeURIComponent(commitSha)}/check-runs?check_name=${encodeURIComponent(name)}&filter=all&per_page=100`,
+    { headers: ghHeaders(token), signal: AbortSignal.timeout(DEFAULT_GITHUB_TIMEOUT_MS) },
+  );
+  if (!res.ok) throw new Error(`Failed to list check runs: ${res.status}`);
+  return ((await res.json()) as { check_runs: ListedCheck[] }).check_runs;
+}
+
+/** Reads one page of a list of a repository. */
+async function getList<T>(token: string, owner: string, repo: string, path: string, fetchImpl: typeof fetch): Promise<T[]> {
+  const res = await fetchImpl(`https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/${path}`, {
+    headers: ghHeaders(token),
+    signal: AbortSignal.timeout(DEFAULT_GITHUB_TIMEOUT_MS),
+  });
+  if (!res.ok) throw new Error(`Failed to list ${path.split('?')[0]} of ${owner}/${repo}: ${res.status}`);
+  const list = (await res.json()) as T[];
+  if (!Array.isArray(list)) throw new Error(`GitHub sent no list for ${path.split('?')[0]} of ${owner}/${repo}`);
+  return list;
+}
+
+/** Of a commit with more deployments, only the newest are looked at: each takes a request. */
+const MAX_DEPLOYMENTS = 20;
+
+/** Something that deployed a commit, as its webhook said it, and when (ISO string). */
+type Reported<E> = E & { at: string };
+
+/** The deployments of a commit that have succeeded. A newer deployment to the same environment makes one `inactive`, but it stays online. */
+export async function listDeployments(
+  token: string,
+  owner: string,
+  repo: string,
+  sha: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<Array<Reported<DeploymentStatusEvent>>> {
+  const all = await getList<DeploymentStatusEvent['deployment'] & { id: number; created_at: string }>(
+    token, owner, repo, `deployments?sha=${encodeURIComponent(sha)}&per_page=100`, fetchImpl,
+  );
+  const found = await Promise.all(
+    all.filter((deployment) => !isProduction(deployment)).slice(0, MAX_DEPLOYMENTS).map(async (deployment) => {
+      const statuses = await getList<DeploymentStatusEvent['deployment_status']>(token, owner, repo, `deployments/${deployment.id}/statuses?per_page=100`, fetchImpl);
+      const last = statuses.find(({ state }) => state !== 'inactive');
+      return last?.state === 'success' ? [{ deployment, deployment_status: last, at: deployment.created_at }] : [];
+    }),
+  );
+  return found.flat();
+}
+
+/** The newest status of each context that a commit has. */
+export async function listCommitStatuses(
+  token: string,
+  owner: string,
+  repo: string,
+  sha: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<Array<Reported<CommitStatusEvent>>> {
+  const newest = new Map<string, Reported<CommitStatusEvent>>();
+  for (const status of await getList<CommitStatusEvent & { created_at: string }>(token, owner, repo, `commits/${encodeURIComponent(sha)}/statuses?per_page=100`, fetchImpl)) {
+    if (!newest.has(status.context)) newest.set(status.context, { ...status, sha, at: status.created_at });
+  }
+  return [...newest.values()];
+}
+
+/** The branches below `folder`, with the newest commit of each. */
+export async function listBranches(token: string, owner: string, repo: string, folder: string, fetchImpl: typeof fetch = fetch): Promise<Array<{ name: string; sha: string }>> {
+  const found: Array<{ name: string; sha: string }> = [];
+  for (let page = 1; ; page++) {
+    const refs = await getList<{ ref: string; object: { sha: string } }>(
+      token, owner, repo, `git/matching-refs/heads/${encodeContentsPath(folder)}/?per_page=100&page=${page}`, fetchImpl,
+    );
+    found.push(...refs.map(({ ref, object }) => ({ name: ref.replace(/^refs\/heads\//, ''), sha: object.sha })));
+    if (refs.length < 100) return found;
+  }
+}
+
+/** Whether a branch has a commit. */
+export async function hasCommit(token: string, owner: string, repo: string, branch: string, sha: string, fetchImpl: typeof fetch = fetch): Promise<boolean> {
+  const range = `${encodeURIComponent(sha)}...${encodeURIComponent(branch)}`;
+  const res = await fetchImpl(`https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/compare/${range}?per_page=1`, {
+    headers: ghHeaders(token),
+    signal: AbortSignal.timeout(DEFAULT_GITHUB_TIMEOUT_MS),
+  });
+  if (!res.ok) throw new Error(`Failed to compare ${owner}/${repo} ${sha} with ${branch}: ${res.status}`);
+  return ['ahead', 'identical'].includes(((await res.json()) as { status?: string }).status ?? '');
+}
+
 /**
  * Updates (completes) an existing Check Run via the Checks API.
  *
@@ -213,6 +319,22 @@ export async function updateCheckRun(
   return (await res.json()) as { id: number };
 }
 
+/** Reads how far a Check Run is, and what it says. */
+export async function getCheckRun(
+  token: string,
+  owner: string,
+  repo: string,
+  checkRunId: number,
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ status: string; output?: { title?: string | null; summary?: string | null } }> {
+  const res = await fetchImpl(
+    `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/check-runs/${encodeURIComponent(String(checkRunId))}`,
+    { headers: ghHeaders(token), signal: AbortSignal.timeout(DEFAULT_GITHUB_TIMEOUT_MS) },
+  );
+  if (!res.ok) throw new Error(`Failed to read check run: ${res.status}`);
+  return (await res.json()) as { status: string; output?: { title?: string | null; summary?: string | null } };
+}
+
 /** A repository accessible to an installation. */
 export interface InstallationRepo {
   name: string;
@@ -221,29 +343,59 @@ export interface InstallationRepo {
   default_branch: string;
 }
 
-/**
- * Lists the repositories accessible to the current installation token.
- * Follows GitHub's `GET /installation/repositories` (paginated; first page only
- * by default which is fine for the bootstrap flow on fresh installs).
- */
+type RepoPayload = { name: string; owner: { login: string }; full_name: string; default_branch: string };
+
+const toRepo = (r: RepoPayload): InstallationRepo => ({
+  name: r.name,
+  owner: r.owner.login,
+  full_name: r.full_name,
+  default_branch: r.default_branch,
+});
+
+/** Lists all repositories accessible to the current installation token. */
 export async function getInstallationRepos(
   token: string,
   fetchImpl: typeof fetch = fetch,
 ): Promise<InstallationRepo[]> {
-  const res = await fetchImpl('https://api.github.com/installation/repositories?per_page=100', {
+  const repos: InstallationRepo[] = [];
+  for (let page = 1; ; page++) {
+    const res = await fetchImpl(`https://api.github.com/installation/repositories?per_page=100&page=${page}`, {
+      headers: ghHeaders(token),
+      signal: AbortSignal.timeout(DEFAULT_GITHUB_TIMEOUT_MS),
+    });
+    if (!res.ok) throw new Error(`Failed to list installation repos: ${res.status}`);
+    const { repositories } = (await res.json()) as { repositories: RepoPayload[] };
+    repos.push(...repositories.map(toRepo));
+    if (repositories.length < 100) return repos;
+  }
+}
+
+/** Looks one repository up by its `owner/name`. */
+export async function getRepo(
+  token: string,
+  fullName: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<InstallationRepo> {
+  const res = await fetchImpl(`https://api.github.com/repos/${encodeContentsPath(fullName)}`, {
     headers: ghHeaders(token),
     signal: AbortSignal.timeout(DEFAULT_GITHUB_TIMEOUT_MS),
   });
-  if (!res.ok) throw new Error(`Failed to list installation repos: ${res.status}`);
-  const data = (await res.json()) as {
-    repositories: Array<{ name: string; owner: { login: string }; full_name: string; default_branch: string }>;
-  };
-  return data.repositories.map((r) => ({
-    name: r.name,
-    owner: r.owner.login,
-    full_name: r.full_name,
-    default_branch: r.default_branch,
-  }));
+  if (!res.ok) throw new Error(`Failed to read repository ${fullName}: ${res.status}`);
+  return toRepo((await res.json()) as RepoPayload);
+}
+
+/**
+ * The installation that a repository belongs to now, as the app itself sees it. GitHub leads on from the name it had before,
+ * also to another owner. Undefined when the app is not installed there.
+ */
+export async function getRepoInstallation(jwt: string, owner: string, repo: string, fetchImpl: typeof fetch = fetch): Promise<number | undefined> {
+  const res = await fetchImpl(`https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/installation`, {
+    headers: ghHeaders(jwt),
+    signal: AbortSignal.timeout(DEFAULT_GITHUB_TIMEOUT_MS),
+  });
+  if (res.status === 404) return undefined;
+  if (!res.ok) throw new Error(`Failed to read the installation of ${owner}/${repo}: ${res.status}`);
+  return ((await res.json()) as { id: number }).id;
 }
 
 /** Contents of a file in a repo (decoded). */
@@ -253,11 +405,14 @@ export interface FileContents {
   content: string;
 }
 
+class NotATextFile extends Error {}
+
 /**
  * Fetches a file's contents via the Contents API.
  *
  * Returns `null` when the file does not exist (HTTP 404) — used for config
- * detection — and throws on other non-2xx responses.
+ * detection — and throws on other non-2xx responses, and when the answer has no
+ * text: for a folder, a submodule, or a file over 1 MB.
  *
  * @param ref - Optional git ref (branch/tag/SHA).
  */
@@ -281,10 +436,8 @@ export async function getFileContents(
   if (res.status === 404) return null;
   if (!res.ok) throw new Error(`Failed to get file contents (${path}): ${res.status}`);
   const data = (await res.json()) as { sha: string; content?: string; encoding?: string };
-  const content =
-    data.encoding === 'base64' && data.content
-      ? new TextDecoder().decode(Uint8Array.from(atob(data.content.replace(/\n/g, '')), (c) => c.charCodeAt(0)))
-      : (data.content ?? '');
+  if (data.encoding !== 'base64' || typeof data.content !== 'string') throw new NotATextFile(`\`${path}\` is not a file of up to 1 MB`);
+  const content = new TextDecoder().decode(Uint8Array.from(atob(data.content.replace(/\n/g, '')), (c) => c.charCodeAt(0)));
   return { path, sha: data.sha, content };
 }
 
@@ -313,6 +466,7 @@ export async function getBranchSha(
 
 /**
  * Creates a new branch (`refs/heads/<branch>`) pointing at `fromSha`.
+ * Answers with false when it is there already.
  */
 export async function createBranch(
   token: string,
@@ -321,7 +475,7 @@ export async function createBranch(
   branch: string,
   fromSha: string,
   fetchImpl: typeof fetch = fetch,
-): Promise<void> {
+): Promise<boolean> {
   const res = await fetchImpl(
     `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/refs`,
     {
@@ -331,7 +485,9 @@ export async function createBranch(
       signal: AbortSignal.timeout(DEFAULT_GITHUB_TIMEOUT_MS),
     },
   );
+  if (res.status === 422 && (await res.text()).includes('already exists')) return false;
   if (!res.ok) throw new Error(`Failed to create branch ${branch}: ${res.status}`);
+  return true;
 }
 
 /**
@@ -392,25 +548,89 @@ export async function createPullRequest(
   return (await res.json()) as { number: number; html_url: string };
 }
 
+/** Whether a branch of the repo itself has, or had, a pull request. */
+async function hasPullRequest(token: string, owner: string, repo: string, branch: string, fetchImpl: typeof fetch): Promise<boolean> {
+  const query = new URLSearchParams({ head: `${owner}:${branch}`, state: 'all', per_page: '1' });
+  const res = await fetchImpl(
+    `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls?${query}`,
+    { headers: ghHeaders(token), signal: AbortSignal.timeout(DEFAULT_GITHUB_TIMEOUT_MS) },
+  );
+  if (!res.ok) throw new Error(`Failed to list the PRs of ${owner}/${repo}: ${res.status}`);
+  return ((await res.json()) as unknown[]).length > 0;
+}
+
+/** The open pull requests whose newest commit this is, from branches of the repo itself. */
+export async function getOpenPullRequests(token: string, owner: string, repo: string, sha: string, fetchImpl: typeof fetch = fetch): Promise<number[]> {
+  const res = await fetchImpl(
+    `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/commits/${encodeURIComponent(sha)}/pulls?per_page=100`,
+    { headers: ghHeaders(token), signal: AbortSignal.timeout(DEFAULT_GITHUB_TIMEOUT_MS) },
+  );
+  if (!res.ok) throw new Error(`Failed to list the PRs of ${owner}/${repo}@${sha}: ${res.status}`);
+  const found = (await res.json()) as { number: number; state: string; head: { sha: string; repo?: { full_name?: string } | null } }[];
+  const name = `${owner}/${repo}`.toLowerCase();
+  return found
+    .filter(({ state, head }) => state === 'open' && head.sha === sha && head.repo?.full_name?.toLowerCase() === name)
+    .map(({ number }) => number);
+}
+
+/** Reads whether a pull request is open, and its newest commit and base branch. */
+export async function getPullRequest(
+  token: string,
+  owner: string,
+  repo: string,
+  number: number,
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ state: string; head: { sha: string }; base: { ref: string } }> {
+  const res = await fetchImpl(`https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls/${number}`, {
+    headers: ghHeaders(token),
+    signal: AbortSignal.timeout(DEFAULT_GITHUB_TIMEOUT_MS),
+  });
+  if (!res.ok) throw new Error(`Failed to read PR ${number} of ${owner}/${repo}: ${res.status}`);
+  return (await res.json()) as { state: string; head: { sha: string }; base: { ref: string } };
+}
+
 /** A frontguard config discovered in a repo. */
 export interface RepoConfig {
   path: string;
-  format: 'ts' | 'yml';
+  /** `code` cannot be read without running it. */
+  format: 'data' | 'code';
   content: string;
 }
 
-/** Candidate config locations, in priority order. */
-export const CONFIG_PATHS: ReadonlyArray<{ path: string; format: 'ts' | 'yml' }> = [
-  { path: 'frontguard.config.ts', format: 'ts' },
-  { path: '.github/frontguard.yml', format: 'yml' },
+/** Candidate config locations, in priority order: first the ones the app can read. */
+export const CONFIG_PATHS: ReadonlyArray<Pick<RepoConfig, 'path' | 'format'>> = [
+  { path: '.github/frontguard.yml', format: 'data' },
+  { path: '.github/frontguard.yaml', format: 'data' },
+  { path: 'frontguard.config.json', format: 'data' },
+  { path: 'frontguard.config.ts', format: 'code' },
+  { path: 'frontguard.config.js', format: 'code' },
+  { path: 'frontguard.config.mjs', format: 'code' },
+  { path: 'frontguard.config.cjs', format: 'code' },
+  { path: 'frontguard.config.mts', format: 'code' },
+  { path: 'frontguard.config.cts', format: 'code' },
 ];
 
-/**
- * Reads a repo's Frontguard configuration (per-repo overrides).
- *
- * Looks for `frontguard.config.ts` then `.github/frontguard.yml`. Returns the
- * first one found, or `null` when none exist.
- */
+/** What the CLI reads from the `frontguard` key of a package.json, when there is no other config. */
+async function settingsInPackage(getPackage: Promise<FileContents | null>): Promise<RepoConfig | null> {
+  let text: string;
+  try {
+    text = (await getPackage)?.content.replace(/^\uFEFF/, '') ?? '{}';
+  } catch (err) {
+    // Every repository can have one that is not for us, so a link or a very large one says nothing.
+    if (err instanceof NotATextFile) return null;
+    throw err;
+  }
+  const path = 'package.json';
+  try {
+    const settings = (JSON.parse(text) as { frontguard?: unknown } | null)?.frontguard;
+    return settings ? { path, format: 'data', content: JSON.stringify(settings) } : null;
+  } catch {
+    // Settings that nobody can read are not the same as none. A script of that name is a text.
+    return /"frontguard"\s*:\s*\{/.test(text) ? { path, format: 'data', content: text } : null;
+  }
+}
+
+/** Reads a repo's Frontguard configuration: the first one found, or `null`. */
 export async function getRepoConfig(
   token: string,
   owner: string,
@@ -422,28 +642,51 @@ export async function getRepoConfig(
     const file = await getFileContents(token, owner, repo, candidate.path, ref, fetchImpl);
     if (file) return { path: candidate.path, format: candidate.format, content: file.content };
   }
-  return null;
+  return settingsInPackage(getFileContents(token, owner, repo, 'package.json', ref, fetchImpl));
 }
 
-/** Default `frontguard.config.ts` planted by the bootstrap PR. */
-export const DEFAULT_CONFIG_TS = `import { defineConfig } from '@frontguard/cli';
+/**
+ * The configuration in a commit of a pull request, when the pull request changes it. Undefined when it does not:
+ * a branch can also have another file only because the base branch went on.
+ */
+export async function getChangedConfig(
+  token: string,
+  owner: string,
+  repo: string,
+  commits: { baseRef: string; head: string },
+  onBase: RepoConfig | null,
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ file: RepoConfig | null } | undefined> {
+  const isSame = (a: RepoConfig | null, b: RepoConfig | null) => a?.path === b?.path && a?.content === b?.content;
+  const file = await getRepoConfig(token, owner, repo, commits.head, fetchImpl);
+  if (isSame(file, onBase)) return undefined;
+  const range = `${encodeURIComponent(commits.baseRef)}...${encodeURIComponent(commits.head)}`;
+  const res = await fetchImpl(
+    `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/compare/${range}?per_page=1`,
+    { headers: ghHeaders(token), signal: AbortSignal.timeout(DEFAULT_GITHUB_TIMEOUT_MS) },
+  );
+  // Without a common start, the pull request brings what it has.
+  if (res.status === 404) return { file };
+  if (!res.ok) throw new Error(`Failed to compare ${owner}/${repo} ${commits.baseRef} with ${commits.head}: ${res.status}`);
+  const start = ((await res.json()) as { merge_base_commit?: { sha?: string } }).merge_base_commit?.sha;
+  return start && isSame(file, await getRepoConfig(token, owner, repo, start, fetchImpl)) ? undefined : { file };
+}
 
 /**
- * Frontguard configuration.
- * Docs: https://frontguard.dev/docs/config
+ * Default `frontguard.config.json` planted by the bootstrap PR. JSON, because
+ * both the CLI and this app can read it.
  */
-export default defineConfig({
-  // Base URL of the deployed preview that Frontguard will visit.
-  // The GitHub App rewrites this at run time using the PR's preview deployment
-  // (Vercel, Netlify, Cloudflare Pages …); keep it as a sensible local default.
-  baseUrl: 'http://localhost:3000',
-  // Routes / paths to capture for visual regression.
-  routes: ['/'],
-  // Viewport widths (px) to capture at. Height is determined by page content.
-  viewports: [375, 768, 1440],
-  // Fail the check when the pixel-diff fraction exceeds this value (0-1).
-  threshold: 0.01,
-});
+export const DEFAULT_CONFIG_JSON = `${JSON.stringify(
+  {
+    // Replaced at run time by the preview deployment.
+    baseUrl: 'http://localhost:3000',
+    routes: ['/'],
+    viewports: [375, 768, 1440],
+    threshold: 0.01,
+  },
+  null,
+  2,
+)}
 `;
 
 /**
@@ -460,8 +703,8 @@ export const ACTION_REF = 'ravidsrk/frontguard@v0';
  * Default `.github/workflows/frontguard.yml` planted alongside the config.
  *
  * Pins to the tagged action ref rather than `@main` so a green install today
- * stays green next week. The workflow auto-detects Vercel and Netlify preview
- * URLs via the composite action; users can still drive runs through the
+ * stays green next week. Somebody has to add the address to test, or a step
+ * that starts the app; users can still drive runs through the
  * hosted GitHub App + Cloud API path, in which case this file is harmless and
  * can be deleted.
  */
@@ -472,13 +715,22 @@ name: Frontguard
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
+# It reads baselines and comments on pull requests. It never updates baselines.
+permissions:
+  contents: read
+  pull-requests: write
+concurrency:
+  group: frontguard-\${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 jobs:
   visual-regression:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
-          fetch-depth: 1
+          # The history says which baselines belong to this branch, and what it changed.
+          fetch-depth: 0
       - name: Fetch Frontguard baselines
         run: |
           set -euo pipefail
@@ -497,16 +749,17 @@ jobs:
       - name: Frontguard
         uses: ${ACTION_REF}
         with:
-          # The action auto-detects Vercel and Netlify preview URLs;
-          # set \`url\` explicitly if your platform isn't auto-detected.
-          config: ./frontguard.config.ts
+          # The address to test. Set \`url\` to the preview of the pull request, or start your
+          # app in a step before this one. Without \`url\` it is \`baseUrl\` of the config.
+          # The action comments on the pull request and uploads the report.
+          config: ./frontguard.config.json
 `;
 
 /**
- * Bootstraps a default `frontguard.config.ts` (and matching workflow) via a
+ * Bootstraps a default `frontguard.config.json` (and matching workflow) via a
  * pull request when the repo has no Frontguard config yet.
  *
- * Returns the opened PR, or `null` when a config already exists (skipped).
+ * Returns the opened PR, or `null` when a config already exists, or a PR for it does or did (skipped).
  */
 export async function bootstrapConfigPr(
   token: string,
@@ -518,34 +771,21 @@ export async function bootstrapConfigPr(
   if (existing) return null;
 
   const branch = 'frontguard/bootstrap-config';
+  // A pull request that somebody closed is not opened again, also when its branch was deleted.
+  if (await hasPullRequest(token, repo.owner, repo.name, branch, fetchImpl)) return null;
   const baseSha = await getBranchSha(token, repo.owner, repo.name, repo.default_branch, fetchImpl);
-  await createBranch(token, repo.owner, repo.name, branch, baseSha, fetchImpl);
-  await createOrUpdateFile(
-    token,
-    repo.owner,
-    repo.name,
-    'frontguard.config.ts',
-    DEFAULT_CONFIG_TS,
-    'chore: add Frontguard config',
-    branch,
-    undefined,
-    fetchImpl,
-  );
+  const created = await createBranch(token, repo.owner, repo.name, branch, baseSha, fetchImpl);
+  // The branch of an attempt that failed is used again.
+  const addFile = async (path: string, content: string, message: string): Promise<void> => {
+    if (!created && (await getFileContents(token, repo.owner, repo.name, path, branch, fetchImpl))) return;
+    await createOrUpdateFile(token, repo.owner, repo.name, path, content, message, branch, undefined, fetchImpl);
+  };
+  await addFile('frontguard.config.json', DEFAULT_CONFIG_JSON, 'chore: add Frontguard config');
   // The workflow file is best-effort: if a repo already pins a different
   // CI tool or restricts workflow writes, we still want the config PR to
   // succeed. Per-file failures are swallowed.
   try {
-    await createOrUpdateFile(
-      token,
-      repo.owner,
-      repo.name,
-      '.github/workflows/frontguard.yml',
-      DEFAULT_WORKFLOW_YML,
-      'chore: add Frontguard workflow',
-      branch,
-      undefined,
-      fetchImpl,
-    );
+    await addFile('.github/workflows/frontguard.yml', DEFAULT_WORKFLOW_YML, 'chore: add Frontguard workflow');
   } catch (err) {
     console.warn(
       `[github-app] Could not plant workflow file in ${repo.owner}/${repo.name}: ` +
@@ -561,10 +801,12 @@ export async function bootstrapConfigPr(
       head: branch,
       base: repo.default_branch,
       body:
-        'This PR adds a default `frontguard.config.ts` and a matching workflow so ' +
+        'This PR adds a default `frontguard.config.json` and a matching workflow so ' +
         'Frontguard can run visual regression checks on your pull requests.\n\n' +
         'The workflow pins to a tagged release of the action ' +
         `(\`${ACTION_REF}\`) so it stays stable as the action evolves.\n\n` +
+        'For the checks of the GitHub App, `baseUrl` is replaced by the preview deployment of each pull request. ' +
+        'The workflow needs a `url`, or a step that starts your app, before it can take pictures. ' +
         'Tweak the `routes`, `viewports`, and `threshold` to fit your app, then merge. ✅',
     },
     fetchImpl,

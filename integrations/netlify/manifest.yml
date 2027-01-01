@@ -17,7 +17,9 @@ inputs:
     default:
       - "/"
   - name: failBuild
-    description: Fail the Netlify build if visual changes are detected.
+    description: >-
+      Fail this plugin, and a commit status on GitHub (see statusContext), when
+      visual regressions are detected. The deploy is already live and stays live.
     default: false
   - name: productionToo
     description: Also run on the production deploy context (default previews only).
@@ -31,3 +33,20 @@ inputs:
     description: >-
       Optional Frontguard project ID to scope baseline lookups and runs.
     required: false
+  - name: teamId
+    description: >-
+      Frontguard team the run is billed to. Needed when the owner of the API key
+      belongs to several paid teams, or uses the paid team of somebody else. Prefer the FRONTGUARD_TEAM_ID site
+      environment variable.
+    required: false
+  - name: statusContext
+    description: >-
+      Name of the commit status on GitHub. By default it is
+      frontguard/netlify/ and the name of the site, so that several sites of one
+      repository each have their own. Give each site another name if you set it.
+    required: false
+  - name: waitMinutes
+    description: >-
+      How many minutes to wait for the result, up to 60. FRONTGUARD_WAIT_MINUTES
+      takes precedence.
+    default: 10

@@ -18,11 +18,13 @@
 
 import pixelmatch from 'pixelmatch';
 import { PNG } from 'pngjs';
-import { PIXELMATCH_OPTIONS } from '../core/fingerprint.js';
+import { PIXELMATCH_OPTIONS, isNamedMode } from '../core/fingerprint.js';
 import { compareDiffToThreshold } from './threshold.js';
 import type { ScreenshotResult, DiffResult, DiffCluster } from '../core/types.js';
 import { readPngSafe } from './png-safe.js';
-import { computeSSIM, computeRegionSimilarity } from './ssim.js';
+import { lumaSSIM, computeRegionSimilarity, looksUnchanged, markHiddenEdits } from './ssim.js';
+import { windowMaxOfGrayEdges } from './colored-edges.js';
+import { markRecolored, markUnsureRecolored, redWindowMax } from './recolor.js';
 import { extractDiffClusters, attributeClustersToDom } from './regions.js';
 import { logger } from '../utils/logger.js';
 
@@ -89,6 +91,8 @@ export function compareScreenshot(
       comparedAgainstBaseline,
       ...(current.stability ? { stability: current.stability } : {}),
       ...(current.redactedCount !== undefined ? { redactedCount: current.redactedCount } : {}),
+      ...(current.truncatedHeight ? { truncatedHeight: current.truncatedHeight } : {}),
+      ...(current.hiddenBelow ? { hiddenBelow: current.hiddenBelow } : {}),
       ...(current.blockedRequestsCount !== undefined ? { blockedRequestsCount: current.blockedRequestsCount } : {}),
     };
   }
@@ -137,6 +141,12 @@ export function compareScreenshot(
 
   let numDiffPixels: number;
   let wmax = 0;
+  /** An edit that pixelmatch did not count. It was judged already, so it gets no second look. */
+  let hiddenEdit = false;
+  /** Only smoothed edges, thin strokes or small color steps differ. Worth a mention, never a failure. */
+  let onlyListed = false;
+  /** Pixels of areas and lines with another color, which pixelmatch did not count. */
+  let recolored = 0;
   try {
     numDiffPixels = pixelmatch(
       bp.data,
@@ -146,6 +156,15 @@ export function compareScreenshot(
       height,
       PIXELMATCH_OPTIONS,
     );
+    recolored = markRecolored(bp, cp, diffPng);
+    if (numDiffPixels === 0) {
+      numDiffPixels = markHiddenEdits(bp, cp, diffPng);
+      hiddenEdit = numDiffPixels > 0;
+      if (!hiddenEdit && recolored === 0) {
+        numDiffPixels = markHiddenEdits(bp, cp, diffPng, false) || markUnsureRecolored(bp, cp, diffPng);
+        onlyListed = numDiffPixels > 0;
+      }
+    }
     // windowSize replaces the return value with a window max, so the percentage
     // stays on numDiffPixels from the call above. 16 and 64 are the fixtures'
     // split: a compact text edit is over 64, scattered speckle is under it.
@@ -154,6 +173,10 @@ export function compareScreenshot(
         ...PIXELMATCH_OPTIONS,
         windowSize: 16,
       });
+    }
+    if (recolored > 0) {
+      numDiffPixels += recolored;
+      wmax = Math.max(wmax, redWindowMax(diffPng));
     }
   } catch (err) {
     return errorResult(
@@ -168,10 +191,11 @@ export function compareScreenshot(
   // Encode the diff overlay to a PNG buffer
   const diffImage = PNG.sync.write(diffPng);
 
+  const overLimit = compareDiffToThreshold(diffPercentage, threshold) > 0;
   let status: DiffResult['status'];
   if (diffPercentage === 0) {
     status = 'pass';
-  } else if (wmax > 64 || compareDiffToThreshold(diffPercentage, threshold) > 0) {
+  } else if (!onlyListed && (wmax > 64 || overLimit)) {
     status = 'regression';
   } else {
     status = 'changed';
@@ -190,9 +214,15 @@ export function compareScreenshot(
     comparedAgainstBaseline,
     ...(current.stability ? { stability: current.stability } : {}),
     ...(current.redactedCount !== undefined ? { redactedCount: current.redactedCount } : {}),
+    ...(current.truncatedHeight ? { truncatedHeight: current.truncatedHeight } : {}),
+    ...(current.hiddenBelow ? { hiddenBelow: current.hiddenBelow } : {}),
     ...(current.blockedRequestsCount !== undefined ? { blockedRequestsCount: current.blockedRequestsCount } : {}),
   };
   if (wmax > 64) result.windowMax = wmax;
+  if (onlyListed) {
+    result.looksSame = true;
+    if (overLimit) result.ssimOverride = true;
+  }
 
   if (noteMsg) {
     result.dimensionNote = noteMsg;
@@ -203,8 +233,8 @@ export function compareScreenshot(
   const ssimThreshold = ssimOptions?.ssimThreshold ?? 0.98;
 
   let clusters: DiffCluster[] = [];
+  const diffMask = new Uint8Array(numDiffPixels > 0 ? totalPixels : 0);
   if (numDiffPixels > 0) {
-    const diffMask = new Uint8Array(totalPixels);
     for (let i = 0; i < totalPixels; i++) {
       const idx = i << 2;
       // Count red diff pixels [255, 0, 0], excluding yellow [255, 255, 0] anti-aliasing pixels.
@@ -216,7 +246,7 @@ export function compareScreenshot(
         diffMask[i] = 1;
       }
     }
-    clusters = extractDiffClusters(diffMask, width, height);
+    clusters = extractDiffClusters(diffMask, width, height, { minPixels: Math.min(4, numDiffPixels) });
     attributeClustersToDom(clusters, current.domElements);
     if (ssimEnabled) {
       for (const cluster of clusters) {
@@ -230,51 +260,37 @@ export function compareScreenshot(
     result.clusters = clusters;
   }
 
-  // --- SSIM fallback for borderline diffs -----------------------------------
+  // --- Second look at small differences ---------------------------------------
+  // It can keep a page from failing, but the difference is always listed: in small text a 6 that
+  // became an 8 is one pixel, and no measure tells that from noise every time. The page's average
+  // SSIM is nearly 1 for any small change, so every changed spot has to look the same as well.
   if (
     ssimEnabled &&
     diffPercentage > 0 &&
-    compareDiffToThreshold(diffPercentage, threshold * 2) < 0 // borderline zone (< 2x threshold)
+    compareDiffToThreshold(diffPercentage, threshold * 2) < 0
   ) {
-    let ssim: number | undefined;
-    try {
-      ssim = computeSSIM(baseline, current.buffer);
-    } catch (err) {
-      logger.debug(
-        `SSIM computation failed for ${current.route.path} @ ${current.viewport}px — ` +
-          `falling back to pixel-only result: ${err instanceof Error ? err.message : String(err)}`,
-      );
-    }
-
-    // Localized cluster anti-dilution guard:
-    // Never allow SSIM to flip a confirmed localized regression (wmax > 64),
-    // any cluster too large for chromaSSIM evaluation (> 65536 px²), or a
-    // dense localized mutation whose chromaSSIM < 0.70.
-    const hasSkippedChromaCluster = clusters.some((cluster) => cluster.chromaSSIM === undefined);
-    const hasSevereLocalizedChange = clusters.some(
-      (cluster) =>
-        cluster.rawDiffPixels >= 32 &&
-        cluster.density >= 0.5 &&
-        totalPixels >= 10000 &&
-        cluster.chromaSSIM !== undefined &&
-        cluster.chromaSSIM < 0.70,
-    );
+    // Uses the decoded images from above. Shots of different sizes score 0.
+    const ssim = noteMsg ? 0 : (lumaSSIM(bp.data, cp.data, width, height) ?? 0);
+    result.ssim = ssim;
 
     if (
-      ssim !== undefined &&
+      !onlyListed &&
       ssim > ssimThreshold &&
-      wmax <= 64 &&
-      !hasSkippedChromaCluster &&
-      !hasSevereLocalizedChange
+      !hiddenEdit &&
+      recolored === 0 &&
+      (wmax <= 64 || (windowMaxOfGrayEdges(bp, cp, diffMask, PIXELMATCH_OPTIONS) ?? Infinity) <= 64) &&
+      // Every changed spot, also the specks and the ones past the limit of `clusters`.
+      looksUnchanged(bp, cp, extractDiffClusters(diffMask, width, height, { minPixels: 1, maxClusters: Infinity }).map((spot) => spot.bbox)) &&
+      markHiddenEdits(bp, cp, diffPng) === 0
     ) {
+      result.looksSame = true;
+      if (status === 'changed') return result;
+      delete result.windowMax;
       logger.debug(
         `SSIM override: ${current.route.path} @ ${current.viewport}px — ` +
-          `pixel diff ${diffPercentage.toFixed(2)}% but SSIM ${ssim.toFixed(4)} (perceptually identical)`,
+          `pixel diff ${diffPercentage.toFixed(2)}% but SSIM ${ssim.toFixed(4)} and no visible change`,
       );
-      return { ...result, status: 'pass', ssim, ssimOverride: true };
-    }
-    if (ssim !== undefined) {
-      result.ssim = ssim;
+      return { ...result, status: 'changed', ...(overLimit ? { ssimOverride: true } : {}) };
     }
   }
 
@@ -288,10 +304,12 @@ export function compareScreenshot(
  * @returns A DiffResult with status `'new'` and zero diff
  */
 export function createNewPageResult(current: ScreenshotResult): DiffResult {
+  const mode = current.mode ?? current.route.mode;
   return {
     route: current.route,
     viewport: current.viewport,
     browser: current.browser,
+    ...(isNamedMode(mode) ? { mode: mode.trim() } : {}),
     status: 'new',
     diffPercentage: 0,
     diffImage: undefined,
@@ -299,6 +317,8 @@ export function createNewPageResult(current: ScreenshotResult): DiffResult {
     currentImage: current.buffer,
     ...(current.stability ? { stability: current.stability } : {}),
     ...(current.redactedCount !== undefined ? { redactedCount: current.redactedCount } : {}),
+    ...(current.truncatedHeight ? { truncatedHeight: current.truncatedHeight } : {}),
+    ...(current.hiddenBelow ? { hiddenBelow: current.hiddenBelow } : {}),
     ...(current.blockedRequestsCount !== undefined ? { blockedRequestsCount: current.blockedRequestsCount } : {}),
   };
 }
@@ -323,6 +343,8 @@ function errorResult(current: ScreenshotResult, message: string): DiffResult {
     error: message,
     ...(current.stability ? { stability: current.stability } : {}),
     ...(current.redactedCount !== undefined ? { redactedCount: current.redactedCount } : {}),
+    ...(current.truncatedHeight ? { truncatedHeight: current.truncatedHeight } : {}),
+    ...(current.hiddenBelow ? { hiddenBelow: current.hiddenBelow } : {}),
     ...(current.blockedRequestsCount !== undefined ? { blockedRequestsCount: current.blockedRequestsCount } : {}),
   };
 }

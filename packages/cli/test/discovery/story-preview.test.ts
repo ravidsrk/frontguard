@@ -28,18 +28,43 @@ function pageFor(url: URL): string | null {
 }
 
 describe('pageUrl', () => {
+  it.each([
+    // The route is below the path of baseUrl, with or without a last slash.
+    ['https://example.com/shop/', '/cart', 'https://example.com/shop/cart'],
+    ['https://example.com/shop', '/cart?a=1#b', 'https://example.com/shop/cart?a=1#b'],
+    ['https://example.com/shop/', '/', 'https://example.com/shop/'],
+    ['https://example.com/shop', '/', 'https://example.com/shop'],
+    ['https://example.com/shop', '/?page=2', 'https://example.com/shop?page=2'],
+    ['https://example.com/shop/index.html', '/cart', 'https://example.com/shop/cart'],
+    // A route with the whole path stays as it is.
+    ['https://example.com/shop/', '/shop/cart', 'https://example.com/shop/cart'],
+    ['https://example.com/shop/', '/shop', 'https://example.com/shop'],
+    // Only a whole part of the path counts.
+    ['https://example.com/shop', '/shopping', 'https://example.com/shop/shopping'],
+    // Without a path nothing changes.
+    ['https://example.com', '/', 'https://example.com/'],
+    ['https://example.com/index.html', '/cart', 'https://example.com/cart'],
+  ])('opens on %s the route %s at %s', (base, path, url) => {
+    expect(pageUrl(base, path, 'config')).toBe(url);
+    expect(pageUrl(base, path, 'filesystem')).toBe(url);
+  });
+
+  it('keeps what the crawler read from the address', () => {
+    expect(pageUrl('https://example.com/shop/', '/other', 'crawl')).toBe('https://example.com/other');
+  });
+
   const base = 'https://example.com/components';
 
-  it('keeps a hosted Ladle or Histoire directory and leaves other routes on new URL', () => {
+  it('keeps the directory of a hosted Storybook, Ladle or Histoire, and leaves other routes on new URL', () => {
     expect(pageUrl(base, '/?story=control--first&mode=preview', 'ladle')).toBe(
       `${base}/?story=control--first&mode=preview`,
     );
     expect(pageUrl(base, '/__sandbox.html?storyId=button&variantId=primary', 'histoire')).toBe(
       `${base}/__sandbox.html?storyId=button&variantId=primary`,
     );
-    expect(pageUrl(base, '/pricing', 'config')).toBe('https://example.com/pricing');
+    expect(pageUrl(`${base}?a=1#/x`, '/?story=a', 'ladle')).toBe(`${base}/?story=a`);
     expect(pageUrl(base, '/iframe.html?id=button--primary', 'storybook')).toBe(
-      'https://example.com/iframe.html?id=button--primary',
+      `${base}/iframe.html?id=button--primary`,
     );
   });
 });

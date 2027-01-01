@@ -20,7 +20,7 @@ describe('web deployment workflow contract', () => {
   });
 
   it('probes every required canonical route and key static/runtime assets after deploy', () => {
-    const deployIndex = workflow.indexOf('uses: cloudflare/wrangler-action@v3');
+    const deployIndex = workflow.indexOf('uses: cloudflare/wrangler-action@');
     const probeIndex = workflow.indexOf('name: Probe canonical deployment');
     expect(deployIndex).toBeGreaterThan(-1);
     expect(probeIndex).toBeGreaterThan(deployIndex);

@@ -1,7 +1,8 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import {
   decideRun,
   normalizeApiUrl,
+  resolveWait,
   resolveApiUrl,
   parseGitHubRepo,
   triggerRun,
@@ -74,12 +75,19 @@ describe('decideRun', () => {
   });
 
   // P2-9 — CONTEXT is set by Netlify on every real build. Missing CONTEXT
-  // means the plugin is running inside a local build or another tool's
-  // harness and should not invoke cloud-api.
+  // means that another tool runs the plugin, and it should not invoke cloud-api.
   it('skips when CONTEXT is undefined (no Netlify build env)', () => {
     const d = decideRun({ DEPLOY_PRIME_URL: 'https://p.netlify.app' });
     expect(d.run).toBe(false);
     expect(d.reason).toMatch(/CONTEXT/i);
+  });
+
+  it('tests the address of `netlify deploy --build`, which is a real deploy', () => {
+    const d = decideRun({
+      CONTEXT: 'deploy-preview', IS_LOCAL: true, DEPLOY_ID: '65f0',
+      DEPLOY_PRIME_URL: 'https://master--shop.netlify.app', DEPLOY_URL: 'https://65f0--shop.netlify.app',
+    });
+    expect(d.previewUrl).toBe('https://65f0--shop.netlify.app');
   });
 
   it('skips when CONTEXT is the empty string', () => {
@@ -168,11 +176,77 @@ describe('triggerRun', () => {
     };
     await triggerRun({ apiUrl: 'https://api', apiKey: 'k', previewUrl: 'https://p' }, fakeFetch);
     expect(body.routes).toEqual([{ path: '/' }]);
+    // R-928: `routes = "/pricing"` in netlify.toml.
+    await triggerRun({ apiUrl: 'https://api', apiKey: 'k', previewUrl: 'https://p', routes: '/pricing' }, fakeFetch);
+    expect(body.routes).toEqual([{ path: '/pricing' }]);
   });
 
-  it('throws on non-ok response', async () => {
-    const fakeFetch = async () => new Response('nope', { status: 500 });
-    await expect(triggerRun({ apiUrl: 'https://api', apiKey: 'k', previewUrl: 'https://p' }, fakeFetch)).rejects.toThrow(/500/);
+  it('tries three times when the API is down, as the same run', async () => {
+    const pauses = vi.spyOn(globalThis, 'setTimeout').mockImplementation((work) => queueMicrotask(work));
+    const opts = { apiUrl: 'https://api', apiKey: 'k', previewUrl: 'https://p' };
+    const tries = async (...answers) => {
+      const keys = [];
+      const fakeFetch = async (_u, init) => {
+        const answer = answers[keys.length];
+        keys.push(init.headers['Idempotency-Key']);
+        if (!answer) throw new TypeError('connection reset');
+        return new Response('{"id":"r"}', { status: answer });
+      };
+      // R-1253
+      for (const answer of ['{"ok":true}', '<h1>Welcome</h1>']) {
+        await expect(triggerRun(opts, async () => new Response(answer))).rejects.toThrow('Check FRONTGUARD_API_URL');
+      }
+      const said = await triggerRun(opts, fakeFetch).then(({ id }) => id, (err) => err.message);
+      return [said, keys.length, new Set(keys).size];
+    };
+    try {
+      expect(await tries(502, 202)).toEqual(['r', 2, 1]);
+      expect(await tries(408, 503, 202)).toEqual(['r', 3, 1]);
+      expect(await tries(0, 500, 202)).toEqual(['r', 3, 1]);
+      expect(pauses.mock.calls.map(([, ms]) => ms).filter((ms) => ms === 500 || ms === 2000)).toEqual([500, 500, 2000, 500, 2000]);
+      expect(await tries(500, 500, 500, 202)).toEqual(['Frontguard run request failed: 500', 3, 1]);
+      expect(await tries(0, 0, 0, 202)).toEqual(['connection reset', 3, 1]);
+      expect(await tries(429, 202)).toEqual(['Frontguard run request failed: 429', 1, 1]);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  // R-957
+  it('waits as long as the API asks when there were too many requests, once', async () => {
+    const pauses = vi.spyOn(globalThis, 'setTimeout').mockImplementation((run) => (queueMicrotask(run), 0));
+    const keys = [];
+    const answers = (...statuses) => async (_url, init) => {
+      keys.push(init.headers['Idempotency-Key']);
+      return new Response('{"id":"r"}', { status: statuses.shift(), headers: { 'Retry-After': '42' } });
+    };
+    const opts = { apiUrl: 'https://api', apiKey: 'k', previewUrl: 'https://p' };
+    try {
+      expect(await triggerRun(opts, answers(429, 202))).toEqual({ id: 'r' });
+      expect(pauses.mock.calls.map(([, ms]) => ms)).toContain(42_000);
+      expect([keys.length, new Set(keys).size]).toEqual([2, 1]);
+      await expect(triggerRun(opts, answers(429, 429, 202))).rejects.toThrow('429');
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('sends a request that got no answer once more, as the same run', async () => {
+    const keys = [];
+    const fakeFetch = async (_u, init) => {
+      keys.push(init.headers['Idempotency-Key']);
+      if (keys.length === 1) throw new TypeError('connection reset');
+      return new Response(JSON.stringify({ id: 'r' }));
+    };
+    const opts = { apiUrl: 'https://api', apiKey: 'k', previewUrl: 'https://p' };
+    expect(await triggerRun(opts, fakeFetch)).toEqual({ id: 'r' });
+    expect(keys[0]).toMatch(/^[0-9a-f-]{36}$/);
+    expect(keys[1]).toBe(keys[0]);
+
+    let calls = 0;
+    const refused = async () => (calls++, new Response('{"error":"Invalid url"}', { status: 400 }));
+    await expect(triggerRun(opts, refused)).rejects.toThrow(/400 Invalid url/);
+    expect(calls).toBe(1);
   });
 
   it('forwards projectId when provided so Cloud API can restore project baselines', async () => {
@@ -224,6 +298,22 @@ describe('pollRun', () => {
     expect(calls).toBe(1);
   });
 
+  it('goes on after a poll that got no answer or no JSON, until the time is up', async () => {
+    const answers = [
+      async () => {
+        throw new TypeError('connection reset');
+      },
+      async () => new Response('<html>busy</html>'),
+      async () => new Response(JSON.stringify({ status: 'completed' })),
+    ];
+    const poll = { apiUrl: 'https://api', apiKey: 'k', runId: 'r' };
+    expect(await pollRun(poll, async () => answers.shift()(), noSleep)).toMatchObject({ status: 'completed' });
+    const offline = async () => {
+      throw new TypeError('connection reset');
+    };
+    expect(await pollRun({ ...poll, timeoutMs: 0 }, offline, noSleep)).toMatchObject({ status: 'timeout' });
+  });
+
   it('encodes runId and strips trailing slash on apiUrl and sets timeout signal', async () => {
     let capturedUrl;
     let capturedSignal;
@@ -268,8 +358,8 @@ describe('summarizeResults', () => {
       { status: 'new_baseline' },
     ]);
     expect(s.total).toBe(6);
-    expect(s.regressions).toBe(2); // regression + changed
-    expect(s.warnings).toBe(1);
+    expect(s.regressions).toBe(1);
+    expect(s.warnings).toBe(2); // changed (under the threshold) + warning
     expect(s.failed).toBe(1);
     expect(s.passed).toBe(2); // passed + new_baseline
   });
@@ -307,10 +397,26 @@ describe('renderSummary', () => {
     expect(s).toContain('https://report');
   });
 
+  it('says what to do after a first run, and why another one failed', () => {
+    const run = {
+      id: 'run_1', status: 'failed', error: 'Run finished without a baseline comparison',
+      results: [{ status: 'new' }, { status: 'new' }],
+    };
+    expect(renderSummary(run, 'https://p/shop?token=abc123')).toMatch(/Preview:\*\* `https:\/\/p\/shop`/);
+    const first = renderSummary(run, 'https://p', 'https://api.example.com');
+    expect(first).toContain('**Status:** first run. Open it and save the screenshots as baselines');
+    expect(first).toContain('**New pages:** 2');
+    expect(first).toContain('https://api.example.com/dashboard/runs/run_1');
+    expect(first).not.toContain('❌');
+    const failed = renderSummary({ status: 'failed', error: 'Timed out <b>', results: null }, 'https://p');
+    expect(failed).toContain('**Reason:** Timed out &lt;b&gt;');
+  });
+
   // FIX N1: a timed-out run shows ❌.
-  it('shows ❌ for a timeout status', () => {
+  it('shows ⏳ and no verdict for a run that is still going on', () => {
     const s = renderSummary({ status: 'timeout', results: null }, 'https://p');
-    expect(s).toContain('❌');
+    expect(s).toContain('⏳');
+    expect(s).toContain('still running');
   });
 
   it('neutralizes Markdown/HTML injection in status, previewUrl, and reportUrl', () => {
@@ -346,7 +452,7 @@ describe('isFailingRun', () => {
     expect(isFailingRun({ status: 'error', results: null })).toBe(true);
   });
 
-  // FIX N1: a timed-out run must fail the build.
+  // FIX N1: a timed-out run must not count as a pass.
   it('is true for a timeout status', () => {
     expect(isFailingRun({ status: 'timeout', results: null })).toBe(true);
   });
@@ -355,11 +461,11 @@ describe('isFailingRun', () => {
     expect(isFailingRun(FIXTURE_FAILING)).toBe(true);
   });
 
-  it('is true when any per-result status is changed', () => {
+  it('is false for a change under the threshold', () => {
     expect(isFailingRun({
       status: 'completed',
       results: [{ route: '/', viewport: 1440, status: 'changed', diffPercentage: 1, timestamp: 't' }],
-    })).toBe(true);
+    })).toBe(false);
   });
 
   it('is true when any per-result status is failed (defensive — widened type)', () => {
@@ -393,5 +499,16 @@ describe('isFailingRun', () => {
   it('does NOT trust a non-array `results.changed` field (old buggy shape)', () => {
     const fakeOldShape = { status: 'completed', results: /** @type {any} */ ({ changed: 5 }) };
     expect(isFailingRun(fakeOldShape)).toBe(false);
+  });
+});
+
+describe('resolveWait', () => {
+  it('takes the environment, then the input, then 10 minutes', () => {
+    expect(resolveWait({ waitMinutes: 5 }, { FRONTGUARD_WAIT_MINUTES: '20' })).toEqual({ minutes: 20 });
+    expect(resolveWait({ waitMinutes: 0.5 }, {})).toEqual({ minutes: 0.5 });
+    expect(resolveWait({}, {})).toEqual({ minutes: 10 });
+  });
+  it.each([0, -1, 61, 'soon'])('says when %s cannot be used', (waitMinutes) => {
+    expect(resolveWait(/** @type {any} */ ({ waitMinutes }), {})).toEqual({ minutes: 10, warning: expect.stringContaining('waitMinutes') });
   });
 });

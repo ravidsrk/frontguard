@@ -1,4 +1,4 @@
-// The docs: 37 articles, in the order of the sidebar. An article's section is its group there.
+// The docs, in the order of the sidebar. An article's section is its group there.
 
 import { highlightCode, terminalHtml } from './code'
 import { NPM_IS_BEHIND, PUBLISHED_VERSION, SITE_VERSION } from './release'
@@ -9,7 +9,7 @@ export type Article = {
   /** Its name in the sidebar. */
   label: string
   section: string
-  /** The first paragraph as plain text, for search engines. */
+  /** For search engines: the first paragraph as plain text, or an entry of DESCRIPTIONS. */
   summary: string
   /** The headings, for the list of what is on the page. */
   toc: string[]
@@ -42,6 +42,11 @@ const p = (text: string) => `<p>${text}</p>`
 const ic = (text: string) =>
   `<code>${text.replace(/[^\s<>]*-[^\s<>]*/g, '<span class="fg-nowrap">$&</span>')}</code>`
 
+/** Keeps what follows such a word next to it: a full stop must not stand alone at the start of a line. */
+const keepPunctuation = (html: string) =>
+  html.replace(/<span class="fg-nowrap">([^<]*)<\/span><\/code>([.,;:!?)]+)/g, '</code><span class="fg-nowrap"><code>$1</code>$2</span>')
+    .replaceAll('<code></code>', '')
+
 const a = (href: string, text: string) => `<a href="${href}">${text}</a>`
 
 const list = (items: string[]) => `<ul>${items.map((item) => `<li>${item}</li>`).join('')}</ul>`
@@ -52,6 +57,9 @@ const steps = (items: { title: string; body: string }[]) =>
 /** Places to go next. */
 const links = (items: { title: string; text: string; href: string }[]) =>
   `<ul class="fg-doc-links">${items.map((item) => `<li>${a(item.href, item.title)}<p>${item.text}</p></li>`).join('')}</ul>`
+
+/** In a table with long names, it can break after the slash. */
+const packageName = (name: string) => ic(`@frontguard/${name}`).replace('/', '/<wbr>')
 
 /** Something to know before relying on a page. */
 const note = (title: string, body: string) =>
@@ -72,7 +80,7 @@ const npmFetch = (before: string) =>
 
 /** A file or commands. The docs page adds a copy button to the title bar. */
 const code = (title: string, body: string) =>
-  `<figure class="fg-code"><figcaption class="fg-code-head"><span>${title}</span></figcaption><pre tabindex="0">${highlightCode(body)}</pre></figure>`
+  `<figure class="fg-code"><figcaption class="fg-code-head"><span>${title.replaceAll('/', '/<wbr>')}</span></figcaption><pre tabindex="0">${highlightCode(body)}</pre></figure>`
 
 /** What a command printed. */
 const output = (title: string, html: string) =>
@@ -108,23 +116,156 @@ const typed = (headers: string[], rows: string[][]) =>
     rows.map(([name, type, ...cells]) => [name, ic(type), ...cells]),
   )
 
+/** For articles whose first paragraph is too long or too short for a search result, which shows about 160 characters. */
+const DESCRIPTIONS: Partial<Record<string, string>> = {
+  index: 'Set up Frontguard, approve your pages, and catch visual changes on your machine, in Playwright tests and in CI. Every command and setting, with examples.',
+  'cli/index': 'What frontguard run does: it finds your pages, takes a screenshot at every width, compares each with its baseline and writes a report.',
+  'cli/environment': 'The environment variables of Frontguard: keys for a model, the command line, the Playwright plugin, the MCP server and usage events.',
+  'playwright/setup': 'Install the Frontguard plugin for Playwright, compare one page in a test, and commit the picture it saves as the baseline.',
+  'playwright/api': 'All options and result fields of visualTest, the Frontguard plugin for Playwright, with their types and defaults.',
+  'guides/ai-analysis': 'Let a model describe each change in a sentence or two. It is off until you add your own key, and it never changes whether a run passes.',
+  'guides/performance-budgets': 'A plugin that reads how long a page took to load and how much it loaded, and tells you when a page goes over your limits.',
+  'guides/third-party-scripts': 'A plugin that lists the sites your pages load scripts from, and tells you what was added or removed since the last run.',
+  'guides/figma-and-text': 'Two plugins that come with the CLI: one compares pages with their Figma designs, the other notices when the text of a page changes.',
+  'guides/production-monitoring': 'frontguard monitor opens a live address, compares it with a baseline and tells you when it drifts. Run it by hand, from cron or from CI.',
+  'guides/custom-plugins': 'A plugin is an object with functions that Frontguard calls at fixed moments in a run, so you can change what it checks or use the result.',
+  'comparisons/frontguard-vs-argos': 'Both are open source. Argos is a review service your CI uploads screenshots to. Frontguard is a command that keeps everything in your repository.',
+  'comparisons/frontguard-vs-percy': 'Percy draws your pages in its cloud and gives your team a place to approve them. Frontguard takes the screenshots on your own machine.',
+  'cross-os-rendering': 'macOS and Linux draw text differently, so a baseline from your Mac may not match your CI. How a Linux container is meant to solve that.',
+  'self-host': 'You do not need a server for Frontguard. This page is about hosting the optional Cloud API, which is not a supported path yet.',
+}
+
 const makeArticle = (id: string, label: string, section: string, body: string, title = label): Article => ({
   id,
   label,
   section,
-  summary: plainText(body.match(/<p class="fg-lead">([\s\S]*?)<\/p>/)?.[1] ?? label),
+  summary: DESCRIPTIONS[id] ?? plainText(body.match(/<p class="fg-lead">([\s\S]*?)<\/p>/)?.[1] ?? label),
   toc: [...body.matchAll(/<h2 [^>]*>([\s\S]*?)<\/h2>/g)].map((match) => plainText(match[1])),
-  html: `<h1>${title}</h1>${body}`,
+  html: keepPunctuation(`<h1>${title}</h1>${body}`),
 })
 
 const exitCodes = table(
   ['Exit code', 'What it means'],
   [
-    ['0', 'Every page matches its baseline, or changed less than your limit.'],
-    ['1', 'Something regressed, or a page has no baseline yet.'],
-    ['2', 'The check itself could not run. Read the message, fix that and run it again.'],
+    ['0', 'Every page matches its baseline, or changed too little to fail.'],
+    ['1', `Something regressed, a page has no baseline yet, or a performance budget with ${ic('failOnBudgetExceeded')} was exceeded.`],
+    ['2', `The check itself could not run, or the accessibility plugin with ${ic('failOnViolation')} found a problem. Read the message, fix that and run it again.`],
   ],
 )
+
+/** The options and result of visualTest. npm has the first list of each, and the rest from ${SITE_VERSION} on. */
+const PLAYWRIGHT_FREEZE_TIME = NPM_IS_BEHIND
+  ? [
+      'freezeTime',
+      'boolean | number',
+      'false',
+      `Stops the clock when the picture is taken. ${ic('true')} is January 1, 1970. A number is milliseconds since then.`,
+    ]
+  : [
+      'freezeTime',
+      'boolean | number | string',
+      'false',
+      `Stops the clock when the picture is taken. ${ic('true')} is January 1, 2024. Also takes a date or milliseconds.`,
+    ]
+
+const PLAYWRIGHT_AI = [
+  'ai',
+  NPM_IS_BEHIND
+    ? "boolean | { provider: 'openai' | 'anthropic', model?: string }"
+    : "boolean | { provider: 'openai' | 'anthropic' | 'gemini', model?, baseUrl?, maxOutputTokens?, timeoutMs?, allowFallback? }",
+  'false',
+  'Asks a model to describe a failed comparison. Needs your own key.',
+]
+
+const PLAYWRIGHT_OPTIONS = [
+  ['threshold', 'number', '0.01', 'How much of the picture may differ. 0.01 is 1% of its pixels.'],
+  ['fullPage', 'boolean', 'true', 'Takes the whole page, not only the part in view.'],
+  PLAYWRIGHT_FREEZE_TIME,
+  ['mask', 'string[]', 'none', 'Selectors of elements to hide.'],
+  ['maskRegions', '{ x, y, width, height }[]', 'none', 'Rectangles to cover.'],
+  PLAYWRIGHT_AI,
+  ['baselineDir', 'string', '__visual_baselines__', 'Where the baseline, current, and diff PNGs go.'],
+  ['update', 'boolean', 'false', `Replaces the baseline. ${ic('FRONTGUARD_UPDATE=1')} does the same for a whole run.`],
+]
+
+const PLAYWRIGHT_NEW_OPTIONS = [
+  ['selector', 'string', 'none', `Takes a picture of one element. ${ic('fullPage')} is ignored then.`],
+  [
+    'waitForStable',
+    'boolean | { maxAttempts, intervalMs }',
+    'false',
+    'Retakes the picture until two in a row match. Tries 3 times, 80 ms apart.',
+  ],
+  [
+    'redactSensitive',
+    'boolean | string[]',
+    'false',
+    `Covers passwords, card fields, one-time codes and elements marked ${ic('data-sensitive')} or ${ic('data-frontguard-redact')}.`,
+  ],
+  ['seedRandom', 'boolean | number', 'off', `Makes ${ic('Math.random()')} repeatable from when the picture is taken. Numbers that the page used while it loaded stay as they are. ${ic('true')} uses the seed 42.`],
+  ['blockUrls', 'string[]', 'none', 'Blocks matching requests while the picture is taken.'],
+  [
+    'restoreAfter',
+    'boolean',
+    'false',
+    `Lets the clock and ${ic('Math.random()')} go on after the picture, for a test that continues.`,
+  ],
+  [
+    'captureAriaSnapshot',
+    'boolean',
+    'false',
+    `Also saves and compares the accessibility tree as text. A difference does not change ${ic('passed')}.`,
+  ],
+  [
+    'textSnapshot',
+    '{ json?, markdown? }',
+    'off',
+    `Also saves and compares the text of these selectors. A difference does not change ${ic('passed')}.`,
+  ],
+]
+
+const PLAYWRIGHT_RESULT = [
+  ['passed', 'boolean', 'Whether the picture is within the threshold, or a new baseline was saved.'],
+  ['diffPercentage', 'number', 'How much differs, from 0 to 1. 0.015 is 1.5%.'],
+  ['ssim', 'number | undefined', 'How alike the two look. 1 is identical.'],
+  ['isNewBaseline', 'boolean', 'Whether there was no baseline and one was saved.'],
+  ['baselinePath', 'string', 'The approved picture.'],
+  ['currentPath', 'string', 'The new picture.'],
+  ['diffPath', 'string | undefined', 'The picture of the changed pixels, if there are any.'],
+  [
+    'ai',
+    '{ classification, severity, explanation } | undefined',
+    'What the model said, if you asked it and something differed.',
+  ],
+]
+
+const PLAYWRIGHT_NEW_RESULT = [
+  ['windowMax', 'number | undefined', 'The most changed pixels in any 16×16 square.'],
+  [
+    'ssimOverride',
+    'boolean | undefined',
+    'Whether it was over the limit and passed because the shapes are the same and no color changed clearly.',
+  ],
+  ['message', 'string | undefined', 'Why it did not pass.'],
+  ['missingBaseline', 'boolean | undefined', 'Whether it failed in CI because there was no baseline.'],
+  [
+    'clusters',
+    'PlaywrightDiffCluster[] | undefined',
+    'The changed areas: position, size, changed pixels and the element, if known.',
+  ],
+  ['settled', 'boolean | undefined', `Whether ${ic('waitForStable')} got two matching pictures.`],
+  ['blockedRequestsCount', 'number | undefined', `How many requests ${ic('blockUrls')} stopped.`],
+  ['ariaSnapshot', 'string | undefined', 'The accessibility tree, if you asked for it.'],
+  [
+    'textSnapshots',
+    '{ kind, status, path, excerpt? }[] | undefined',
+    'Results of the text comparison: match, mismatch, new, replaced (an update saved another text) or error.',
+  ],
+  ['aiError', 'AIErrorInfo | undefined', 'Why there is no description, if the model failed.'],
+]
+
+const OPTION_COLUMNS = ['Option', 'Type', 'Default', 'What it does']
+const FIELD_COLUMNS = ['Field', 'Type', 'What it is']
 
 export const articles: Article[] = [
   makeArticle(
@@ -156,7 +297,7 @@ export const articles: Article[] = [
       },
       {
         title: 'A sample report',
-        href: '/sample-report/index.html',
+        href: '/sample-report/',
         text: 'See what you get before you install anything.',
       },
     ])}${h2('How it works')}${steps([
@@ -179,7 +320,7 @@ export const articles: Article[] = [
     ])}${p(`There is more detail in ${a('/docs/cli/index', 'How a run works')}.`)}${h2('Baselines')}${p(
       `A baseline is a screenshot you approved. Baselines live on a git branch called ${ic('frontguard-baselines')}, apart from your code.`,
     )}${p(
-      `A run only compares. It never changes a baseline, so a new page or a regression keeps failing until you approve it with ${ic('frontguard review')} or ${ic('frontguard update-baselines --confirm-baselines')}.`,
+      `A run only compares. It never changes a baseline, so a new page or a regression keeps failing until you approve it with ${ic('frontguard review --confirm-baselines')} or ${ic('frontguard update-baselines --confirm-baselines')}.`,
     )}${h2('Exit codes')}${exitCodes}`,
     'Frontguard docs',
   ),
@@ -195,7 +336,7 @@ export const articles: Article[] = [
     )}${h2('Set it up')}${p(
       `Run this in your project. It writes ${ic('frontguard.config.ts')}, a GitHub Actions workflow and a ${ic('.gitignore')} entry. Leave out ${ic('--ci')} if you do not use GitHub.`,
     )}${code('terminal', `$ npx -p @frontguard/cli frontguard init --ci`)}${p(
-      `Open the config. Check that ${ic('baseUrl')} is where your app runs, and list the pages you want to watch. Two or three are plenty to start with.`,
+      `Open the config. Check that ${ic('baseUrl')} is where your app runs, and list the pages you want to watch. Two or three are plenty to start with. The workflow waits for the same address, so if you change ${ic('baseUrl')}, delete the workflow and run ${ic('init --ci')} again.`,
     )}${code(
       'frontguard.config.ts',
       `export default {
@@ -208,7 +349,7 @@ export const articles: Article[] = [
       'terminal',
       `$ npx -p @frontguard/cli playwright install chromium`,
     )}${h2('Approve your pages')}${p(
-      'Start your app with its own dev command and leave it running. Wait until the generated config baseUrl responds.',
+      `Start your app with its own dev command and leave it running. Frontguard looks for it at the ${ic('baseUrl')} in your config, so check that this address opens in your browser.`,
     )}${code('app terminal - leave running', `$ npm run dev`)}${p(
       `In the second terminal, let ${ic('doctor')} check your setup, then take the first screenshots.`,
     )}${code(
@@ -222,22 +363,27 @@ $ npx -p @frontguard/cli frontguard update-baselines --confirm-baselines`,
     )}${code('Frontguard terminal', `$ npx -p @frontguard/cli frontguard run`)}${p(
       'Here is a real run from a small shop. Someone renamed one color, and the Pay button turned white on white:',
     )}${output('what it prints', terminalHtml(SAMPLE_RUN))}${p(
-      'The two marks to act on are ✘, a regression, and ★, a page with no baseline yet. Both make the run fail. A page marked ⚠ changed less than your limit, and passes.',
+      'The two marks to act on are ✘, a regression, and ★, a page with no baseline yet. Both make the run fail. A page marked ⚠ changed, but not enough to fail the run.',
     )}${h2('Look, then decide')}${p(
-      `Open ${ic('frontguard-report/report.html')} in a browser. ${a('/sample-report/index.html', 'Try the report from the run above')} to see how it works. For each change you have three choices:`,
+      `Open ${ic('frontguard-report/report.html')} in a browser. ${a('/sample-report/', 'Try the report from the run above')} to see how it works. For each change you have three choices:`,
     )}${list([
       '<strong>It is a mistake.</strong> Fix it and run again.',
       `<strong>It is right.</strong> Mark it “Yes, keep it” and the report gives you the exact command that saves it. To save everything after looking, run ${ic('npx -p @frontguard/cli frontguard review --all --confirm-baselines')}.`,
       `<strong>It changes every time</strong>, like a clock or an ad. Hide it, freeze it or block it with ${a('/docs/cli/configuration#keep-pages-still', 'one line in your config')}.`,
-    ])}${p('The report works from the keyboard too:')}${table(
+    ])}${p(
+      'When the same element changed on other pages or sizes, tick “Same answer for 3 more” to decide on all of them at once. If you change your mind, press Undo. When a page only moved because something above it grew or went away, the report says where and by how much.',
+    )}${p('The report works from the keyboard too:')}${table(
       ['Key', 'What it does'],
       [
         ['j, k', 'Next or previous page'],
         ['n, p', 'Next or previous change on the page'],
-        ['1 to 4', 'Side by side, swipe, fade, or only the changed pixels'],
-        ['a, x', 'Keep it, or mark it as a bug'],
+        ['f', 'Flip between the baseline and the current page'],
+        ['1 to 5', 'Side by side, swipe, flip, fade, or only the changed pixels'],
+        ['a, x, u', 'Keep it, mark it as a bug, or undo'],
         ['b, d', 'Show or hide the outlines, or the details'],
-        ['/', 'Filter the list of pages'],
+        ['z', 'Show the pictures in their actual size, or fitted to the window'],
+        ['/', 'Find a page, in a long list'],
+        ['?', 'Show this list'],
       ],
     )}${p(
       `Keep the ${ic('images')} folder next to ${ic('report.html')} if you move or share the report. The page loads its pictures from there.`,
@@ -266,19 +412,19 @@ $ git push origin frontguard-baselines`,
       ['Package', 'Use it to', 'Where its baselines are', 'How you approve a change'],
       [
         [
-          ic('@frontguard/cli'),
+          packageName('cli'),
           'Check whole pages or a Storybook, from your terminal or CI.',
           `On the ${ic('frontguard-baselines')} git branch`,
-          `${ic('frontguard review')} or ${ic('frontguard update-baselines')}`,
+          `${ic('frontguard review')} or ${ic('frontguard update-baselines')}, both with ${ic('--confirm-baselines')}`,
         ],
         [
-          ic('@frontguard/playwright'),
+          packageName('playwright'),
           'Compare a page inside a Playwright test.',
-          `In ${ic('__visual_baselines__/')} next to your tests`,
+          `In ${ic('__visual_baselines__/')} in the folder you run Playwright from`,
           `Run your tests with ${ic('FRONTGUARD_UPDATE=1')}`,
         ],
         [
-          ic('@frontguard/mcp'),
+          packageName('mcp'),
           'Let a coding agent read the last CLI run.',
           'It has none. It reads the CLI’s report',
           'You do that with the CLI',
@@ -301,20 +447,21 @@ $ npx -p @frontguard/cli playwright install chromium`,
     )}${p(
       `For the Playwright package, see ${a('/docs/playwright/setup', 'Playwright setup')}.`,
     )}${h2('Check your setup')}${p(
-      `${ic('doctor')} checks Node.js, the browser, your config and the baseline branch, and tells you how to fix what is missing. A yellow line is a hint. Only a red one stops you.`,
+      `${ic('doctor')} checks Node.js, the browser and its sandbox, your config and the baseline branch, and tells you how to fix what is missing. A yellow ⚠ is a hint. Only a red ✘ stops you.`,
     )}${code('terminal', `$ npx -p @frontguard/cli frontguard doctor`)}${output(
       'what it prints',
       plainOutput([
         'Frontguard Doctor',
-        '✅ Node.js version: v22.24.0 (>= 22 required)',
-        '✅ Playwright installed: playwright package is resolvable',
-        '✅ Browser binaries: all required browsers available: chromium',
-        '✅ Configuration: loaded config (baseUrl: http://localhost:3000)',
-        '🟡 AI provider keys: no AI keys found (AI classification disabled)',
-        '   → Set FRONTGUARD_OPENAI_KEY, FRONTGUARD_ANTHROPIC_KEY, or FRONTGUARD_GEMINI_KEY to enable AI analysis.',
-        '✅ Git repository: inside a git work tree',
-        "✅ Baseline branch: 'frontguard-baselines' exists (local)",
-        '✅ All critical checks passed (1 advisory warning(s)).',
+        '✓ Node.js version: v22.24.0 (>= 22 required)',
+        '✓ Playwright installed: playwright package is resolvable',
+        '✓ Browser binaries: all required browsers available: chromium',
+        '✓ Chromium sandbox: on',
+        '✓ Configuration: loaded config (baseUrl: http://localhost:3000)',
+        '⚠ AI provider keys: no AI keys found (AI classification disabled)',
+        '   → Set FRONTGUARD_OPENAI_KEY, FRONTGUARD_ANTHROPIC_KEY, or FRONTGUARD_GEMINI_KEY, and add ai with a provider to your config, to enable AI analysis.',
+        '✓ Git repository: inside a git work tree',
+        "✓ Baseline branch: 'frontguard-baselines' exists (local)",
+        '✓ All critical checks passed (1 advisory warning(s)).',
       ]),
     )}${
       NPM_IS_BEHIND
@@ -346,7 +493,7 @@ $ npx -p @frontguard/cli playwright install chromium`,
               ],
               [
                 'Limits on the command line',
-                `${ic('--threshold')} is a percentage: ${ic('--threshold 1')} is 1%. In the config it is a fraction, as in these docs.`,
+                `The help says that ${ic('--threshold')} is a percentage, but only values above 1 are: ${ic('5')} is 5%, and ${ic('1')} is 100%, so nothing fails. For 1% write ${ic('0.01')}, as in the config.`,
               ],
               [
                 'Settings',
@@ -373,16 +520,20 @@ $ npx -p @frontguard/cli playwright install chromium`,
     'Command line',
     `${lead(
       `${ic('frontguard run')} finds your pages, takes a screenshot of each at every width, compares them with your baselines and writes a report. This is what happens along the way.`,
-    )}${h2('Find the pages')}${p('Frontguard uses the first of these that gives it any pages:')}${list([
+    )}${h2('Find the pages')}${p('Frontguard uses the first of these that you have:')}${list([
       `the ${ic('routes')} in your config`,
       `the stories in your ${a('/docs/integrations/storybook', 'Storybook')}, if you set one up`,
       `a crawl from ${ic('discover.startUrl')}, if you set one`,
       'the route files of your framework',
       'a crawl from your home page, up to 3 links deep and 50 pages',
     ])}${p(
-      `Then it skips pages that the files you changed cannot affect (${ic('smartRender')}, on by default). When it cannot be sure, it checks everything and says why. ${ic('--all-routes')} checks everything for one run.`,
+      `If your stories, or a crawl, give no pages, the run stops with exit code 2. It does not go on to the next one, because it would miss pages.`,
+    )}${p(
+      `Every page is checked. To save time, ${ic('onlyChanged')} or ${ic('--only-changed')} skips pages that your changed files do not seem to reach. It reads your code to tell, and can miss a change, so it is off by default. The report names the pages that were not checked.`,
     )}${h2('Take the pictures')}${p(
-      `Four pages are open at a time by default (${ic('workers')}). Frontguard opens a page, waits until its requests are done and its fonts are loaded, and stops animations. Then it does your ${ic('actions')}, such as opening a menu, hides what you told it to ignore, and takes a screenshot of the whole page, up to 5,000 pixels tall.`,
+      `Four to eight pages are open at a time by default, depending on your machine (${ic('workers')}). Frontguard opens a page, waits until its requests are done and its fonts are loaded, and stops animations. Then it does your ${ic('actions')}, such as opening a menu, and waits until what they load is there. It hides what you told it to ignore, and takes a screenshot of the whole page, up to 5,000 pixels tall.`,
+    )}${p(
+      'A frame from another website, such as a map or a video, stays blank in the picture when it is below the first screen. Chromium does not draw it there, so Frontguard cannot see changes in it.',
     )}${p(
       `Pages that move on their own need a little help. See ${a('/docs/cli/configuration#keep-pages-still', 'Keep pages still')}.`,
     )}${h2('Compare')}${p(
@@ -391,13 +542,15 @@ $ npx -p @frontguard/cli playwright install chromium`,
       `more of the page changed than your ${ic('threshold')} allows, which is 10% unless you set it`,
       'in any 16×16 square, more than 64 of the 256 pixels changed',
     ])}${p(
-      'The second rule catches small things that matter, like a missing button. Smaller differences are listed as changed, and do not fail the run. Pixels that differ only in anti-aliasing do not count.',
+      `A pixel counts as changed when its color is clearly different. In a large even area, such as a background, a small step is enough: white to ${ic('#fafafa')} counts. Soft shadows, thin lines and icons that got a slightly different color are listed as changed, and do not fail the run.`,
+    )}${p(
+      'The second rule catches small things that matter, like a missing button. Smaller differences are listed as changed, and do not fail the run. Pixels that differ only in anti-aliasing are listed, but never fail a page, unless the shape they belong to changed, like a 3 that became an 8.',
     )}${p(
       `Changed pixels that touch are grouped into areas, and each area is matched with the element under it. That is where names like ${ic('button.pay')} in the report come from.`,
     )}${p(
-      `A page that is a little over the limit gets a second look. If its structure is the same (${ic('ssimFallback')}) and nothing is packed into one spot, it passes.`,
+      `A page that is over the limit gets a second look (${ic('ssimFallback')}). If the shapes are the same and no color changed clearly, it does not fail the run. That happens with a soft gradient or a photo that moved by a few levels, also when it fills a third of the page. The change is still listed, because in small text a 6 that became an 8 is a single pixel.`,
     )}${h2('Explain, if you want')}${p(
-      `With ${ic('ai')} in your config, a model from the provider you choose describes each regression. It never changes whether the run passes. ${a('/docs/guides/ai-analysis', 'How the AI review works')}`,
+      `With ${ic('ai')} in your config, a model from the provider you choose describes each change. It never changes whether the run passes. ${a('/docs/guides/ai-analysis', 'How the AI review works')}`,
     )}${h2('Report')}${table(
       ['Where', 'What is in it'],
       [
@@ -415,7 +568,7 @@ $ npx -p @frontguard/cli playwright install chromium`,
       ['Mark', 'What it means'],
       [
         ['✓', 'It looks the way you approved it.'],
-        ['⚠', 'It changed, but less than your limit. The run passes.'],
+        ['⚠', 'It changed, but less than your limit, or only in ways that nobody would call another shape or color. The run passes.'],
         ['✘', 'It is a regression, or it could not be compared. The run fails.'],
         ['★', 'It has no baseline yet. The run fails until you approve it.'],
       ],
@@ -445,79 +598,71 @@ $ npx -p @frontguard/cli playwright install chromium`,
   }
 }`,
     )}${h2('Every day')}${table(
-      ['Command', 'What it does', 'Example'],
+      ['Command', 'What it does'],
       [
         [
           ic('frontguard run'),
-          'Takes screenshots and compares them with your baselines.',
-          ic('frontguard run --routes /,/checkout'),
+          `Takes screenshots and compares them with your baselines. ${ic('--routes /,/checkout')} checks only those pages.`,
         ],
         [
           ic('frontguard review'),
-          'Saves changes you approve as the new baselines. Without options it asks about them one at a time.',
-          ic('frontguard review --filter /checkout --confirm-baselines'),
+          `Saves changes you approve as the new baselines. It asks about them one at a time, or takes all of them with ${ic('--all')}. ${ic('--filter /checkout')} takes only that page. It needs ${ic('--confirm-baselines')}.`,
         ],
         [
           ic('frontguard update-baselines'),
-          'Takes new screenshots of every page and saves all of them as baselines.',
-          ic('frontguard update-baselines --confirm-baselines'),
+          `Takes new screenshots of every page and saves all of them as baselines. It needs ${ic('--confirm-baselines')}.`,
         ],
       ],
     )}${h2('Now and then')}${table(
-      ['Command', 'What it does', 'Example'],
+      ['Command', 'What it does'],
       [
+        [
+          ic('frontguard update-baselines --undo'),
+          `Takes back the last save, whether it came from ${ic('review')} or ${ic('update-baselines')}. Run it again to go one save further back. The history is kept, so a normal push shares it. It needs ${ic('--confirm-baselines')}.`,
+        ],
         [
           ic('frontguard init'),
           `Writes a config for your framework. ${ic('--ci')} adds a GitHub Actions workflow, also when you have a config already.`,
-          ic('frontguard init --ci'),
         ],
-        [
-          ic('frontguard doctor'),
-          'Checks Node.js, the browser, your config and the baseline branch.',
-          ic('frontguard doctor'),
-        ],
+        [ic('frontguard doctor'), 'Checks Node.js, the browser, your config and the baseline branch.'],
         [
           ic('frontguard monitor'),
-          `Checks a live site, once or on a schedule you run. ${a('/docs/guides/production-monitoring', 'Monitoring a live site')}`,
-          ic('frontguard monitor --url https://example.com --once'),
+          `Checks a live site, for example ${ic('--url https://example.com --once')}. ${a('/docs/guides/production-monitoring', 'Monitoring a live site')}`,
         ],
         [
           ic('frontguard guide [topic]'),
-          `Prints a short guide, or JSON for a coding agent. Topics: ${ic('setup')}, ${ic('diffing')}, ${ic('mcp')}, ${ic('playwright')}, ${ic('ci')}.`,
-          ic('frontguard guide diffing --json'),
+          `Prints a short guide, or with ${ic('--json')} one for a coding agent. Topics: ${ic('setup')}, ${ic('diffing')}, ${ic('mcp')}, ${ic('playwright')}, ${ic('ci')}.`,
         ],
         [
           ic('frontguard ignores'),
-          'Lists ignore rules older than a number of days, so you can remove the ones you no longer need.',
-          ic('frontguard ignores --older-than 90'),
+          `Lists ignore rules that are older than 90 days, or ${ic('--older-than &lt;days&gt;')}, so you can remove the ones you no longer need.`,
         ],
         [
           ic('frontguard prune-baselines'),
-          `Finds baselines your config no longer uses. It only prints a plan until you add ${ic('--apply')}.`,
-          ic('frontguard prune-baselines'),
+          `Finds baselines your config no longer uses. It only prints a plan until you add ${ic('--apply')}. Without ${ic('routes')} in the config it asks your running app, and lists pages that answer 404 or 410. It removes no page when the config lists ${ic('routes')} and uses a plugin that adds pages, and it keeps what another config in the same folder compares.`,
         ],
         [
           ic('frontguard plugin'),
-          `Installs, removes or lists ${a('/docs/guides/create-plugin', 'plugins')}.`,
-          ic('frontguard plugin list'),
+          `${ic('install')}, ${ic('uninstall')} or ${ic('list')} ${a('/docs/guides/create-plugin', 'plugins')}.`,
         ],
         [
           ic('frontguard accept-fix'),
-          `Records a suggested CSS fix as good. ${ic('reject-fix')} records it as bad, and ${ic('export-patterns')} prints the records as JSON. ${a('/docs/guides/ai-fixes', 'AI fixes')}`,
-          ic('frontguard accept-fix 1'),
+          `Records a suggested CSS fix as good. It takes the short name from the report, such as ${ic('3fa94c1e')}. ${ic('reject-fix')} records it as bad, and ${ic('export-patterns')} prints the records as JSON. ${a('/docs/guides/ai-fixes', 'AI fixes')}`,
         ],
       ],
     )}${h2('Options for run')}${p(
-      `These replace the matching setting in your config for one run. ${ic('frontguard run --help')} lists all of them.`,
+      `These replace the matching setting in your config for one run. A page that has a ${ic('viewport')}, ${ic('threshold')}, ${ic('colorScheme')}, ${ic('modes')}, ${ic('freezeTime')} or ${ic('seedRandom')} of its own keeps it, and a color scheme in the ${ic('modes')} of your config wins over ${ic('--color-scheme')}. ${ic('frontguard run --help')} lists nearly all of them, and ${ic('frontguard --help')} has ${ic('--no-telemetry')} and ${ic('--no-color')}.`,
     )}${reference(
       ['Option', 'Value', 'What it does'],
       [
-        ['--url', 'URL', 'Checks this address instead of baseUrl, for example a preview deployment.'],
-        ['--routes', 'paths, comma separated', 'Checks only these pages.'],
-        ['--viewports', 'widths, comma separated', 'Checks only these widths.'],
+        ['--config', 'path', 'Uses this config file.'],
+        ['--url', 'URL', 'Checks this address instead of baseUrl, for example a preview deployment. When your config compares stories, it replaces the address of the Storybook, Ladle or Histoire.'],
+        ['--routes', 'paths, comma separated', 'Checks only these pages, with the settings your config has for them.'],
+        ['--viewports', 'widths, comma separated', `Checks these widths, except for pages with a ${ic('viewport')} of their own.`],
         ['--browsers', 'chromium, firefox, webkit', 'Browsers to use.'],
-        ['--all-routes', '', 'Checks every page, also those your changes cannot affect.'],
-        ['--threshold', '0 to 1', 'How much of a page may change.'],
+        ['--only-changed', '', 'Skips pages that your changed files do not seem to reach. Faster, but it can miss a change.'],
+        ['--all-routes', '', 'Checks every page, also when the config has onlyChanged.'],
+        ['--threshold', '0 to 1', `How much of a page may change, except for pages with a ${ic('threshold')} of their own.`],
         ['--output', 'console or json', 'json prints the full result to standard output.'],
         [
           '--color-scheme',
@@ -541,13 +686,45 @@ $ npx -p @frontguard/cli playwright install chromium`,
           '',
           `Covers passwords, card fields, one-time codes and anything marked ${ic('data-sensitive')} before the screenshot is saved.`,
         ],
+        [
+          '--update-baselines',
+          '',
+          `Saves the new screenshots as baselines. It needs ${ic('--confirm-baselines')}, which says that a person looked at them.`,
+        ],
+        ['--generate-fixes', '', `Suggests a CSS fix for each regression. ${a('/docs/guides/ai-fixes', 'AI fixes')}`],
+        ['--verify-fixes', '', `Also tries each fix in a browser. ${ic('--fix-sandbox')} is ${ic('local')} or ${ic('daytona')}.`],
+        [
+          '--mode',
+          'compare or judge',
+          `${ic('judge')} asks a model about the design instead of comparing. It is experimental and needs ${ic('--experimental')} too.`,
+        ],
+        ['--no-telemetry', '', `Sends no ${a('/docs/cli/environment#usage-events', 'usage events')}, also when your config turns them on.`],
+        ['--no-color', '', `Prints without colors, as ${ic('NO_COLOR=1')} in your environment does.`],
         ['--verbose', '', 'Also prints what each stage is doing.'],
+        ['--debug', '', 'Prints more, for a bug report.'],
         [
           '--docker',
           '',
           `Takes the screenshots in a container that you build yourself. ${a('/docs/cross-os-rendering', 'Not ready yet')}`,
         ],
       ],
+    )}${h2('Options for the others')}${reference(
+      ['Option', 'Command', 'What it does'],
+      [
+        ['--yes', ic('init'), 'Asks nothing and takes the defaults.'],
+        ['--ci', ic('init'), 'Also writes the GitHub Actions workflow.'],
+        ['--format', ic('init'), `Writes the config as ${ic('ts')}, ${ic('js')} or ${ic('json')}.`],
+        ['--storybook', ic('init'), `Writes a config for Storybook, also when it is not found. ${ic('--no-storybook')} leaves it out.`],
+        ['--storybook-url', ic('init'), `The address of your Storybook. It also writes a config for Storybook when none is found. Without it, ${ic('init')} takes the port in your ${ic('storybook')} script, or else 6006.`],
+        ['--filter', ic('review'), 'Saves only these pages, without asking.'],
+        ['--all', ic('review'), 'Saves everything in the report, without asking.'],
+        ['--from', ic('review'), 'Uses a report from CI. Your system and browser have to be the same as there.'],
+        ['--url', ic('prune-baselines'), 'Address of your app. Without routes in the config, it is asked which pages are gone.'],
+        ['--apply', ic('prune-baselines'), 'Removes what the plan lists. Without it nothing changes.'],
+        ['--confirm-gone', ic('prune-baselines'), 'A person checked that the pages are gone on purpose. Needed when the config has no routes and most pages are gone, and when it is not known whether pages belong to another branch. A page that a file proves to be new on another branch stays.'],
+      ],
+    )}${p(
+      `${ic('monitor')} has ${a('/docs/guides/production-monitoring#options', 'options of its own')}. Every command prints its options with ${ic('--help')}.`,
     )}${h2('Threshold units')}${p(
       `Changed-pixel ratio (0-1; 0.01 = 1%). Values over 1 still work as percentages but are deprecated. ${ic('frontguard monitor')} uses the same units, and starts at 0.05 = 5%, or at the ${ic('threshold')} of a config you pass with ${ic('--config')}.`,
     )}${h2('Exit codes')}${exitCodes}${p(
@@ -561,8 +738,10 @@ $ npx -p @frontguard/cli playwright install chromium`,
     'Command line',
     `${lead(
       `Everything lives in ${ic('frontguard.config.ts')} at the root of your project. Only ${ic('baseUrl')} is required, and ${ic('frontguard init')} writes a first version for you.`,
+    )}${p(
+      `The file can also end in ${ic('.js')}, ${ic('.mjs')}, ${ic('.cjs')}, ${ic('.mts')}, ${ic('.cts')} or ${ic('.json')}, and the settings can be under ${ic('frontguard')} in your ${ic('package.json')}.`,
     )}${npmNote(
-      `${PUBLISHED_VERSION} ignores settings it does not know, without a warning.`,
+      `${PUBLISHED_VERSION} ignores settings it does not know, without a warning. It does not find a file that ends in ${ic('.cjs')}, ${ic('.mts')} or ${ic('.cts')} by itself.`,
     )}${h2('Start small')}${code(
       'frontguard.config.ts',
       `export default {
@@ -571,6 +750,8 @@ $ npx -p @frontguard/cli playwright install chromium`,
   routes: ['/', '/pricing', '/checkout'],
   viewports: [375, 768, 1440],
 }`,
+    )}${p(
+      `If the CLI is in your project, your editor can check the file for you: import ${ic('defineConfig')} from ${ic('@frontguard/cli')} and write ${ic('export default defineConfig({ … })')}.`,
     )}${p(
       `Leave ${ic('routes')} out and Frontguard ${a('/docs/cli/index#find-the-pages', 'looks for your pages')} itself.`,
     )}${p(
@@ -655,8 +836,10 @@ $ npx -p @frontguard/cli playwright install chromium`,
           `${ic('selector')}, optional ${ic('state')}`,
           `Waits until the element is ${ic('visible')}, ${ic('attached')} or ${ic('hidden')}.`,
         ],
-        ['wait', ic('ms'), 'Waits this many milliseconds. Prefer waiting for an element.'],
+        ['wait', ic('ms'), 'Waits this many milliseconds, up to 30000. Prefer waiting for an element.'],
       ],
+    )}${p(
+      `After the last step, Frontguard waits until the page has loaded what the steps started. If yours ends with ${ic('waitForSelector')} or ${ic('wait')}, it waits after that only for pictures and frames. A step can lead to another page, such as after a login. If that page answers with an error, the check fails, unless ${ic('status')} on the route names it. If the error page is your baseline already, the run passes with a warning. Save a new baseline then.`,
     )}${h2('Pages behind a login')}${p(
       'Sign in once in a browser that Playwright opens, and save the session to a file:',
     )}${code(
@@ -690,37 +873,60 @@ $ npx -p @frontguard/cli playwright install chromium`,
       ['Setting', 'Default', 'What it does'],
       [
         ['version', '1', 'The format of this file. Always 1 for now.'],
-        ['baseUrl', 'required', 'The address your app runs at.'],
+        ['baseUrl', 'required', `The address your app runs at. ${ic('/')} is exactly this address, with its file name, its query and its ${ic('#/')} route. Other routes are below its folder, such as ${ic('http://localhost:3000/shop')}.`],
         ['routes', 'found for you', 'The pages to check: paths, or objects with settings of their own.'],
+        ['project', 'none', 'A name for this app, when several apps in one repository each need baselines of their own. Lowercase letters, digits, dots, dashes and underscores.'],
         [
           'discover',
           'off',
-          `Finds pages by following links from ${ic('startUrl')}. ${ic('maxDepth')} is 3 and ${ic('maxRoutes')} is 50. ${ic('exclude')} takes patterns to leave out.`,
+          `Finds pages by following links from ${ic('startUrl')}. ${ic('maxDepth')} is 3 and ${ic('maxRoutes')} is 50. ${ic('exclude')} takes patterns to leave out, and works without ${ic('startUrl')} too. A pattern with ${ic('*')} has to match the whole path: ${ic('/admin/*')} leaves out everything below ${ic('/admin')}. A pattern with signs such as ${ic('^')}, ${ic('$')} or ${ic('.*')} is a regular expression, such as ${ic('^/product$')} for one page. A pattern without these signs and without ${ic('*')} matches anywhere in the address, so ${ic('/product')} also leaves out ${ic('/products/lamp')}. A run names the pages with a baseline that this leaves out. The search opens every other link it finds, so an app that changes something when a link such as ${ic('/archive/7')} is opened needs that link in ${ic('exclude')}. Links with a part that begins with the word delete, remove, destroy, trash or unsubscribe, such as ${ic('/items/7/delete')} or ${ic('/delete-item/7')}, or ends with one before an id, such as ${ic('/item-delete/7')}, are not followed. The run names the first three, and all of them with ${ic('--verbose')}. To check one of them, save its baseline with ${ic('--routes')}. Without a saved login, only addresses with an id count, which is any part with a digit other than a version, and files such as ${ic('/delete.php')} or ${ic('/user_delete.php')} count, because ${ic('/guide/api/delete')} is only a page. An article such as ${ic('/blog/2024/delete-old-files')} and a page such as ${ic('/trash')} are followed. Put every other link that deletes in ${ic('exclude')}. Pages listed under ${ic('routes')} are always checked.`,
         ],
         ['storybook', 'off', `Checks your stories. ${a('/docs/integrations/storybook', 'Storybook')}`],
-        ['ladle, histoire', 'off', `The same for Ladle and Histoire, with ${ic('url')} or ${ic('dir')}.`],
-        ['auth', 'off', `${ic('storageState')} is the path of a saved session.`],
+        ['ladle, histoire', 'off', `The same for Ladle and Histoire, with ${ic('url')} or ${ic('dir')}. A ${ic('dir')} has to be served at ${ic('baseUrl')}.`],
+        ['auth', 'off', `${ic('storageState')} is the path of a saved session. A protected preview needs one with its bypass cookie, because only the page of the given address gets the query of that address. When the login has expired, the app shows its login page in place of yours. Frontguard warns you when pages lead to an address such as ${ic('/login')}, when several lead to one other page, or when the search for pages sees no difference between the first pages with the login and without it. The search for pages does not open links that end the login, such as ${ic('/logout')} or ${ic('/auth/sign-out')}. If another link has ended it, the run stops and asks you to put that link in ${ic('discover.exclude')}. If ${ic('routes')} lists such a page, it is opened.`],
+      ],
+    )}${h3('One page')}${p(
+      `An object in ${ic('routes')} takes these. Only ${ic('path')} is required. The others replace the setting with the same name for that page.`,
+    )}${reference(
+      ['Setting', 'Default', 'What it does'],
+      [
+        ['path', 'required', `The page, starting with ${ic('/')}.`],
+        ['label', 'the path', `A name for the page in the JSON result. The start page is called ${ic('Home')}.`],
+        ['status', 'none', 'The HTTP status this page answers with on purpose, such as 404 for your “not found” page. Without it, an answer of 400 or more is an error, unless a page that you listed still looks like its baseline. That passes with a warning.'],
+        ['viewport', 'viewports', 'A list of widths.'],
+        ['threshold', 'threshold', 'How much of this page may change.'],
+        ['ignore', 'none', `Added to the ${ic('ignore')} of the whole config.`],
+        ['blockUrls', 'none', `Added to the ${ic('blockUrls')} of the whole config.`],
+        ['waitForSelector', 'none', 'Waits for this element before the screenshot.'],
+        ['actions', 'none', `Steps to take first. ${a('#do-something-first', 'All steps')}`],
+        ['freezeTime, seedRandom', 'as set', 'For a page that needs another clock or seed.'],
+        ['colorScheme', 'as set', `${ic('light')} or ${ic('dark')}.`],
+        [
+          'modes',
+          'all modes',
+          `The names of the modes to use, or an object with modes for this page only. ${ic('false')} uses none.`,
+        ],
       ],
     )}${h3('Screenshots')}${reference(
       ['Setting', 'Default', 'What it does'],
       [
         ['viewports', '375, 768, 1440', 'Widths in pixels.'],
-        ['viewportHeight', '720', 'Height of the browser window.'],
-        ['maxHeight', '5000', 'Longer pages are cut off here.'],
+        ['viewportHeight', '720', 'Height of the browser window. When a part of your page scrolls, and not the page itself, only what fits in this height is checked, and the run says so.'],
+        ['maxHeight', '5000', `Longer pages are cut off here. The most is 50,000, and 100 million pixels for the whole picture. The rest is not checked, and the run says which pages that is. Lazy images are loaded down to here, and parts that fade in when a visitor scrolls to them are shown, unless they would cover other content, or belong to a state such as hovered, ticked or open. Parts that only move or grow into view are not. A hidden text that keeps its room can show too: leave it out with ${ic('ignore')}. The page is not scrolled for that, so numbers that count up in view keep their first value. Images that a script loads on scroll are not. Hover over the box around them first, in ${ic('actions')}: that scrolls there.`],
         ['browsers', 'chromium', `Also ${ic('firefox')} and ${ic('webkit')}. Install the ones you add.`],
         ['colorScheme', 'light', `${ic('light')} or ${ic('dark')}. Both use the same baselines.`],
         ['modes', 'off', 'Named looks, each with baselines of its own.'],
         [
           'redactSensitive',
           'off',
-          `Covers passwords, card fields, one-time codes and elements marked ${ic('data-sensitive')} or ${ic('data-frontguard-redact')}. Give a list of selectors to cover more.`,
+          `Covers passwords, card fields, one-time codes and elements marked ${ic('data-sensitive')} or ${ic('data-frontguard-redact')}. Give a list of selectors to cover more. It counts for screenshots, saved texts and accessibility results.`,
         ],
       ],
     )}${h3('Comparing')}${reference(
       ['Setting', 'Default', 'What it does'],
       [
         ['threshold', '0.1', 'How much of a page may change before it fails. 0.1 is 10% of its pixels.'],
-        ['ssimFallback', 'true', 'Gives a page that is a little over the limit a second look.'],
+        ['ssimFallback', 'true', 'Gives a page that is over the limit a second look.'],
         ['ssimThreshold', '0.98', 'How alike the two have to be to pass that second look. 1 is identical.'],
         ['ignore', 'none', `Elements (${ic('selector')}) or areas (${ic('rect')}) to leave out.`],
         [
@@ -738,7 +944,7 @@ $ npx -p @frontguard/cli playwright install chromium`,
         [
           'waitForStability',
           'off',
-          `Retakes until two shots match. Or an object: ${ic('maxAttempts')} (4), ${ic('intervalMs')} (120), ${ic('maxUnstableRatio')} (0.0005).`,
+          `Retakes until two shots match. Or an object: ${ic('maxAttempts')} (4), ${ic('intervalMs')} (120), ${ic('pixelThreshold')} (0.1, how different a pixel has to be) and ${ic('maxUnstableRatio')} (0.0005).`,
         ],
         [
           'antiFlakeRenders',
@@ -749,29 +955,31 @@ $ npx -p @frontguard/cli playwright install chromium`,
     )}${h3('Speed and output')}${reference(
       ['Setting', 'Default', 'What it does'],
       [
+        ['onlyChanged', 'false', 'Skips pages that your changed files do not seem to reach. Faster, but it can miss a change.'],
         [
           'smartRender',
           'true',
-          'Skips pages your changes cannot affect. Turning it off also stops Frontguard from freezing animations.',
+          'Freezes animations and waits for web fonts before a screenshot.',
         ],
-        ['workers', '4', 'Pages open at the same time, up to 16.'],
+        ['workers', '4 to 8', 'Pages open at the same time, up to 16. Without it: two for each core, and fewer when memory is short.'],
         ['pageTimeout', '30000', 'How long a page may take to load, in milliseconds.'],
         ['renderRetries', '0', 'Tries a page again when it fails to load, up to 3 times.'],
-        ['outputDir', './frontguard-report', 'Where the report goes.'],
+        ['outputDir', './frontguard-report', `Where the report goes. Add a folder of your own to ${ic('.gitignore')}.`],
         [
           'imageUpload',
           'off',
-          `Shows the pictures in the pull request comment, from a bucket on S3 or R2. ${a('/docs/guides/github-actions#pictures-in-the-comment', 'How to set it up')}`,
+          `Shows the pictures in the pull request comment. ${ic('provider')} is ${ic('r2')} or ${ic('s3')} for a bucket. ${ic('github-artifacts')} and ${ic('local')} only copy the pictures to a folder, and the comment shows none. ${a('/docs/guides/github-actions#pictures-in-the-comment', 'How to set it up')}`,
         ],
       ],
     )}${h3('Extras')}${reference(
       ['Setting', 'Default', 'What it does'],
       [
-        ['ai', 'off', `Describes regressions. ${a('/docs/guides/ai-analysis', 'AI review')}`],
+        ['ai', 'off', `Describes each change. ${a('/docs/guides/ai-analysis', 'AI review')}`],
         ['generateFixes', 'off', `Suggests a CSS fix for a regression. ${a('/docs/guides/ai-fixes', 'AI fixes')}`],
         ['verifyFixes', 'off', `Tries a suggested fix in a browser. ${a('/docs/sandbox', 'How fixes are checked')}`],
+        ['fixSandbox', 'local', `Where it tries them: ${ic('local')} or ${ic('daytona')}.`],
         ['plugins', 'none', `Extra checks and your own code. ${a('/docs/guides/custom-plugins', 'Writing a plugin')}`],
-        ['telemetry', 'false', 'Sends anonymous usage data. Off unless you turn it on.'],
+        ['telemetry', 'false', `Sends anonymous usage events to a collector of your own. It needs ${ic('FRONTGUARD_TELEMETRY_ENDPOINT')}, and we receive nothing.`],
         [
           'captureRunner',
           'off',
@@ -780,9 +988,69 @@ $ npx -p @frontguard/cli playwright install chromium`,
         [
           'judge',
           'off',
-          `The Figma file for the experimental ${ic('run --mode judge --experimental')}: ${ic('figmaFileKey')}, ${ic('figmaPages')} and ${ic('figmaScale')}. Its notes never change the result.`,
+          `The Figma file for the experimental ${ic('run --mode judge --experimental')}: ${ic('figmaFileKey')}, ${ic('figmaPages')} and ${ic('figmaScale')}. It needs your Figma token in ${ic('FIGMA_ACCESS_TOKEN')}, and leaves the design out without a word when that is missing. Its notes never change the result.`,
         ],
       ],
+    )}`,
+  ),
+
+  makeArticle(
+    'cli/environment',
+    'Environment variables',
+    'Command line',
+    `${lead(
+      `Frontguard needs none of these to compare pages. They hold keys and switch on extras. It does not read ${ic('.env')} files, so set them in your shell or in the secrets of your CI.`,
+    )}${h2('Keys for a model')}${p(
+      `Set the key of the provider you named in ${ic('ai')}. The usual names ${ic('OPENAI_API_KEY')}, ${ic('ANTHROPIC_API_KEY')} and ${ic('GEMINI_API_KEY')} work too.`,
+    )}${reference(
+      ['Variable', 'What it does'],
+      [
+        ['FRONTGUARD_OPENAI_KEY', `Your key for OpenAI, or for a service with the same API. ${a('/docs/guides/ai-analysis', 'AI review')}`],
+        ['FRONTGUARD_ANTHROPIC_KEY', 'Your key for Anthropic.'],
+        ['FRONTGUARD_GEMINI_KEY', 'Your key for Google Gemini.'],
+        ['FRONTGUARD_OPENAI_BASE_URL', `Another address for that API. ${ic('FRONTGUARD_ANTHROPIC_BASE_URL')} and ${ic('FRONTGUARD_GEMINI_BASE_URL')} do the same for the others.`],
+        ['FRONTGUARD_DEBUG_AI', `${ic('1')} saves every request and answer in ${ic('.frontguard-debug/ai')}. Pictures are left out.`],
+      ],
+    )}${h2('Command line')}${reference(
+      ['Variable', 'What it does'],
+      [
+        ['FRONTGUARD_CHROMIUM_NO_SANDBOX', `${ic('1')} starts Chromium without its sandbox. As root, or where the system does not allow the sandbox, Frontguard does so by itself. Only use it for pages you trust.`],
+        ['FRONTGUARD_DIFF_BASE', `With ${ic('onlyChanged')}: the commit to compare your code with, to find out which pages a change can reach. If you do not set it, it is the target of the pull request, or the default branch.`],
+        ['FRONTGUARD_COMMENT_KEY', `A name for this job, when several jobs check one pull request. Each name gets a comment of its own.`],
+        ['FRONTGUARD_URL', `The address to check when ${ic('baseUrl')} is on ${ic('localhost')} and you give no ${ic('--url')}. The variables in which Vercel, Netlify, Cloudflare Pages, Railway, Render, Amplify and Surge put the address of a preview do the same, but not for stories.`],
+        ['FRONTGUARD_CAPTURE_RUNNER', `The same as ${ic('captureRunner')} in the config.`],
+        ['NODE_USE_ENV_PROXY', `${ic('1')} sends the requests that do not go through the browser, such as those of ${ic('prune-baselines')}, for Storybook and for AI, to the proxy in ${ic('HTTP_PROXY')} and ${ic('HTTPS_PROXY')} too. Needs Node 22.21 or later. List your own machine in ${ic('NO_PROXY')}. A container of ${ic('--docker')} uses the proxy in the settings of Docker.`],
+        ['FRONTGUARD_DEBUG', `${ic('1')} prints the full error when something breaks.`],
+        ['FIGMA_ACCESS_TOKEN', `Lets Frontguard download your designs. ${a('/docs/guides/figma-and-text', 'Figma and text checks')}`],
+        ['FRONTGUARD_S3_ACCESS_KEY', `With ${ic('FRONTGUARD_S3_SECRET_KEY')}, the key of the bucket for ${a('/docs/guides/github-actions#pictures-in-the-comment', 'pictures in the comment')}.`],
+        ['DAYTONA_API_KEY', `Needed for ${ic("fixSandbox: 'daytona'")}.`],
+        ['FRONTGUARD_DOCKER_IMAGE', `Another image for ${ic('--docker')}. ${ic('FRONTGUARD_DOCKER_PLATFORM')} is ${ic('linux/amd64')} if you do not set it.`],
+      ],
+    )}${h2('Playwright plugin')}${reference(
+      ['Variable', 'What it does'],
+      [
+        ['FRONTGUARD_UPDATE', `${ic('1')} replaces the baselines of the tests you run.`],
+        ['FRONTGUARD_AI_MAX_CALLS', 'The most model calls in one test process. It is 50 if you do not set it.'],
+      ],
+    )}${h2('MCP server')}${reference(
+      ['Variable', 'What it does'],
+      [
+        ['FRONTGUARD_LOCAL_REPORT', `The report to read, usually ${ic('./frontguard-report/report.json')}. ${a('/docs/integrations/mcp', 'MCP server')}`],
+        ['FRONTGUARD_API_URL', `The address of a ${a('/docs/guides/cloud-api', 'Cloud API')}. ${ic('FRONTGUARD_API_KEY')} is its key.`],
+        ['FRONTGUARD_MCP_WRITES', `${ic('1')} adds the two tools that approve a run in a Cloud API. Leave it off.`],
+      ],
+    )}${h2('Usage events')}${p(
+      `Nothing is sent unless you turn events on, here or with ${ic('telemetry: true')} in the config, and name a collector. There is no collector of ours.`,
+    )}${reference(
+      ['Variable', 'What it does'],
+      [
+        ['FRONTGUARD_TELEMETRY', `${ic('1')} turns on one small event for ${ic('run')}, ${ic('init')}, ${ic('doctor')}, ${ic('monitor')} and ${ic('plugin install')}. ${ic('0')} turns it off, whatever the config says.`],
+        ['FRONTGUARD_TELEMETRY_ENDPOINT', 'The address of your own collector.'],
+        ['DO_NOT_TRACK', `${ic('1')} also turns the events off.`],
+        ['OTEL_EXPORTER_OTLP_ENDPOINT', `Sends timings of a run to your OpenTelemetry collector. ${ic('OTEL_EXPORTER_OTLP_HEADERS')} adds headers. This is separate from the events.`],
+      ],
+    )}${p(
+      `The repository lists every variable the code reads, also those of the parts that are not ready, in ${a('https://github.com/ravidsrk/frontguard/blob/main/.env.example', '.env.example')}.`,
     )}`,
   ),
 
@@ -807,7 +1075,7 @@ test('home', async ({ page }) =&gt; {
     )}${p(`${a('/docs/playwright/setup', 'Set it up')} or see ${a('/docs/playwright/api', 'all options')}.`)}${h2(
       'Its baselines',
     )}${p(
-      `They are pictures in ${ic('__visual_baselines__/')}, next to your tests, and you commit them like any other file. They have nothing to do with the CLI’s baselines.`,
+      `They are pictures in ${ic('__visual_baselines__/')}, in the folder you run Playwright from, and you commit them like any other file. They have nothing to do with the CLI’s baselines.`,
     )}${p(
       `The first time you run a test, visualTest creates a missing baseline and passes, with ${ic('isNewBaseline: true')} in the result. Look at the new picture before you commit it.`,
     )}${
@@ -827,7 +1095,7 @@ test('home', async ({ page }) =&gt; {
         [
           'Many pages at several widths',
           'The CLI',
-          'It finds the pages, checks four at a time and puts them all in one report.',
+          'It finds the pages, checks several at a time and puts them all in one report.',
         ],
         [
           'Something your tests already get to, such as step three of a checkout or a failed payment',
@@ -844,7 +1112,7 @@ test('home', async ({ page }) =&gt; {
     'Playwright',
     `${lead('Install the plugin, compare one page, and commit the picture it saves.')}${h2('Install')}${code(
       'terminal',
-      `$ npm install -D @playwright/test @frontguard/playwright@0.2.2`,
+      `$ npm install -D @playwright/test @frontguard/playwright${NPM_IS_BEHIND ? `@${PUBLISHED_VERSION}` : ''}`,
     )}${h2('Add it to a test')}${p(
       `Call ${ic('visualTest')} when the page looks the way you want to keep it, and give the picture a name.`,
     )}${p(
@@ -865,7 +1133,7 @@ test('annual pricing view matches its baseline', async ({ page }) =&gt; {
     )}${p(
       `There is also a ${ic('freezeTime')} option. It stops the clock when the picture is taken, which is too late for an app that reads the date while it loads. ${a('/docs/playwright/api', 'All options')}`,
     )}${h2('Commit the baselines')}${p(
-      'The first run saves a picture and passes. Look at it, then commit it, so that your teammates and your CI compare with the same one. The other two pictures of a run do not belong in git:',
+      'The first run saves a picture and passes. Look at it, then commit it. The other two pictures of a run do not belong in git:',
     )}${code(
       '.gitignore',
       `__visual_baselines__/*.current.png
@@ -874,7 +1142,37 @@ __visual_baselines__/*.diff.png`,
       '.gitignore',
       `artifacts/visual/*.current.png
 artifacts/visual/*.diff.png`,
-    )}${p('Paths in this file are relative to the folder it is in.')}${h2('Use a browser that runs elsewhere')}${p(
+    )}${p('Paths in this file are relative to the folder it is in.')}${h2('Make the baselines for CI in CI')}${p(
+      `Systems draw text differently, so each one has its own baselines: the file name contains ${ic('platform-darwin')}, ${ic('platform-linux')} or ${ic('platform-win32')}. When CI runs on Linux and you work on a Mac or Windows, your own pictures do not count there, and a test fails in CI until its Linux picture is committed. Make those once with a workflow that you start by hand, and again after a change you want to keep. Add it to your default branch first, because GitHub only offers to start workflows it finds there:`,
+    )}${code(
+      '.github/workflows/visual-baselines.yml',
+      `name: Visual baselines
+on: workflow_dispatch
+
+permissions:
+  contents: write
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test
+        env:
+          FRONTGUARD_UPDATE: '1'
+      - run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add __visual_baselines__
+          git diff --cached --quiet || git commit -m 'Update visual baselines'
+          git push`,
+    )}${p('Start it on your branch, then look at the new pictures in its commit. GitHub starts no checks for a commit that a workflow made. Close your pull request and open it again, or push another commit, to check it with the new baselines.')}${npmNote(
+      `With ${PUBLISHED_VERSION}, all systems share one file, and a missing baseline passes in CI too. Save the baselines with this workflow only, and do not commit the ones from your own computer.`,
+    )}${h2('Use a browser that runs elsewhere')}${p(
       `The plugin works with any Playwright page, also one from ${ic('chromium.connectOverCDP()')}. Save and compare in the same browser, because another one can draw text differently. We tried the example above in a local Chrome and in a ${a('https://cloudbrowser.tv/virtual-browser', 'Cloudbrowser virtual browser')}, each with its own baselines.`,
     )}`,
   ),
@@ -890,109 +1188,42 @@ artifacts/visual/*.diff.png`,
   name: string,
   options?: VisualTestOptions,
 ): Promise&lt;VisualTestResult&gt;`,
-    )}${h2('Options')}${p(
-      'The published 0.2.2 package takes a picture of the page and knows the options in the first table.',
-    )}${h3('Published package')}${typed(
-      ['Option', 'Type', 'Default', 'What it does'],
-      [
-        ['threshold', 'number', '0.01', 'How much of the picture may differ. 0.01 is 1% of its pixels.'],
-        ['fullPage', 'boolean', 'true', 'Takes the whole page, not only the part in view.'],
-        [
-          'freezeTime',
-          'boolean | number',
-          'false',
-          `Stops the clock when the picture is taken. ${ic('true')} is January 1, 1970. A number is milliseconds since then.`,
-        ],
-        ['mask', 'string[]', 'none', 'Selectors of elements to hide.'],
-        ['maskRegions', '{ x, y, width, height }[]', 'none', 'Rectangles to cover.'],
-        [
-          'ai',
-          "boolean | { provider: 'openai' | 'anthropic', model?: string }",
-          'false',
-          'Asks a model to describe a failed comparison. Needs your own key.',
-        ],
-        ['baselineDir', 'string', '__visual_baselines__', 'Where the baseline, current, and diff PNGs go.'],
-        ['update', 'boolean', 'false', `Replaces the baseline. ${ic('FRONTGUARD_UPDATE=1')} does the same for a whole run.`],
-      ],
-    )}${h3('In the repository, not on npm yet')}${typed(
-      ['Option', 'Type', 'Default', 'What it does'],
-      [
-        ['selector', 'string', 'none', `Takes a picture of one element. ${ic('fullPage')} is ignored then.`],
-        [
-          'waitForStable',
-          'boolean | { maxAttempts, intervalMs }',
-          'false',
-          'Retakes the picture until two in a row match. Tries 3 times, 80 ms apart.',
-        ],
-        [
-          'redactSensitive',
-          'boolean | string[]',
-          'false',
-          `Covers passwords, card fields, one-time codes and elements marked ${ic('data-sensitive')} or ${ic('data-frontguard-redact')}.`,
-        ],
-        ['seedRandom', 'boolean | number', 'off', `Makes ${ic('Math.random()')} repeatable. ${ic('true')} uses the seed 42.`],
-        ['blockUrls', 'string[]', 'none', 'Blocks matching requests while the picture is taken.'],
-        [
-          'captureAriaSnapshot',
-          'boolean',
-          'false',
-          `Also saves and compares the accessibility tree as text. A difference does not change ${ic('passed')}.`,
-        ],
-        [
-          'textSnapshot',
-          '{ json?, markdown? }',
-          'off',
-          `Also saves and compares the text of these selectors. A difference does not change ${ic('passed')}.`,
-        ],
-      ],
-    )}${p(
-      `There, ${ic('freezeTime')} also takes a date as text, and ${ic('ai')} also knows Gemini, ${ic('baseUrl')}, ${ic('maxOutputTokens')}, ${ic('timeoutMs')} and ${ic('allowFallback')}.`,
+    )}${h2('Options')}${
+      NPM_IS_BEHIND
+        ? `${p(
+            `The published ${PUBLISHED_VERSION} package takes a picture of the page and knows the options in the first table.`,
+          )}${h3('Published package')}${typed(OPTION_COLUMNS, PLAYWRIGHT_OPTIONS)}${h3(
+            'In the repository, not on npm yet',
+          )}${typed(OPTION_COLUMNS, PLAYWRIGHT_NEW_OPTIONS)}${p(
+            `There, ${ic('freezeTime')} also takes a date as text, and ${ic('ai')} also knows Gemini, ${ic('baseUrl')}, ${ic('maxOutputTokens')}, ${ic('timeoutMs')} and ${ic('allowFallback')}.`,
+          )}`
+        : typed(OPTION_COLUMNS, [...PLAYWRIGHT_OPTIONS, ...PLAYWRIGHT_NEW_OPTIONS])
+    }${p(
+      `${NPM_IS_BEHIND ? 'There, the' : 'The'} plugin makes at most 50 model calls in one test process. Set ${ic('FRONTGUARD_AI_MAX_CALLS')} to change that. For a call over the limit, ${ic('aiError')} says so.`,
     )}${h2('Result')}${p(
       `${ic('visualTest')} does not fail your test. Check ${ic('passed')} yourself.`,
-    )}${h3('Published result')}${typed(
-      ['Field', 'Type', 'What it is'],
-      [
-        ['passed', 'boolean', 'Whether the picture is within the threshold, or a new baseline was saved.'],
-        ['diffPercentage', 'number', 'How much differs, from 0 to 1. 0.015 is 1.5%.'],
-        ['ssim', 'number | undefined', 'How alike the two look. 1 is identical.'],
-        ['isNewBaseline', 'boolean', 'Whether there was no baseline and one was saved.'],
-        ['baselinePath', 'string', 'The approved picture.'],
-        ['currentPath', 'string', 'The new picture.'],
-        ['diffPath', 'string | undefined', 'The picture of the changed pixels, if there are any.'],
-        [
-          'ai',
-          '{ classification, severity, explanation } | undefined',
-          'What the model said, if you asked it and something differed.',
-        ],
-      ],
-    )}${h3('Also in the repository')}${p(
-      'There, a comparison also fails when more than 64 pixels changed in any 16×16 square, as in the CLI.',
-    )}${typed(
-      ['Field', 'Type', 'What it is'],
-      [
-        ['windowMax', 'number | undefined', 'The most changed pixels in any 16×16 square.'],
-        [
-          'ssimOverride',
-          'boolean | undefined',
-          'Whether it was a little over the limit and passed because it looks the same.',
-        ],
-        ['missingBaseline', 'boolean | undefined', 'Whether it failed in CI because there was no baseline.'],
-        [
-          'clusters',
-          'PlaywrightDiffCluster[] | undefined',
-          'The changed areas: position, size, changed pixels and the element, if known.',
-        ],
-        ['settled', 'boolean | undefined', `Whether ${ic('waitForStable')} got two matching pictures.`],
-        ['blockedRequestsCount', 'number | undefined', `How many requests ${ic('blockUrls')} stopped.`],
-        ['ariaSnapshot', 'string | undefined', 'The accessibility tree, if you asked for it.'],
-        [
-          'textSnapshots',
-          '{ kind, status, path, excerpt? }[] | undefined',
-          'Results of the text comparison: match, mismatch, new or error.',
-        ],
-        ['aiError', 'AIErrorInfo | undefined', 'Why there is no description, if the model failed.'],
-      ],
-    )}${h2('Find the element that changed')}${p('With the version in the repository, a test can print it:')}${code(
+    )}${
+      NPM_IS_BEHIND
+        ? `${h3('Published result')}${typed(FIELD_COLUMNS, PLAYWRIGHT_RESULT)}${h3('Also in the repository')}${p(
+            'There, a comparison also fails when more than 64 pixels changed in any 16×16 square, as in the CLI.',
+          )}${typed(FIELD_COLUMNS, PLAYWRIGHT_NEW_RESULT)}`
+        : `${p(
+            'A comparison also fails when more than 64 pixels changed in any 16×16 square, as in the CLI.',
+          )}${typed(FIELD_COLUMNS, [...PLAYWRIGHT_RESULT, ...PLAYWRIGHT_NEW_RESULT])}`
+    }${h2('Let it fail the test for you')}${p(
+      `${ic('expectVisual')} takes the same options and fails the test itself, with the reason in the message. You need no ${ic('expect')} line.${NPM_IS_BEHIND ? ` It is not in ${PUBLISHED_VERSION}.` : ''}`,
+    )}${code(
+      'tests/home.spec.ts',
+      `import { test } from '@playwright/test'
+import { expectVisual } from '@frontguard/playwright'
+
+test('home', async ({ page }) =&gt; {
+  await page.goto('/')
+  await expectVisual(page, 'home', { threshold: 0.02 })
+})`,
+    )}${h2('Find the element that changed')}${p(
+      `${NPM_IS_BEHIND ? 'With the version in the repository, a' : 'A'} test can print it:`,
+    )}${code(
       'tests/checkout.spec.ts',
       `import { test, expect } from '@playwright/test'
 import { visualTest } from '@frontguard/playwright'
@@ -1030,7 +1261,7 @@ test('checkout summary', async ({ page }) =&gt; {
 $ npx -p @frontguard/cli playwright install --with-deps chromium
 $ npx -p @frontguard/cli frontguard run`,
     )}${p(
-      `Before the last one, start your app in the background and wait until it answers. Or check a preview deployment with ${ic('--url')}.`,
+      `Before the last one, start your app in the background and wait until it answers. Or check a preview deployment with ${ic('--url')}. Fetch the whole git history too, so that a run can tell a page of an unmerged branch from a page that is gone.`,
     )}${p(
       `Keep the ${ic('frontguard-report')} folder as an artifact, also when the job fails. That is when you need it.`,
     )}${h2('Approve a change')}${p(
@@ -1049,18 +1280,24 @@ $ git push origin frontguard-baselines`,
     }${p(
       'The job has to be allowed to push, and to run on the branch whose look you want to keep. It saves every page. Run the check again afterwards.',
     )}${p(
+      `Is a page gone on purpose? Its baseline stays until you remove it, and the check fails until then. Run ${ic('frontguard prune-baselines --apply')} before the push. The job needs the whole git history for it. Without that it cannot know which branch a baseline is from, and keeps it.`,
+    )}${p(
+      `Does your app define its routes in code, for example with React Router? List your pages in ${ic('routes')}. Each branch then says which pages it has, and a page of another branch does not fail your check.`,
+    )}${p(
       'Does your computer have the same system and browser as your CI? Then you can save single pages from the report you downloaded, without that job:',
     )}${code(
       'terminal',
-      `$ git fetch origin
+      `$ git fetch origin +refs/heads/frontguard-baselines:refs/remotes/origin/frontguard-baselines
 $ npx -p @frontguard/cli frontguard review --from frontguard-report --confirm-baselines
 $ git push origin frontguard-baselines`,
     )}${p(
-      'On another system it stops and changes nothing. If the push is refused, somebody else has saved baselines in the meantime. Run the three lines again, and the second one says how to go on.',
+      'On another system it stops and changes nothing. If the push is refused, somebody else has saved baselines in the meantime. Run the three lines again, and the second one says how to go on. A baseline that is newer than the report stays, and the command names it. Run the check again and review the new report.',
     )}${h2('Exit codes')}${exitCodes}${h2('For scripts')}${p(
       `${ic('--output json')} prints the result to standard output and messages to standard error, so you can save it to a file. The exit code stays the same.`,
     )}${code('terminal', `$ npx -p @frontguard/cli frontguard run --output json &gt; result.json`)}${p(
       'If your app does not answer, the result lists every page as an error, with the reason. If your config has a mistake, there is only a message and exit code 2.',
+    )}${p(
+      `Some fields are only there when they matter: ${ic('accessibilityFailure')} says that the accessibility check failed the run, ${ic('accessibilityIncomplete')} lists pages the accessibility check could not finish, ${ic('perfBudgetFailed')} says that a performance budget failed the run, ${ic('otherPages')} says in a sentence where the app showed another page, such as its login, and ${ic('notChecked')} names the pages that were not checked. ${ic('notCheckedReasons')} says why, for pages that ${ic('onlyChanged')} did not leave out. ${ic('fingerprintCheck.lines')} says how the browser or system differs from the one of the baselines. It is empty when nothing differs.`,
     )}${h2(
       'Laptop and CI differ',
     )}${p(
@@ -1075,19 +1312,21 @@ $ git push origin frontguard-baselines`,
     'GitHub Actions',
     'CI',
     `${lead(
-      `${ic('frontguard init --ci')} writes a workflow that checks every pull request. This is what it does, and how to approve changes from GitHub too.`,
+      `${ic('frontguard init --ci')} writes a workflow that checks your pull requests. This is what it does, and how to approve changes from GitHub too.`,
     )}${npmNote(
       `The workflow that ${PUBLISHED_VERSION} writes never gets your baselines, so it always passes. Use the one under ${a('#write-it-yourself', 'Write it yourself')} instead.`,
     )}${h2('The workflow you get')}${p(
       `If you already have a config, the command keeps it and only adds the workflow. It is comparison-only. With ${ic('contents: read')} it cannot change a baseline.`,
+    )}${p(
+      `It runs for every pull request. To check only some, add ${ic('branches')} under ${ic('pull_request')} in the file.`,
     )}${steps([
       {
         title: 'Gets your code and your baselines.',
-        body: `A normal checkout (${ic('fetch-depth: 1')}) brings one commit and no other branch. So the workflow fetches ${ic('frontguard-baselines')} by name, and your history too, which Frontguard needs to see what the pull request changed.`,
+        body: `A normal checkout (${ic('fetch-depth: 1')}) brings one commit and no other branch. So the workflow fetches ${ic('frontguard-baselines')} by name, and your history too. A run needs it to tell a page of an unmerged branch from a page that is gone, and ${ic('onlyChanged')} to see what the pull request changed.`,
       },
       {
         title: 'Starts your app.',
-        body: `It runs your ${ic('dev')} script and waits until the app answers.`,
+        body: `It runs the script that starts your app, usually ${ic('dev')}, and waits until the app answers.`,
       },
       {
         title: 'Compares.',
@@ -1098,7 +1337,11 @@ $ git push origin frontguard-baselines`,
         body: `Download ${ic('frontguard-report')} from the run and open ${ic('report.html')}.`,
       },
     ])}${p(
-      `Your ${ic('package.json')} needs a ${ic('dev')} script, and there has to be exactly one lockfile, from npm, pnpm, Yarn or Bun. Commit the file it writes, and push your baselines before you open a pull request:`,
+      `Your ${ic('package.json')} needs a script that starts the app: ${ic('dev')}, or ${ic('start')} or ${ic('develop')} for some frameworks. You also need a lockfile from npm, pnpm, Yarn or Bun. With more than one, set ${ic('packageManager')}.`,
+    )}${p(
+      `Is your app in a folder of the repository, or do you have several? Run the command in the folder of each app. It writes a file per app, such as ${ic('frontguard-apps-shop.yml')}, to ${ic('.github/workflows')} at the top, and each app gets its own check, comment and report. Two apps also need a ${ic('project')} in their configs, to keep their baselines apart.`,
+    )}${p(
+      `Commit the workflow it writes, and push your baselines before you open a pull request:`,
     )}${code('terminal', `$ git push origin frontguard-baselines`)}${p(
       `Are you on a Mac or Windows? Text looks a little different there than on GitHub’s Linux machines, so ${a('#approve-from-github', 'make the baselines on GitHub')} instead.`,
     )}${h2('Write it yourself')}${p(
@@ -1117,10 +1360,10 @@ jobs:
   visual-regression:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-${npmFetch('      # Gets your baselines. This fails until you have pushed some.\n      - run: ')}      - uses: actions/setup-node@v4
+${npmFetch('      # Gets your baselines. This fails until you have pushed some.\n      - run: ')}      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -1135,7 +1378,7 @@ ${npmFetch('      # Gets your baselines. This fails until you have pushed some.\
         run: npx -p @frontguard/cli frontguard run
         env:
           GITHUB_TOKEN: \${{ secrets.GITHUB_TOKEN }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: frontguard-report
@@ -1156,6 +1399,8 @@ ${npmFetch('      # Gets your baselines. This fails until you have pushed some.\
     )}${p(
       `Give the Compare step the keys, as ${ic('FRONTGUARD_S3_ACCESS_KEY')} and ${ic('FRONTGUARD_S3_SECRET_KEY')}.`,
     )}${p(
+      `Other storage that speaks the S3 protocol works too: set ${ic('endpoint')}, and ${ic('forcePathStyle: true')} if the server expects the bucket in the path, as many MinIO servers do.`,
+    )}${p(
       'Anyone can open these pictures, because GitHub loads them without signing in. Leave this off if your pages show anything private.',
     )}${h2('Approve from GitHub')}${p(
       'Saving baselines belongs in a separate explicit workflow that a person starts. This one makes them on the same system that checks them. Add it to your default branch, because GitHub only offers to start workflows it finds there.',
@@ -1169,7 +1414,15 @@ ${npmFetch('      # Gets your baselines. This fails until you have pushed some.\
     }${code(
       '.github/workflows/update-baselines.yml',
       `name: Update Frontguard baselines
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      prune:
+        description: Also remove the baselines of pages that are gone
+        type: boolean
+      confirm_gone:
+        description: I checked these pages, remove them even if they are most of the pages
+        type: boolean
 
 permissions:
   contents: write
@@ -1178,8 +1431,10 @@ jobs:
   update:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -1191,6 +1446,8 @@ jobs:
           npm run start &amp;
           npx wait-on http://localhost:3000 --timeout 60000
       - run: npx -p @frontguard/cli frontguard update-baselines --confirm-baselines
+      - if: inputs.prune
+        run: npx -p @frontguard/cli frontguard prune-baselines --apply \${{ inputs.confirm_gone && '--confirm-gone' || '' }}
       - run: git push origin frontguard-baselines`,
     )}${p('Use it once for your first baselines. After that, use it when a check fails and the new look is right:')}${steps([
       {
@@ -1199,7 +1456,7 @@ jobs:
       },
       {
         title: 'Save the new look.',
-        body: 'In the Actions tab, open “Update Frontguard baselines” and choose “Run workflow”. Pick the branch of the pull request.',
+        body: 'In the Actions tab, open “Update Frontguard baselines” and choose “Run workflow”. Pick the branch of the pull request. If you removed a page on purpose, tick the box too.',
       },
       {
         title: 'Run the check again.',
@@ -1228,7 +1485,7 @@ jobs:
     'Storybook',
     'Features',
     `${lead(
-      'Point Frontguard at your running Storybook and it checks every story, at every width, without a list to keep up to date. It works with Storybook 7 to 10.',
+      'Point Frontguard at your running Storybook and it checks every story, at every width, without a list to keep up to date. Works with Storybook 7 to 11.',
     )}${h2('Set it up')}${p('Add the address of your Storybook. Start it before you run Frontguard.')}${code(
       'frontguard.config.ts',
       `export default {
@@ -1238,7 +1495,9 @@ jobs:
   viewports: [375, 1440],
 }`,
     )}${p(
-      `Then save baselines and run as usual. Each story is its own page in the report. If you also list ${ic('routes')}, Frontguard checks those and not your stories, so keep the two in separate configs and pick one with ${ic('--config')}.`,
+      `Then save baselines and run as usual. Each story is its own page in the report. If you also list ${ic('routes')}, Frontguard checks those and not your stories, so keep the two in separate configs and pick one with ${ic('--config')}. Give the one for stories a ${ic('project')}, such as ${ic("'stories'")}, so that each has its own baselines.`,
+    )}${p(
+      `Two more settings of ${ic('storybook')} are seldom needed. ${ic('fetchTimeoutMs')} is how long the list of stories may take, 15 seconds unless you change it; ${ic('ladle')} and ${ic('histoire')} have it too. ${ic('projectRoot')} is the folder of the Storybook project, for a Storybook in another folder than your config.`,
     )}${p(
       `If a story has a ${ic('play')} function, Frontguard waits until it has finished before it takes the screenshot.`,
     )}${h2('Choose stories')}${p('Without a filter you get all of them. Use these to check fewer:')}${code(
@@ -1266,7 +1525,7 @@ jobs:
   },
 }`,
     )}${p(`Set ${ic('skip: true')} there to leave a story out.`)}${h2('Ladle and Histoire')}${p(
-      `Use ${ic('ladle')} or ${ic('histoire')} instead of ${ic('storybook')}. They take the same filters, and either the ${ic('url')} of a running server or the ${ic('dir')} of a build.`,
+      `Use ${ic('ladle')} or ${ic('histoire')} instead of ${ic('storybook')}. They take the same filters, and either the ${ic('url')} of a running server or the ${ic('dir')} of a build. For Histoire, the ${ic('url')} has to serve a build too, because its list of stories is only there. Frontguard only reads the list of stories from ${ic('dir')}. So serve that folder, and set ${ic('baseUrl')} to its address.`,
     )}`,
   ),
 
@@ -1322,7 +1581,7 @@ $ npx -p @frontguard/cli frontguard run --output json &gt; frontguard-report/rep
         [
           'list_regressions',
           'pr_id; optional repo, limit, cursor',
-          'The regressions, worst first, 25 at a time. Takes a pull request number, a run id, or “latest”.',
+          'What the run found, worst first, 25 at a time, with separate counts for regressions, changes under the limit and pages that could not be compared. It also names the pages that the run did not check. Takes a pull request number, a run id, or “latest”.',
         ],
         [
           'inspect_diff_cluster_dom',
@@ -1352,12 +1611,12 @@ $ npx -p @frontguard/cli frontguard run --output json &gt; frontguard-report/rep
         [
           'promote_baseline',
           'run_id, confirm_reviewed: true; optional routes',
-          'Records an approval in a Cloud API. It replaces no screenshot. Off by default.',
+          'Approves a whole run in a Cloud API and makes its screenshots the baselines there, except of pages that were not compared, that another reviewer rejected or whose new screenshot was not stored. It never changes your git baselines. Off by default.',
         ],
         [
           'accept_baseline',
-          'run_id, confirm_all_regressions_reviewed: true',
-          'The same for a whole run. Off by default.',
+          'run_id, confirm_all_<wbr>regressions_<wbr>reviewed: true',
+          'The same approval, without a list of pages. Off by default.',
         ],
       ],
     )}${h2('It cannot approve for you')}${p(
@@ -1367,7 +1626,7 @@ $ npx -p @frontguard/cli frontguard run --output json &gt; frontguard-report/rep
     )}${h2('With a Cloud API')}${p(
       `The server can also read runs from a Cloud API, with ${ic('FRONTGUARD_API_URL')} and ${ic('FRONTGUARD_API_KEY')}. There is no working hosted default, so that needs a ${a('/docs/guides/cloud-api', 'deployment of your own')}.`,
     )}${p(
-      `It is listed in the MCP Registry as ${ic('io.github.ravidsrk/frontguard')}, and speaks the 2025-11-25 and 2026-07-28 versions of the protocol.`,
+      `It speaks the 2025-11-25 and 2026-07-28 versions of the protocol.`,
     )}`,
   ),
 
@@ -1376,7 +1635,7 @@ $ npx -p @frontguard/cli frontguard run --output json &gt; frontguard-report/rep
     'AI review',
     'Features',
     `${lead(
-      'A model can describe each regression in a sentence or two, so you know where to look first. It is off until you add a provider and your own key, and it never changes whether a run passes.',
+      'A model can describe each change in a sentence or two, so you know where to look first. It is off until you add a provider and your own key, and it never changes whether a run passes.',
     )}${npmNote(
       `${PUBLISHED_VERSION} knows only OpenAI and Anthropic, and you have to set ${ic('model')} yourself.`,
     )}${h2('Turn it on')}${code(
@@ -1402,17 +1661,21 @@ $ npx -p @frontguard/cli frontguard run --output json &gt; frontguard-report/rep
     )}${p(
       `The usual names, such as ${ic('OPENAI_API_KEY')}, work too. Your provider bills you for the calls.`,
     )}${h2('What it tells you')}${p(
-      'You see it next to each regression in the terminal, the report and the pull request comment:',
+      'You see it next to each change in the terminal, the report and the pull request comment:',
     )}${list([
       `what it thinks the change is: ${ic('regression')}, ${ic('intentional')} or ${ic('content_update')}`,
       'how sure it is, and how bad',
       'what changed, in words',
     ])}${p('It is a hint, not a verdict. Pixels decide whether the run passes, also when the model disagrees.')}${h2(
       'What leaves your machine',
-    )}${p('For each regression, these go straight to the provider you chose:')}${list([
-      'the baseline, the new screenshot and the picture of the changed pixels, at most 800 pixels wide and 5,000 tall',
+    )}${p('For each page that changed, also when the change is under the limit, these go straight to the provider you chose:')}${list([
+      'the baseline, the new screenshot and the picture of the changed pixels, at most 800 pixels wide and 2,400 tall. A taller page is cropped around the change',
       'for up to five changed areas, the selector and up to 40 characters of the text in it',
+      'the path of the page, its width, the browser, the mode, and how much of it changed',
+      'with the accessibility plugin, the names of the rules that the page breaks',
     ])}${p(
+      `With ${ic('generateFixes')}, a second request for each regression sends the same again, together with the first answer.`,
+    )}${p(
       `Set ${ic('redactSensitive: true')} to cover passwords, card fields and marked elements before the screenshot is taken. To send nothing out at all, use a model on your own machine:`,
     )}${code(
       'frontguard.config.ts',
@@ -1422,18 +1685,18 @@ $ npx -p @frontguard/cli frontguard run --output json &gt; frontguard-report/rep
   ai: {
     provider: 'openai',
     model: 'llama3.2-vision',
-    baseUrl: 'http://localhost:11434/v1', // Ollama
+    baseUrl: 'http://localhost:11434/v1', // Ollama. A model on your computer needs no key
   },
 }`,
     )}${h2('Limits')}${reference(
       ['Setting', 'Default', 'What it does'],
       [
-        ['maxCalls', '50', 'Regressions to describe in one run. The rest is compared without a description.'],
+        ['maxCalls', '50', 'Requests to the model in one run: one for each changed picture, and one more for each fix. The rest is compared without a description.'],
         ['maxOutputTokens', 'set for you', 'How long an answer may be.'],
         ['timeoutMs', 'set for you', 'How long to wait for an answer, up to 300000.'],
         ['allowFallback', 'false', 'Lets Anthropic answer with another model when the first one refuses.'],
       ],
-    )}${p('If the calls themselves fail, the run exits with 2, so that a wrong key does not go unnoticed.')}${h2(
+    )}${p('If the calls themselves fail, for example because of a wrong key, the run prints why. The result and the exit code stay those of the pixels.')}${h2(
       'How accurate is it?',
     )}${p(
       'We have not published an accuracy figure, because we have not measured one that would hold for your pages. In a checkout of our repository you can compare models on a set of made-up cases:',
@@ -1472,16 +1735,16 @@ $ npx -p @frontguard/cli frontguard run --output json &gt; frontguard-report/rep
     )}${p(
       `Verified says something about one page at one width. Read the CSS, put it where it belongs in your code, and run Frontguard again. ${a('/docs/sandbox', 'How fixes are checked')}`,
     )}${h2('Let it learn')}${p(
-      `Tell Frontguard which suggestions were good. It keeps them on your machine, in ${ic('.frontguard/fix-patterns.db')}, and uses one again without asking the model once it was accepted three times and never rejected.`,
+      `Tell Frontguard which suggestions were good. The terminal and the report show the name of each one, such as ${ic('3fa94c1e')}. Frontguard keeps them on your machine, in ${ic('.frontguard/fix-patterns.db')}, and uses one again without asking the model once it was accepted three times and never rejected.`,
     )}${code(
       'terminal',
-      `# the first suggestion of the last run was good, the second was not
-$ npx -p @frontguard/cli frontguard accept-fix 1
-$ npx -p @frontguard/cli frontguard reject-fix 2
+      `# this suggestion was good, the other one was not
+$ npx -p @frontguard/cli frontguard accept-fix 3fa94c1e
+$ npx -p @frontguard/cli frontguard reject-fix b07d52a8
 
 # save them to a file, for example to share them
 $ npx -p @frontguard/cli frontguard export-patterns &gt; patterns.json`,
-    )}${p('A verified fix counts as accepted by itself. None of this changes a baseline.')}`,
+    )}${p('A verified fix still waits for you to accept it. None of this changes a baseline.')}`,
   ),
 
   makeArticle(
@@ -1504,7 +1767,7 @@ $ npx -p @frontguard/cli frontguard export-patterns &gt; patterns.json`,
       },
       {
         title: 'Compare it.',
-        body: `If the new screenshot is within your ${ic('threshold')} of the baseline, the fix is verified.`,
+        body: `If a normal run would now pass this page, the fix is verified.`,
       },
     ])}${p(
       'If any of this fails or takes too long, the fix is marked as not verified. The regression stays a regression either way, so your CI still fails until the code is fixed.',
@@ -1514,7 +1777,7 @@ $ npx -p @frontguard/cli frontguard export-patterns &gt; patterns.json`,
         ['local', 'The default. A separate browser on the same machine.'],
         [
           'daytona',
-          'A Daytona sandbox. Needs DAYTONA_API_KEY. Without the key it warns you and uses the local one.',
+          `A Daytona sandbox, for a site that Daytona can open. Needs ${ic('DAYTONA_API_KEY')} and a snapshot in your account, which ${ic('npx tsx scripts/build-daytona-snapshot.ts')} makes in a copy of our repository. It does not know your modes, login, ignored areas or frozen clock. If it cannot start, or the site is on your machine, Frontguard says so and uses the local one.`,
         ],
       ],
     )}`,
@@ -1556,11 +1819,13 @@ export default {
         [
           'failOnViolation',
           'false',
-          `Makes the run fail on what it reports. Without ${ic('impact')} it fails on serious and critical problems only.`,
+          `Makes the run fail, with exit code 2, on what it reports. Without ${ic('impact')} it fails on serious and critical problems only.`,
         ],
         ['rules', 'all', `Runs only these axe rules, by id, such as ${ic('color-contrast')}.`],
         ['excludeRules', 'none', 'Skips these axe rules. There is no way to skip an element.'],
       ],
+    )}${p(
+      `With ${ic('failOnViolation: true')}, ${ic('frontguard update-baselines')} and ${ic('frontguard review')} save nothing either until the problems are gone.`,
     )}${h2('What it cannot tell you')}${p(
       'Automated rules find some problems, not all. They cannot tell whether someone gets stuck with a keyboard, or whether a screen reader makes sense. A page without findings is not a page that meets WCAG, so try it yourself too.',
     )}`,
@@ -1597,17 +1862,17 @@ export default {
     )}${h2('Budgets')}${reference(
       ['Budget', 'Unit', 'What it limits'],
       [
-        ['lcp', 'milliseconds', 'Time until the largest thing on the page is visible. An estimate.'],
-        ['cls', 'score', 'How much the page jumps around while it loads. An estimate.'],
-        ['tbt', 'milliseconds', 'Time the page is too busy to react.'],
+        ['lcp', 'milliseconds', 'Time until the largest thing on the page is visible.'],
+        ['cls', 'score', 'How much the page jumps around while it loads.'],
+        ['tbt', 'milliseconds', 'A rough guess from how long the HTML took to load. It does not measure blocking time.'],
         ['ttfb', 'milliseconds', 'Time until the server answers.'],
-        ['maxPageWeight', 'KB', 'Everything the page loads.'],
-        ['maxRequests', 'count', 'Number of files the page loads.'],
+        ['maxPageWeight', 'KB', 'Files the page loads, without the HTML itself. Files from other sites often report no size.'],
+        ['maxRequests', 'count', 'Number of files the page loads, without the HTML itself.'],
       ],
     )}${h2('Compare with the last run')}${p(
-      `Set ${ic('trackRegressions: true')} to also hear about a number that got more than 20% worse since the last run. ${ic('regressionThreshold')} changes the 20%.`,
+      `Set ${ic('trackRegressions: true')} to also hear when LCP, CLS, TTFB or the page weight got more than 20% worse since the last run (and a time at least 50 ms), or when the page did not shift before and now does. ${ic('regressionThreshold')} changes the 20%.`,
     )}${p(
-      `${ic('failOnBudgetExceeded: true')} makes the run fail. Your laptop, your CI and your users are not equally fast, so expect numbers to move, and keep the performance check you trust for releases.`,
+      `${ic('failOnBudgetExceeded: true')} makes the run fail, and ${ic('frontguard monitor')} too. Your laptop, your CI and your users are not equally fast, so expect numbers to move, and keep the performance check you trust for releases.`,
     )}`,
   ),
 
@@ -1634,6 +1899,69 @@ export default {
       `Chat bubbles and ads also make pages look different every time. ${a('/docs/cli/configuration#keep-pages-still', ic('blockUrls'))} stops them from loading.`,
     )}${h2('What it cannot tell you')}${p(
       'A new script is something to look at. The plugin does not know whether it is harmful, or whether it caused a visual change.',
+    )}`,
+  ),
+
+  makeArticle(
+    'guides/figma-and-text',
+    'Figma and text checks',
+    'Features',
+    `${lead(
+      'Two plugins that come with the CLI. One compares your pages with their Figma designs, the other notices when the text of a page changes. Neither changes whether a run passes.',
+    )}${p('Add the CLI to your project first, because your config imports the plugins.')}${h2('Compare with Figma')}${p(
+      `Set a Figma access token in ${ic('FIGMA_ACCESS_TOKEN')} and say which frame belongs to which page. Without a token the plugin prints a warning and does nothing.`,
+    )}${code(
+      'frontguard.config.ts',
+      `import { createFigmaPlugin } from '@frontguard/cli/plugins'
+
+export default {
+  version: 1,
+  baseUrl: 'http://localhost:3000',
+  routes: ['/', '/pricing'],
+  plugins: [
+    createFigmaPlugin({
+      fileKey: 'abc123', // from the address of your Figma file
+      pages: { '/': '1:2', '/pricing': '1:34' }, // the node id of each frame
+    }),
+  ],
+}`,
+    )}${reference(
+      ['Option', 'Default', 'What it does'],
+      [
+        ['fileKey', 'required', 'The Figma file.'],
+        ['pages', 'required', 'The frame for each page, by its node id.'],
+        ['tolerance', '0.05', 'How much may differ before a page is listed. 0.05 is 5% of its pixels.'],
+        ['scale', '2', 'The size Figma exports the frame at.'],
+      ],
+    )}${p(
+      `Each page gets a second result beside its own, a comparison with the design. A page over the limit is listed as different from the design. It does not fail the run, cannot be saved as a baseline and is not sent to an AI model. In the JSON it has ${ic('design.tolerance')}. The design is stretched to the size of the screenshot, so make the frame as wide as the page you check. Browsers and Figma draw text differently, so expect some difference on every page.`,
+    )}${h2('Notice changed text')}${p(
+      'This plugin saves text next to your baselines and compares it on every run. Turn on at least one of the three:',
+    )}${code(
+      'frontguard.config.ts',
+      `import { createTextSnapshotPlugin } from '@frontguard/cli/plugins'
+
+export default {
+  version: 1,
+  baseUrl: 'http://localhost:3000',
+  plugins: [
+    createTextSnapshotPlugin({
+      aria: true,
+      markdown: '#release-notes',
+    }),
+  ],
+}`,
+    )}${reference(
+      ['Option', 'Default', 'What it does'],
+      [
+        ['aria', 'false', `Saves the names and roles a screen reader gets, and what is in the form fields. Elements that ${ic('ignore')} hides are not in it. Set ${ic('redactSensitive')} if a page shows a password or a card number.`],
+        ['json', 'none', `Saves the text of this selector as ${ic('.json')}. Elements below it that ${ic('ignore')} hides are not in it.`],
+        ['markdown', 'none', `Saves the text of this selector as ${ic('.md')}, also without what ${ic('ignore')} hides.`],
+      ],
+    )}${p(
+      'A page without the element has no such text, and that is not an error. If a page had one and the element is gone, the report says that the text changed. If you check all pages and none has the element or a saved text, Frontguard warns you, because the selector may have a typing mistake. When you save, it names the pages without the element. If a text comes late, wait for it first.',
+    )}${p(
+      `Changed text shows up in the terminal, the report and the pull request comment. If the page is a regression or new, ${ic('frontguard review')} saves the text with the picture. If the picture is within the limit, save the new text with ${ic('frontguard update-baselines --confirm-baselines')}. The plugin opens every page a second time, so a run takes longer.`,
     )}`,
   ),
 
@@ -1668,8 +1996,8 @@ jobs:
   save:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
       - run: npx -p @frontguard/cli playwright install --with-deps chromium
@@ -1679,7 +2007,7 @@ jobs:
             [ $? -eq 1 ]
       - run: npx -p @frontguard/cli frontguard review --all --confirm-baselines
       - run: git push origin frontguard-baselines
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: frontguard-report
@@ -1703,13 +2031,13 @@ jobs:
   monitor:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
       - run: npx -p @frontguard/cli playwright install --with-deps chromium
       - run: npx -p @frontguard/cli frontguard monitor --url https://example.com --once
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: frontguard-report
@@ -1731,6 +2059,8 @@ jobs:
           `Posts alerts as JSON to this address. ${a('/docs/integrations/slack', 'Slack needs a small adapter')}`,
         ],
         ['--history', 'off', 'Prints earlier results and stops.'],
+        ['--limit', '20', `How many results ${ic('--history')} prints.`],
+        ['--history-dir', '.frontguard/monitor-history', 'The folder that keeps the results.'],
       ],
     )}${p(
       `Earlier results are kept in ${ic('.frontguard/monitor-history')}. If a webhook call fails it is reported, but not tried again, so do not make it your only alarm.`,
@@ -1800,11 +2130,11 @@ export default {
         ['beforeRender({ routes, config })', 'Return both, changed as you like, before the screenshots.'],
         ['afterRender(screenshots, ctx)', 'Look at the screenshots, or return other ones.'],
         ['afterCompare(diffs, ctx)', 'Look at the results of the comparison, or return other ones.'],
-        ['afterRun(result, ctx)', 'The whole result, before the report is written.'],
-        ['onError(error, stage)', 'Something failed. Return true to carry on.'],
+        ['afterRun(result, ctx)', `The whole result, before the report is written. ${ic('baselineUpdate')} is true when baselines are being saved.`],
+        ['onError(error, stage)', 'Something failed. The run ends with exit code 2 and without a report. Return true to print a general message in place of the error, for example when your plugin has reported it already.'],
         ['teardown()', 'At the very end, in reverse order. Close what you opened.'],
       ],
-    )}${p('Your code gets settings and results. It does not get the open browser page.')}${h2('Share it')}${p(
+    )}${p('Your code gets settings and results. It does not get the open browser page. Saving baselines calls the same functions, except afterCompare, because nothing is compared.')}${h2('Share it')}${p(
       `To use a plugin in several projects, ${a('/docs/guides/create-plugin', 'make it a package')}. Pin the version of the CLI you tested it with, because these functions can still change.`,
     )}`,
   ),
@@ -1837,13 +2167,15 @@ export function createStorageStatePlugin(options: StorageStateOptions): Frontgua
       }
     },
   }
-}`,
+}
+
+export default createStorageStatePlugin`,
     )}${list([
       `Name ${ic('@frontguard/cli')} as a peer dependency, with the versions you tested.`,
       `Test it with a few made-up pages and results.`,
       `Close files and connections in ${ic('teardown')}.`,
     ])}${h2('Publish it')}${p(
-      `Call the package ${ic('frontguard-plugin-')} and a name, or put that after your scope. Then this works, in a project that uses npm, pnpm or Yarn:`,
+      `Call the package ${ic('frontguard-plugin-')} and a name, or put that after your scope. Then this works, in a project that uses npm, pnpm, Yarn or bun:`,
     )}${code('terminal', `$ npx -p @frontguard/cli frontguard plugin install my-plugin`)}${p(
       'We do not keep a list of plugins, and we do not check them. Read the code of one before you install it: it runs with the same rights as your own.',
     )}`,
@@ -1948,12 +2280,13 @@ export function createStorageStatePlugin(options: StorageStateOptions): Frontgua
       'frontguard.stories.config.ts',
       `export default {
   version: 1,
+  project: 'stories',
   baseUrl: 'http://localhost:6006',
   storybook: { url: 'http://localhost:6006' },
   threshold: 0.01,
   outputDir: './frontguard-stories-report',
 }`,
-    )}${p(`Pick the second one with ${ic('--config frontguard.stories.config.ts')}.`)}${h2(
+    )}${p(`Pick the second one with ${ic('--config frontguard.stories.config.ts')}, and add ${ic('frontguard-stories-report')} to ${ic('.gitignore')}. With ${ic('project')}, the stories have baselines of their own, which nothing done with the first config can change.`)}${h2(
       'Make new baselines',
     )}${p(
       `Do not copy the pictures from ${ic('.lostpixel/baseline')}. ${a('/docs/quick-start#approve-your-pages', 'Save new ones')} while your app looks right. Frontguard cannot take over approvals from Lost Pixel.`,
@@ -1972,7 +2305,7 @@ export function createStorageStatePlugin(options: StorageStateOptions): Frontgua
       ['', 'Frontguard', 'Argos'],
       [
         ['Where you review', 'In an HTML report on your machine', 'In a web app, with checks on GitHub and GitLab'],
-        ['Account', 'None', 'Needed, or a server you host yourself'],
+        ['Account', 'None', 'Needed. You can host it yourself, but that is not officially supported'],
         ['Baselines', 'On a branch of your repository', 'In Argos'],
         ['Unsteady pages', 'Freeze, block or hide what moves', 'Stabilizes pages before the screenshot'],
         ['AI review', 'Optional, with your own key', 'Not built in'],
@@ -1981,7 +2314,7 @@ export function createStorageStatePlugin(options: StorageStateOptions): Frontgua
       'your team wants to review and approve together in a web app that somebody else runs. Frontguard has nothing like it today.',
     )}${h2('Choose Frontguard if')}${p(
       'you want no account and no uploads, or you want a coding agent to read the results on your machine.',
-    )}${p(`${a('/comparisons', 'Compare all six tools')}`)}`,
+    )}${p('<a class="fg-link-alone" href="/comparisons">Compare all six tools</a>')}`,
   ),
 
   makeArticle(
@@ -2002,7 +2335,7 @@ export function createStorageStatePlugin(options: StorageStateOptions): Frontgua
       'you want many browsers without running them yourself, and a mature review tool for a larger team. Frontguard has neither.',
     )}${h2('Choose Frontguard if')}${p(
       'your pages must not leave your own machines, or you do not want to count screenshots.',
-    )}${p(`${a('/comparisons', 'Compare all six tools')}`)}`,
+    )}${p('<a class="fg-link-alone" href="/comparisons">Compare all six tools</a>')}`,
   ),
 
   makeArticle(
@@ -2023,7 +2356,7 @@ export function createStorageStatePlugin(options: StorageStateOptions): Frontgua
       'your design system lives in Storybook, and designers should look at it and comment in the browser.',
     )}${h2('Choose Frontguard if')}${p(
       `you mostly care about the pages of your app, or you want to check your ${a('/docs/integrations/storybook', 'Storybook')} without uploading it.`,
-    )}${p(`${a('/comparisons', 'Compare all six tools')}`)}`,
+    )}${p('<a class="fg-link-alone" href="/comparisons">Compare all six tools</a>')}`,
   ),
 
   makeArticle(
@@ -2042,6 +2375,10 @@ export function createStorageStatePlugin(options: StorageStateOptions): Frontgua
         ['pull-requests: write', 'Only for comments', 'To leave a comment on the pull request.'],
         ['contents: write', 'Only to save baselines', 'To push the frontguard-baselines branch.'],
       ],
+    )}${h2('Several jobs')}${p(
+      `When more than one job checks a pull request, for example one per app, give each a ${ic('comment-key')}. It gets its own comment, and its report is called ${ic('frontguard-report-KEY')}. The jobs of a matrix are numbered for you.`,
+    )}${p(
+      `Two apps in one repository also need baselines of their own. Set ${ic('project')} to a different name in each config, and save the baselines of each app again. If you moved an app and Frontguard still refuses to save, set it as well.`,
     )}${h2('How it behaves')}${p('The Action is the repo-root action.yml. It works like this:')}${list([
       `A normal checkout does not bring the baselines, so the Action fetches ${ic('frontguard-baselines')} itself.`,
       `New baselines require the workflow to push that branch, in a run you start for it.`,
@@ -2069,7 +2406,7 @@ $ mv packages/cli/docker/frontguard-cli-*.tgz packages/cli/docker/frontguard-cli
 $ docker build --platform linux/amd64 -t frontguard/render:0.3.0 packages/cli/docker
 $ docker image inspect frontguard/render:0.3.0`,
     )}${p('The image is not yet published, so Docker cannot download it for you.')}${h2('Use it')}${p(
-      `In your own project, add ${ic('--docker')}. An app on ${ic('localhost')} is reached from inside the container without changing your config.`,
+      `In your own project, add ${ic('--docker')}. An app on ${ic('localhost')} is reached from inside the container without changing your config. The container also gets the variables that name the preview and the pull request, among them ${ic('GITHUB_TOKEN')}, so only use an image you built or trust.`,
     )}${code('terminal', `$ npx -p @frontguard/cli frontguard run --docker`)}`,
   ),
 
@@ -2085,25 +2422,25 @@ $ docker image inspect frontguard/render:0.3.0`,
     )}${h2('What it is')}${p(
       `It lives in ${ic('packages/cloud-api')} and is made for Cloudflare Workers, with D1 for data and R2 for pictures. Tools that use it read its address and a key from the environment:`,
     )}${code(
-      '.env',
-      `FRONTGUARD_API_URL=https://your-frontguard-api.example.com
-FRONTGUARD_API_KEY=fg_live_your_token_here`,
+      'terminal',
+      `$ export FRONTGUARD_API_URL=https://your-frontguard-api.example.com
+$ export FRONTGUARD_API_KEY=fg_your_key_here`,
     )}${h2('Endpoints')}${p(
-      `All but the first need the key as a bearer token. The full description is in ${a('/openapi.json', 'openapi.json')}.`,
+      `These are the main ones. ${ic('/health')} and ${ic('/openapi.json')} are open; the rest need the key as a bearer token. The full description is in ${a('/openapi.json', 'openapi.json')}.`,
     )}${reference(
       ['Endpoint', 'What it does'],
       [
-        ['GET /health', 'Says whether the service and its database work.'],
-        ['POST /v1/run', 'Submits a run. It is processed later.'],
+        ['GET /health', 'Says whether the service runs. It does not check the database.'],
+        ['POST /v1/run', `Submits a run. It is processed later. Send an ${ic('Idempotency-Key')} header, and a retry does not start a second one.`],
         ['GET /v1/runs', 'Lists your recent runs.'],
         ['GET /v1/runs/{id}', 'Returns one run with the result of each page.'],
-        ['DELETE /v1/runs/{id}', 'Deletes a run and tries to delete its screenshots.'],
+        ['DELETE /v1/runs/{id}', 'Deletes a run and its screenshots. If a screenshot cannot be deleted, the run stays and the answer is 503. Send it again.'],
         ['GET /v1/reports/{id}', 'Returns the HTML report of a finished run.'],
         [
           'POST /v1/baselines/{runId}/approve',
-          'Records that a run was approved. It does not change the baselines in git.',
+          'Approves a run and makes its screenshots the baselines of the API. It does not change the baselines in git.',
         ],
-        ['GET /v1/usage', 'Returns the runs and screenshots of this month.'],
+        ['GET /v1/usage', `Returns the runs and screenshots of this month. ${ic('teamId')} chooses a team.`],
         ['POST /v1/cas/check', 'Says which of these pictures it already has.'],
         ['PUT /v1/cas/blobs/{sha256}', 'Stores a picture under its checksum.'],
         ['GET /v1/cas/blobs/{sha256}', 'Returns a picture.'],
@@ -2120,7 +2457,7 @@ FRONTGUARD_API_KEY=fg_live_your_token_here`,
     `${lead(
       `You do not need a server for Frontguard. The CLI, the Playwright plugin and the MCP server work on your own machine. This page is about hosting the optional ${a('/docs/guides/cloud-api', 'Cloud API')}.`,
     )}${h2('Where it stands')}${p(
-      'There is no supported way to host it yet. The repository has a Docker Compose file, but nobody has confirmed that it works from a clean checkout. The image that takes the screenshots is not published either.',
+      'There is no supported way to host it yet. The repository has a Docker Compose file on Node.js 26. It updates the database and starts the schedule when the container starts, but nobody has confirmed that it works from a clean checkout. The image that takes the screenshots is not published either.',
     )}${h2('What it is made of')}${table(
       ['Part', 'Where', 'Built on'],
       [
@@ -2145,7 +2482,7 @@ FRONTGUARD_API_KEY=fg_live_your_token_here`,
     )}${p(
       `${ic('DEPLOY_PRIME_URL')} is what Netlify calls it in its own builds. In another CI, put the address there yourself.`,
     )}${h2('The plugin')}${p(
-      `It is pre-release and not a verified marketplace plugin. It also needs a ${a('/docs/guides/cloud-api', 'Cloud API')}, and there is no working hosted default. The source is in ${ic('integrations/netlify')}.`,
+      `It is pre-release and not a verified marketplace plugin. It runs after the deploy, so it cannot stop one. It sets a status on the commit, ${ic('frontguard/netlify/&lt;site name&gt;')}, which your branch protection can require. The settings ${ic('projectId')}, ${ic('teamId')} and ${ic('waitMinutes')} say where the run belongs and how long to wait. A site that is not on GitHub needs a project id, and so does each of several sites built from one repository. It also needs a ${a('/docs/guides/cloud-api', 'Cloud API')}, and there is no working hosted default. The source is in ${ic('integrations/netlify')}.`,
     )}`,
   ),
 
@@ -2200,7 +2537,7 @@ createServer(async (req, res) =&gt; {
     )}${p(
       'It only listens on your own machine. A message that fails is not sent again, so do not make this your only alarm.',
     )}${h2('The Slack app')}${p(
-      `It is pre-release and not a verified marketplace app. It is meant to check a page when you type ${ic('/frontguard status')} and its address in a channel. For that it needs a ${a('/docs/guides/cloud-api', 'Cloud API')}, and there is no working hosted default. The source is in ${ic('integrations/slack-app')}.`,
+      `It is pre-release and not a verified marketplace app. It is meant to check a page when you type ${ic('/frontguard status')} and its address in a channel. Every workspace needs a key of its own, for a ${a('/docs/guides/cloud-api', 'Cloud API')}, and there is no working hosted default. The source is in ${ic('integrations/slack-app')}.`,
     )}`,
   ),
 
@@ -2214,7 +2551,7 @@ createServer(async (req, res) =&gt; {
       'terminal',
       `${npmFetch('$ ')}$ npx -p @frontguard/cli frontguard run --url https://my-app-git-my-branch.vercel.app`,
     )}${h2('The integration')}${p(
-      `It is pre-release and not a verified marketplace integration. It also needs a ${a('/docs/guides/cloud-api', 'Cloud API')}, and there is no working hosted default. The source is in ${ic('integrations/vercel')}.`,
+      `It is pre-release and not a verified marketplace integration. It runs on Cloudflare Workers, checks previews only, and needs one key per installation. A site that is not on GitHub also needs a project id, and so does each of several Vercel projects built from one repository. It also needs a ${a('/docs/guides/cloud-api', 'Cloud API')}, and there is no working hosted default. The source is in ${ic('integrations/vercel')}.`,
     )}`,
   ),
 
@@ -2225,14 +2562,12 @@ createServer(async (req, res) =&gt; {
     `${note(
       'Pre-release.',
       `This is source code, not a verified marketplace app. Use ${a('/docs/guides/github-actions', 'GitHub Actions')}, which does the same job today.`,
-    )}${lead('The app is meant to check pull requests without a workflow file. It does not do that yet.')}${h2(
-      'What is missing',
+    )}${lead('The app is meant to check the preview of a pull request without a workflow file. Nobody runs it yet.')}${h2(
+      'What to know first',
     )}${list([
       'It needs a Cloud API, and we do not run one.',
-      'If the preview goes live after the pull request was opened, the check keeps waiting.',
-      'It does not pass on your config, or which project the baselines belong to.',
-      'The workflow it suggests for a new repository does not start your app.',
-      'Approving records that you did, but does not change a baseline.',
+      `It reads ${ic('.github/frontguard.yml')}, ${ic('frontguard.config.json')} or the ${ic('frontguard')} key of ${ic('package.json')}. It never runs a config written in TypeScript or JavaScript. A ${ic('projectId')} there keeps two apps in one repository apart. One that does not exist is refused. When several projects deploy the same commit, ${ic('previewMatch')} names the environment or the host to test, for example ${ic('"*web*"')}, with the quotes.`,
+      'Approving a run changes the baselines in the Cloud API, not the ones in git. Run the check on GitHub again after it.',
     ])}${p(`The source is in ${ic('integrations/github-app')}.`)}`,
   ),
 
@@ -2243,8 +2578,9 @@ createServer(async (req, res) =&gt; {
     `${lead(
       'We ran Frontguard on five open source apps to see whether it raises false alarms. This is what came out, and what it does not tell you.',
     )}${table(
-      ['June 20, 2026', 'Result'],
+      ['What we measured', 'Result'],
       [
+        ['Date', 'June 20, 2026'],
         ['Apps that started', '2 / 5'],
         ['Page rechecks that finished', '39 / 43'],
         ['False alarms among those', '0'],
@@ -2274,7 +2610,7 @@ createServer(async (req, res) =&gt; {
     )}${h2('Packages')}${table(
       ['Package', 'What it is'],
       [
-        [ic('@frontguard/cli'), `The ${ic('frontguard')} command, with six plugins built in.`],
+        [ic('@frontguard/cli'), `The ${ic('frontguard')} command, with six ${a('/docs/guides/custom-plugins', 'plugins')} built in.`],
         [ic('@frontguard/playwright'), `${ic('visualTest')} for your Playwright tests.`],
         [ic('@frontguard/mcp'), 'The server for coding agents. Six tools to read, and two to write that are off.'],
         [ic('create-frontguard-plugin'), 'Starts a new plugin from a template.'],
@@ -2296,5 +2632,3 @@ export const navGroups = articles.reduce<{ label: string; ids: string[] }[]>((gr
 }, [])
 
 export const DOC_SLUGS: readonly string[] = articles.map((article) => article.id)
-
-export const FIRST_DOC_SLUG = 'index'

@@ -1,17 +1,19 @@
 /**
- * The baseline gate must audit the URL capture opened. A hosted Ladle or
- * Histoire preview keeps its directory; a normal route does not.
+ * The baseline gate must audit the URL capture opened. A hosted Storybook,
+ * Ladle or Histoire keeps its directory; a normal route does not.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PluginContext } from '../../src/core/plugins.js';
 import type { FrontguardConfig, ScreenshotResult } from '../../src/core/types.js';
 
 const goto = vi.hoisted(() => vi.fn(async () => undefined));
+const route = vi.hoisted(() => vi.fn(async (_matches: (url: URL) => boolean) => undefined));
 
 vi.mock('playwright', () => ({
   chromium: {
     launch: async () => ({
       newContext: async () => ({
+        route,
         newPage: async () => ({ goto, waitForSelector: async () => undefined }),
         close: async () => undefined,
       }),
@@ -72,7 +74,20 @@ describe('accessibility audit URL', () => {
     ]);
   });
 
-  it('keeps a normal route and a Storybook iframe on the URL capture uses', async () => {
+  // R-942: a chat widget that never stops loading would hold up the audit.
+  it('leaves out what blockUrls names for the project and for the page', async () => {
+    const plugin = createAccessibilityPlugin();
+    const ctx = context('https://example.com');
+    ctx.config.blockUrls = ['**/chat/**'];
+    await plugin.setup!(ctx);
+    const page = shot('/pricing', 'config');
+    page.route.blockUrls = ['ads.example.net'];
+    await plugin.afterRender!([page], ctx);
+    const blocked = route.mock.calls[0][0];
+    expect(['https://example.com/chat/poll', 'https://ads.example.net/a.js', 'https://example.com/app.js'].map((url) => blocked(new URL(url)))).toEqual([true, true, false]);
+  });
+
+  it('opens a normal route and a Storybook iframe where the capture does', async () => {
     const plugin = createAccessibilityPlugin();
     const ctx = context('https://example.com/components');
     await plugin.setup!(ctx);
@@ -82,8 +97,8 @@ describe('accessibility audit URL', () => {
     );
 
     expect(goto.mock.calls.map((call) => call[0])).toEqual([
-      'https://example.com/pricing',
-      'https://example.com/iframe.html?id=button--primary',
+      'https://example.com/components/pricing',
+      'https://example.com/components/iframe.html?id=button--primary',
     ]);
   });
 });

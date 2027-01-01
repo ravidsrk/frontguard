@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { useRef, type FocusEvent } from 'react'
 import { Link } from '@tanstack/react-router'
 import { REPO_URL } from '../lib/site'
 import { Shield } from './Shield'
@@ -29,6 +29,11 @@ function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
 export function Nav() {
   const menu = useRef<HTMLElement>(null)
   const closeMenu = () => menu.current?.hidePopover?.()
+  /** With Tab the focus goes on into the page, which the open menu would cover. */
+  const closeBehindFocus = (event: FocusEvent<HTMLElement>) => {
+    const next = event.relatedTarget
+    if (next && !event.currentTarget.contains(next) && next.getAttribute('popovertarget') !== 'site-menu') closeMenu()
+  }
 
   return (
     <header className="fg-nav">
@@ -50,7 +55,7 @@ export function Nav() {
           Menu
         </button>
       </div>
-      <nav ref={menu} id="site-menu" className="fg-nav-menu" aria-label="Menu" popover="auto">
+      <nav ref={menu} id="site-menu" className="fg-nav-menu" aria-label="Menu" popover="auto" onBlur={closeBehindFocus}>
         <NavLinks onNavigate={closeMenu} />
       </nav>
     </header>

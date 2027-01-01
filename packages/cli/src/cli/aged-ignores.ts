@@ -6,6 +6,7 @@
 
 import type { BrowserEngine, FrontguardConfig, IgnoreRule, RouteEntry } from '../core/types.js';
 import { resolveRouteModes } from '../core/config.js';
+import { routeNames } from '../discovery/page-names.js';
 
 export interface AgedIgnore {
   scope: string;
@@ -24,10 +25,6 @@ function ruleLabel(rule: IgnoreRule): string {
   const rect = rule.rect;
   const base = rule.selector ?? (rect ? `rect ${rect.x},${rect.y} ${rect.width}x${rect.height}` : 'ignore');
   return rule.description ? `${base} (${rule.description})` : base;
-}
-
-function rpath(entry: RouteEntry): string {
-  return typeof entry === 'string' ? entry : entry.path;
 }
 
 function routeViewports(entry: RouteEntry, config: FrontguardConfig): number[] {
@@ -67,8 +64,9 @@ export function collectAgedIgnores(
   const shotsKnown = routes.length > 0;
   const aged: AgedIgnore[] = [];
   const undated: UndatedIgnore[] = [];
-  const allShots = routes.map((entry) => ({
-    path: rpath(entry),
+  const names = routeNames(routes, config.baseUrl);
+  const allShots = routes.map((entry, i) => ({
+    path: names[i]!,
     viewports: routeViewports(entry, config),
     modes: resolveRouteModes(entry, config.modes),
   }));
@@ -94,10 +92,10 @@ export function collectAgedIgnores(
   };
 
   for (const rule of config.ignore) consider('global', rule, allShots);
-  for (const entry of routes) {
+  for (const [i, entry] of routes.entries()) {
     if (typeof entry === 'string' || !entry.ignore) continue;
-    const targets = [{ path: entry.path, viewports: routeViewports(entry, config), modes: resolveRouteModes(entry, config.modes) }];
-    for (const rule of entry.ignore) consider(entry.path, rule, targets);
+    const targets = [{ path: names[i]!, viewports: routeViewports(entry, config), modes: resolveRouteModes(entry, config.modes) }];
+    for (const rule of entry.ignore) consider(names[i]!, rule, targets);
   }
   return { aged, undated, shotsKnown };
 }
@@ -107,7 +105,7 @@ export function formatAgedIgnores(
   olderThanDays: number,
 ): string {
   const lines = [
-    `Ignore rules older than ${olderThanDays} days. One vendor account asked for this list. This command does not remove a rule.`,
+    `Ignore rules older than ${olderThanDays} days. This command does not remove a rule.`,
   ];
   if (!result.shotsKnown) {
     lines.push(

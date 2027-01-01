@@ -7,9 +7,9 @@
  */
 
 import { z } from 'zod';
-import { assertValidRunId, type CloudClient } from '../client/cloud.js';
+import { assertValidRunId, type CloudClient, type NotSaved } from '../client/cloud.js';
 
-export const acceptBaselineInputSchema = {
+export const acceptBaselineInputSchema = z.object({
   run_id: z
     .string()
     .min(3)
@@ -22,7 +22,7 @@ export const acceptBaselineInputSchema = {
     .describe(
       'Must be `true`. Set only after you have reviewed every regression returned by `list_regressions` for this run.',
     ),
-} as const;
+});
 
 export type AcceptBaselineInput = {
   run_id: string;
@@ -32,11 +32,14 @@ export type AcceptBaselineInput = {
 export interface AcceptBaselineResult {
   approved: boolean;
   runId: string;
+  /** Pictures that did not become baselines, because their pages were not compared, another reviewer rejected them or their new screenshots were not stored. */
+  notSaved?: NotSaved[];
 }
 
 export const acceptBaselineOutputSchema = z.object({
   approved: z.boolean(),
   runId: z.string(),
+  notSaved: z.array(z.object({ route: z.string(), viewport: z.number(), browser: z.string() })).optional().describe('Pictures that did not become baselines, because their pages were not compared, another reviewer rejected them or their new screenshots were not stored. Somebody has to look at them.'),
 });
 
 export async function acceptBaseline(
@@ -55,5 +58,5 @@ export async function acceptBaseline(
   }
   const runId = assertValidRunId(input.run_id);
   const res = await client.approveBaseline(runId);
-  return { approved: res.approved, runId: res.runId };
+  return { approved: res.approved, runId: res.runId, ...(res.notSaved?.length ? { notSaved: res.notSaved } : {}) };
 }

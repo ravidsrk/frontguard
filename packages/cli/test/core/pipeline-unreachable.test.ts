@@ -17,7 +17,8 @@ import {
   UnreachableBaseUrlError,
   runPipeline,
 } from '../../src/core/pipeline.js';
-import { isOutOfMemoryError, MissingBaselinesError, MissingBrowserError } from '../../src/core/pipeline-errors.js';
+import { isOutOfMemoryError, MissingBaselinesError, MissingBrowserError, pagesNotFound, SetupError } from '../../src/core/pipeline-errors.js';
+import { discoverRoutes } from '../../src/discovery/crawler.js';
 import { renderPages } from '../../src/render/playwright.js';
 import { createReporter } from '../../src/report/factory.js';
 import { HTMLReporter } from '../../src/report/html.js';
@@ -194,6 +195,145 @@ describe('runPipeline: unreachable base URL', () => {
   }, 30_000);
 });
 
+// R-834
+describe('runPipeline: the search for pages fails', () => {
+  it.each([
+    ['cannot start', 'http://elsewhere.test/', 'differs from baseUrl origin'],
+    ['meets a server that fails', '/', 'Server returned 500'],
+  ])('stops, because new pages would be missed, when it %s', async (_what, startUrl, message) => {
+    const app = createHttpServer((_req, res) => res.writeHead(500).end());
+    await new Promise<void>((done) => app.listen(0, '127.0.0.1', done));
+    try {
+      const reporter = recordingReporter();
+      const run = runPipeline(testConfig({ baseUrl: `http://127.0.0.1:${(app.address() as AddressInfo).port}`, discover: { startUrl, maxDepth: 1, maxRoutes: 5, exclude: [] } }), reporter);
+      await expect(run).rejects.toThrow(message);
+      await expect(run).rejects.toThrow('nothing was checked');
+      await expect(run).rejects.toBeInstanceOf(SetupError);
+      expect(reporter.stages.some((s) => s.stage === 'render')).toBe(false);
+    } finally {
+      app.close();
+    }
+  }, 30_000);
+});
+
+it('has no color codes in the reason, which can go to a file', () => {
+  expect(pagesNotFound(new Error('Timeout 5ms exceeded.\u001b[2m  - navigating\u001b[22m')).message).toBe('The pages could not be found, so nothing was checked. Timeout 5ms exceeded.  - navigating');
+});
+
+// R-834, R-852 to R-854: a crawl that finds too few pages looks like a run that passes.
+describe('discoverRoutes: the links of the start page', () => {
+  const NEXT = '<a href="/new">New</a>';
+  const crawl = async (pages: Record<string, string>, pageTimeout = 20_000, slow: Record<string, number> = {}, more: Partial<FrontguardConfig> = {}): Promise<string[]> => {
+    const app = createHttpServer((req, res) => {
+      const address = req.url!.replace(/\?.*/, '');
+      const body = pages[address];
+      setTimeout(() => res.writeHead(body === undefined ? 404 : 200, { 'content-type': req.url!.endsWith('.js') ? 'text/javascript' : 'text/html' }).end(body), slow[address] ?? 0);
+    });
+    await new Promise<void>((done) => app.listen(0, '127.0.0.1', done));
+    try {
+      return (await discoverRoutes(testConfig({ baseUrl: `http://127.0.0.1:${(app.address() as AddressInfo).port}`, pageTimeout, discover: { startUrl: '/', maxDepth: 1, maxRoutes: 5, exclude: [] }, ...more }))).map(({ path }) => path);
+    } finally {
+      app.closeAllConnections();
+      app.close();
+    }
+  };
+
+  it('are read when the page needs longer than ten seconds, each time', async () => {
+    expect(await crawl({ '/': `<script src="/s.js"></script>${NEXT}`, '/s.js': '', '/new': 'New' }, 20_000, { '/s.js': 10_500 })).toEqual(['/', '/new']);
+  }, 40_000);
+
+  it.each([
+    ['sends the browser on with a tag', '<meta http-equiv="refresh" content="0;url=/en/">'],
+    ['sends the browser on with a script', "<script>setTimeout(() => location.replace('/en/'), 60)</script>"],
+    ['draws them after a script', "<script type=module>await import('/late.js')</script>"],
+    ['draws them after a request', "<script>fetch('/en/').then((r) => r.text()).then((text) => setTimeout(() => { document.body.innerHTML = text; }, 30))</script>"],
+  ])('are read when the page %s', async (_what, html) => {
+    const pages = { '/': `<body>${html}</body>`, '/en/': NEXT, '/late.js': `document.body.innerHTML = '${NEXT}'`, '/new': 'New' };
+    for (let i = 0; i < 3; i++) expect(await crawl(pages, 20_000, { '/en/': 80, '/late.js': 80 })).toContain('/new');
+  }, 40_000);
+
+  // R-880, R-881, R-884
+  const POLL = "<script>(async () => { for (;;) await fetch('/poll?' + Math.random()); })()</script>";
+  it('are read without waiting for what blockUrls names', async () => {
+    const from = Date.now();
+    expect(await crawl({ '/': POLL + NEXT, '/new': POLL, '/poll': '' }, 20_000, { '/poll': 60_000 }, { blockUrls: ['/poll'] })).toEqual(['/', '/new']);
+    expect(Date.now() - from).toBeLessThan(6_000);
+  }, 40_000);
+
+  it('are read once a page has loaded for as long as a capture may take, with a warning, and later pages wait two seconds', async () => {
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {});
+    const from = Date.now();
+    expect(await crawl({ '/': `<script>fetch('/poll')</script>${NEXT}<a href="/b">B</a>`, '/new': "<script>fetch('/poll')</script>", '/b': "<script>fetch('/poll')</script>", '/poll': '' }, 4_000, { '/poll': 60_000 })).toEqual(['/', '/new', '/b']);
+    expect(Date.now() - from).toBeLessThan(11_000);
+    expect(warn.mock.calls.map(String)).toContain('/new, /b still loaded it too when their links were read, so links can be missing');
+    expect(warn.mock.calls.map(String).filter((line) => /^\/ still loads http:.*\/poll\. Links that appear only after that are not found\. .*blockUrls/.test(line))).toHaveLength(1);
+  }, 40_000);
+
+  // R-898: apps can have one address for all of their data.
+  it('are read on the pages after one whose request was slow', async () => {
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {});
+    const app = createHttpServer((req, res) => {
+      const { pathname, searchParams } = new URL(req.url!, 'http://x');
+      const from = searchParams.get('from');
+      if (pathname === '/data') return void setTimeout(() => res.end(from === '/' ? ['slow', 'a', 'b', 'c'].map((name) => `<a href="/${name}">${name}</a>`).join('') : `<a href="${from}/more">more</a>`), from === '/slow' ? 60_000 : 300);
+      res.setHeader('content-type', 'text/html').end(/more/.test(pathname) ? 'More' : `<body><h1>Loading</h1><script>fetch('/data?from=${pathname}').then((r) => r.text()).then((text) => { document.body.innerHTML = text; })</script>`);
+    });
+    await new Promise<void>((done) => app.listen(0, '127.0.0.1', done));
+    try {
+      const found = await discoverRoutes(testConfig({ baseUrl: `http://127.0.0.1:${(app.address() as AddressInfo).port}`, pageTimeout: 4_000, discover: { startUrl: '/', maxDepth: 2, maxRoutes: 20, exclude: [] } }));
+      expect(found.map(({ path }) => path)).toEqual(['/', '/slow', '/a', '/b', '/c', '/a/more', '/b/more', '/c/more']);
+      expect(warn).toHaveBeenCalledTimes(1);
+    } finally {
+      app.closeAllConnections();
+      app.close();
+    }
+  }, 40_000);
+
+  // R-899: Chrome can leave out the idle callback of a page that has painted.
+  it('are read soon after the data of a page is there', async () => {
+    const page = "<body><h1>Loading</h1><script>fetch('/data').then((r) => r.text()).then((text) => { document.body.innerHTML = text; })</script>";
+    const links = Array.from({ length: 12 }, (_, i) => `/p${i}`);
+    const from = Date.now();
+    await crawl({ '/': `${links.map((link) => `<a href="${link}">p</a>`).join('')}`, ...Object.fromEntries(links.map((link) => [link, page])), '/data': 'Data' }, 20_000, { '/data': 60 }, { discover: { startUrl: '/', maxDepth: 1, maxRoutes: 20, exclude: [] } });
+    expect(Date.now() - from).toBeLessThan(12_000);
+  }, 40_000);
+
+  // R-902
+  it('are read while the page asks for news all the time', async () => {
+    const from = Date.now();
+    expect(await crawl({ '/': `<script>setInterval(() => fetch('/news'), 200)</script>${NEXT}`, '/new': 'New', '/news': '' })).toEqual(['/', '/new']);
+    expect(Date.now() - from).toBeLessThan(12_000);
+  }, 40_000);
+
+  it('are read after a script that keeps a slow machine busy', async () => {
+    const busy = "<script>addEventListener('DOMContentLoaded', () => setTimeout(() => { const end = Date.now() + 900; while (Date.now() < end); fetch('/en/').then((r) => r.text()).then((text) => { document.body.innerHTML = text; }); }, 80))</script>";
+    expect(await crawl({ '/': '<a href="/a">A</a>', '/a': `<body>${busy}</body>`, '/en/': NEXT, '/new': 'New' }, 20_000, {}, { discover: { startUrl: '/', maxDepth: 2, maxRoutes: 5, exclude: [] } })).toContain('/new');
+  }, 40_000);
+
+  // R-883
+  it('leave out a page that a script sends to another site', async () => {
+    const other = createHttpServer((_req, res) => res.setHeader('content-type', 'text/html').end('<h1>Shop</h1>'));
+    await new Promise<void>((done) => other.listen(0, '127.0.0.1', done));
+    try {
+      expect(await crawl({ '/': `<a href="/out">Out</a>${NEXT}`, '/out': `<script>setTimeout(() => location.replace('http://127.0.0.1:${(other.address() as AddressInfo).port}/'), 50)</script>`, '/new': 'New' })).toEqual(['/', '/new']);
+    } finally {
+      other.closeAllConnections();
+      other.close();
+    }
+  }, 40_000);
+
+  it('are missed when the page goes to another site by itself, so that is an error', async () => {
+    const other = createHttpServer((_req, res) => res.setHeader('content-type', 'text/html').end('<h1>Sign in</h1>'));
+    await new Promise<void>((done) => other.listen(0, '127.0.0.1', done));
+    try {
+      await expect(crawl({ '/': `<script>setTimeout(() => location.replace('http://127.0.0.1:${(other.address() as AddressInfo).port}/'), 60)</script>` })).rejects.toThrow('redirected off-origin');
+    } finally {
+      other.closeAllConnections();
+      other.close();
+    }
+  }, 40_000);
+});
+
 describe('renderPages: setup problems', () => {
   afterEach(() => vi.restoreAllMocks());
 
@@ -258,7 +398,7 @@ describe('runPipeline: no baselines in CI', () => {
   afterEach(() => vi.restoreAllMocks());
 
   it('stops with one error before it takes screenshots', async () => {
-    const missing = new MissingBaselinesError('frontguard-baselines');
+    const missing = new MissingBaselinesError('frontguard-baselines', 'origin');
     vi.spyOn(GitOrphanStorage.prototype, 'init').mockRejectedValue(missing);
     const launch = vi.spyOn(chromium, 'launch');
     const reporter = recordingReporter();
@@ -314,7 +454,7 @@ describe('runPipeline: a run that cannot start, when someone waits for the resul
   });
 
   it('gives missing baselines as the reason for every shot', async () => {
-    vi.spyOn(GitOrphanStorage.prototype, 'init').mockRejectedValue(new MissingBaselinesError('frontguard-baselines'));
+    vi.spyOn(GitOrphanStorage.prototype, 'init').mockRejectedValue(new MissingBaselinesError('frontguard-baselines', 'origin'));
     const launch = vi.spyOn(chromium, 'launch');
     const reporter = { ...recordingReporter(), needsResult: true, onComplete: vi.fn() };
 
@@ -329,15 +469,15 @@ describe('runPipeline: a run that cannot start, when someone waits for the resul
     expect(reporter.stages).toContainEqual({ stage: 'compare', phase: 'complete', detail: 'Failed: nothing to compare' });
   });
 
-  it('knows who waits: scripts and pull requests do, a person at the terminal does not', () => {
+  it('knows who waits: scripts and pull requests do, a person at the terminal does not', async () => {
     vi.stubEnv('GITHUB_ACTIONS', '');
-    expect(new HTMLReporter(createReporter('json')).needsResult).toBe(true);
-    expect(new HTMLReporter(createReporter('console')).needsResult).toBeFalsy();
+    expect(new HTMLReporter(await createReporter('json')).needsResult).toBe(true);
+    expect(new HTMLReporter(await createReporter('console')).needsResult).toBeFalsy();
 
     vi.stubEnv('GITHUB_ACTIONS', 'true');
     vi.stubEnv('GITHUB_TOKEN', 'token');
     vi.stubEnv('GITHUB_REPOSITORY', 'acme/shop');
     vi.stubEnv('GITHUB_REF', 'refs/pull/7/merge');
-    expect(new HTMLReporter(createReporter('console')).needsResult).toBe(true);
+    expect(new HTMLReporter(await createReporter('console')).needsResult).toBe(true);
   });
 });

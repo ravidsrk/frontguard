@@ -11,10 +11,18 @@
  * @module webhook
  */
 
+import { verdictTitle } from '@frontguard/cloud-api/outcome';
+import type { LeftCommit } from './run.js';
+import type { RunRequest } from './state.js';
+
 /** Subset of a GitHub `pull_request` webhook payload we consume. */
 export interface PullRequestEvent {
   action: string;
   number: number;
+  /** The head before a push (`synchronize`). */
+  before?: string;
+  /** What an `edited` pull request was before. */
+  changes?: { base?: unknown };
   pull_request: {
     head: {
       sha: string;
@@ -27,7 +35,7 @@ export interface PullRequestEvent {
     };
     html_url: string;
   };
-  repository: { name: string; owner: { login: string }; full_name: string };
+  repository: { id?: number; name: string; owner: { login: string }; full_name: string };
   installation?: { id: number };
 }
 
@@ -36,19 +44,30 @@ export interface InstallationEvent {
   action: string;
   installation: { id: number; account: { login: string } };
   repositories?: Array<{ name: string; full_name: string }>;
+  /** Sent instead by `installation_repositories`. */
+  repositories_added?: Array<{ name: string; full_name: string }>;
 }
 
-/** A decision about a pull_request event. */
-export interface PrDecision {
-  trigger: boolean;
-  reason: string;
-  commitSha?: string;
-  prNumber?: number;
-  owner?: string;
-  repo?: string;
-  baseRef?: string;
-  installationId?: number;
+/** What a `check_run` or `check_suite` webhook says about a commit. */
+interface CheckedCommit {
+  head_sha: string;
+  /** Empty for pull requests from forks. */
+  pull_requests?: Array<{ number: number; head: { ref: string }; base: { ref: string } }>;
 }
+
+/** Subset of a `check_run` or `check_suite` webhook payload. */
+export interface RerunEvent {
+  action: string;
+  check_run?: CheckedCommit;
+  check_suite?: CheckedCommit;
+  repository: { id?: number; name: string; owner: { login: string } };
+  installation?: { id: number };
+}
+
+/** A decision about an event that may start a run. */
+export type PrDecision =
+  | { trigger: false; reason: string }
+  | { trigger: true; reason: string; request: RunRequest; /** Start only in the place of a check that waits. */ onlyIfWaiting?: boolean };
 
 /**
  * Verifies a GitHub webhook signature (`x-hub-signature-256: sha256=<hmac>`).
@@ -100,14 +119,14 @@ export interface DecidePullRequestOptions {
 }
 
 /**
- * Returns true if the pull request originates from a fork or has missing/null
- * head repository metadata (e.g. a deleted fork).
+ * Returns true if the pull request comes from another repository, or does not say which one
+ * (e.g. a deleted fork). The `fork` field of the payload is no help: it also holds for the pull
+ * requests within a repository that was itself forked from another.
  */
 export function isForkPullRequest(event: PullRequestEvent): boolean {
   const pr = event.pull_request;
   const headRepo = pr?.head?.repo;
   if (!headRepo) return true;
-  if (headRepo.fork === true) return true;
   const baseFullName = (pr.base?.repo?.full_name ?? event.repository?.full_name ?? '').toLowerCase();
   const headFullName = (headRepo.full_name ?? '').toLowerCase();
   if (!baseFullName || !headFullName) return true;
@@ -121,7 +140,9 @@ export function decidePullRequest(
   event: PullRequestEvent,
   options: DecidePullRequestOptions = {},
 ): PrDecision {
-  if (!TRIGGER_ACTIONS.includes(event.action)) {
+  // Its configuration is on the base branch.
+  const newBase = event.action === 'edited' && event.changes?.base !== undefined;
+  if (!TRIGGER_ACTIONS.includes(event.action) && !newBase) {
     return { trigger: false, reason: `Ignored PR action: ${event.action}` };
   }
   const pr = event.pull_request;
@@ -134,12 +155,56 @@ export function decidePullRequest(
   return {
     trigger: true,
     reason: `PR #${event.number} ${event.action}`,
-    commitSha: pr.head.sha,
-    prNumber: event.number,
-    owner: event.repository.owner.login,
-    repo: event.repository.name,
-    baseRef: pr.base.ref,
-    installationId: event.installation?.id,
+    ...(newBase ? { onlyIfWaiting: true } : {}),
+    request: {
+      commitSha: pr.head.sha,
+      branch: pr.head.ref,
+      prNumber: event.number,
+      owner: event.repository.owner.login,
+      repo: event.repository.name,
+      baseRef: pr.base.ref,
+      installationId: event.installation?.id,
+      repositoryId: event.repository.id,
+    },
+  };
+}
+
+/** The commit that a pull request leaves behind when it is closed or gets a new one. */
+export function decideLeftCommit(event: PullRequestEvent): LeftCommit | null {
+  const head = event.pull_request?.head?.sha;
+  const [commitSha, reason] =
+    event.action === 'closed'
+      ? [head, 'The pull request was closed before a preview of this commit was deployed.']
+      : event.action === 'synchronize' && event.before !== head
+        ? [event.before, 'A newer commit came before a preview of this one was deployed.']
+        : [];
+  if (!commitSha || !reason) return null;
+  return { owner: event.repository.owner.login, repo: event.repository.name, commitSha, prNumber: event.number, reason };
+}
+
+/** Decides whether somebody pressed "Re-run" on a check of a pull request. */
+export function decideRerun(event: RerunEvent): PrDecision {
+  if (event.action !== 'rerequested') {
+    return { trigger: false, reason: `Ignored check action: ${event.action}` };
+  }
+  const commit = event.check_run ?? event.check_suite;
+  const pr = commit?.pull_requests?.[0];
+  if (!commit?.head_sha || !pr) {
+    return { trigger: false, reason: 'No pull request of this repository belongs to the check' };
+  }
+  return {
+    trigger: true,
+    reason: `PR #${pr.number} re-run`,
+    request: {
+      commitSha: commit.head_sha,
+      branch: pr.head.ref,
+      prNumber: pr.number,
+      owner: event.repository.owner.login,
+      repo: event.repository.name,
+      baseRef: pr.base.ref,
+      installationId: event.installation?.id,
+      repositoryId: event.repository.id,
+    },
   };
 }
 
@@ -149,7 +214,7 @@ export interface InstallationDecision {
   reason: string;
   installationId?: number;
   account?: string;
-  /** Repos explicitly listed in the payload (may be empty → list via API). */
+  /** Repos listed in the payload. Without them the API is asked. */
   repositories?: Array<{ name: string; full_name: string }>;
 }
 
@@ -175,7 +240,7 @@ export function decideInstallation(event: InstallationEvent): InstallationDecisi
     reason: `Installation ${event.action}`,
     installationId: event.installation.id,
     account: event.installation.account?.login,
-    repositories: event.repositories,
+    repositories: event.repositories_added ?? event.repositories,
   };
 }
 
@@ -189,9 +254,18 @@ export interface CheckRunInput {
   conclusion?: CheckConclusion;
   regressions?: number;
   warnings?: number;
+  /** Snapshots that could not be compared. */
+  errors?: number;
   total?: number;
   detailsUrl?: string;
+  /** Replace the generated texts. */
+  title?: string;
+  summary?: string;
+  /** Added below the summary. */
+  note?: string;
 }
+
+export const CHECK_NAME = 'Frontguard Visual Regression';
 
 /**
  * Builds a GitHub Check Run API payload from a run summary.
@@ -199,34 +273,32 @@ export interface CheckRunInput {
  */
 export function buildCheckRunPayload(input: CheckRunInput): Record<string, unknown> {
   const base: Record<string, unknown> = {
-    name: 'Frontguard Visual Regression',
+    name: CHECK_NAME,
     head_sha: input.commitSha,
     status: input.status,
   };
   if (input.detailsUrl) base.details_url = input.detailsUrl;
 
   if (input.status === 'completed') {
-    const regressions = input.regressions ?? 0;
-    const warnings = input.warnings ?? 0;
+    const { regressions = 0, warnings = 0, errors = 0, total = 0 } = input;
     const conclusion: CheckConclusion =
-      input.conclusion ?? (regressions > 0 ? 'failure' : warnings > 0 ? 'neutral' : 'success');
+      input.conclusion ?? (regressions + errors > 0 ? 'failure' : warnings > 0 ? 'neutral' : 'success');
     base.conclusion = conclusion;
     base.completed_at = new Date().toISOString();
+    const title = verdictTitle({ regressions, errors, warnings, conclusion: input.conclusion === 'action_required' ? undefined : input.conclusion });
+    const summary =
+      `Frontguard tested ${total} ${total === 1 ? 'screenshot' : 'screenshots'}.\n\n` +
+      `- ❌ Regressions: ${regressions}\n` +
+      `- ⚠️ Warnings: ${warnings}\n` +
+      `- 🚫 Not compared: ${errors}\n` +
+      `- ✅ Passed: ${Math.max(0, total - regressions - warnings - errors)}`;
     base.output = {
-      title:
-        regressions > 0
-          ? `${regressions} visual regression(s) detected`
-          : warnings > 0
-            ? `${warnings} visual change(s) to review`
-            : 'No visual regressions',
-      summary:
-        `Frontguard tested ${input.total ?? 0} page(s).\n\n` +
-        `- ❌ Regressions: ${regressions}\n` +
-        `- ⚠️ Warnings: ${warnings}\n` +
-        `- ✅ Passed: ${Math.max(0, (input.total ?? 0) - regressions - warnings)}`,
+      title: input.title ?? (conclusion === 'action_required' ? 'Visual check did not run' : title),
+      summary: [input.summary || summary, input.note].filter(Boolean).join('\n\n'),
     };
   } else {
-    base.started_at = new Date().toISOString();
+    if (input.status === 'in_progress') base.started_at = new Date().toISOString();
+    if (input.title) base.output = { title: input.title, summary: input.summary ?? '' };
   }
   return base;
 }

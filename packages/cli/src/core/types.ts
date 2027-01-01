@@ -131,6 +131,10 @@ export interface FixPattern {
   contextHash: string;
   /** Whether this pattern was accepted (true) or rejected (false). */
   accepted: boolean;
+  /** True while nobody has accepted or rejected the pattern yet. */
+  pending?: boolean;
+  /** How often the pattern was accepted. */
+  acceptCount?: number;
   /** Confidence of the originating fix. */
   confidence: number;
   /** ISO timestamp. */
@@ -171,17 +175,16 @@ export type PipelineStage =
 /**
  * Options controlling automatic route discovery via crawling.
  *
- * Used when `FrontguardConfig.discover` is set instead of (or alongside)
- * an explicit `routes` list.
+ * Pages are looked for only when `FrontguardConfig.routes` is not set.
  */
 export interface DiscoverOptions {
-  /** Starting URL for the crawler (e.g. the homepage). */
-  startUrl: string;
+  /** Starting URL for the crawler (e.g. the homepage). With it, the pages are found by links and not by the files of the project. */
+  startUrl?: string;
   /** Maximum link depth to follow from the start URL. */
   maxDepth: number;
   /** Maximum number of routes to discover before stopping. */
   maxRoutes: number;
-  /** URL patterns (globs or regex strings) to exclude from crawling. */
+  /** Patterns (globs or regex strings) of pages that are not checked, however they are found. Not for `routes` and stories. */
   exclude: string[];
 }
 
@@ -291,6 +294,8 @@ export interface ImageUploadConfig {
   region?: string;
   /** Custom endpoint (R2: `https://<account>.r2.cloudflarestorage.com`). */
   endpoint?: string;
+  /** Put the bucket in the path (`https://host/bucket`), not in front of the host. Many MinIO servers need it. */
+  forcePathStyle?: boolean;
   /** Access key id (or env `FRONTGUARD_S3_ACCESS_KEY`). */
   accessKeyId?: string;
   /** Secret access key (or env `FRONTGUARD_S3_SECRET_KEY`). */
@@ -299,7 +304,7 @@ export interface ImageUploadConfig {
   publicUrlPrefix?: string;
   /** Output directory for the `local` provider (defaults to config.outputDir). */
   outputDir?: string;
-  /** Project namespace used in object keys (defaults to `frontguard`). */
+  /** Project namespace used in object keys (defaults to the `project` of the config, then `frontguard`). */
   project?: string;
 }
 
@@ -344,6 +349,8 @@ export interface RouteConfig {
   modes?: string[] | false | Record<string, CaptureModeConfig>;
   /** Single named capture mode for this route entry. */
   mode?: string;
+  /** The HTTP status that this page answers with on purpose, such as `404` for your "not found" page. */
+  status?: number;
 }
 
 /**
@@ -369,7 +376,7 @@ export interface FrontguardConfig {
    * threshold/ignore/viewport overrides. Mixed arrays are allowed.
    */
   routes?: RouteEntry[];
-  /** Auto-discovery configuration — mutually usable with `routes`. */
+  /** How to look for pages. Not used when `routes` is set. */
   discover?: DiscoverOptions;
   /** Viewport widths (in px) to capture at (default `[375, 768, 1440]`). */
   viewports: number[];
@@ -388,16 +395,33 @@ export interface FrontguardConfig {
   ignore: IgnoreRule[];
   /** Authentication configuration for protected routes. */
   auth?: AuthConfig;
-  /** Enable smart rendering — waits for animations, fonts, lazy images (default `true`). */
+  /** Freezes CSS animations and waits for web fonts before a screenshot (default `true`). */
   smartRender: boolean;
   /**
-   * Render every discovered route. Set by `--all-routes`.
-   * Does not turn off animation freeze or font waiting; `smartRender: false` does.
+   * Skips pages that the changed files do not seem to reach (default `false`). Set by `--only-changed`.
+   * It reads code to tell, and cannot see everything, so a change can go unnoticed.
    */
+  onlyChanged?: boolean;
+  /** Check every page, also with `onlyChanged`. Set by `--all-routes`. */
   includeAllRoutes?: boolean;
   /** True when `baseUrl` was passed explicitly via CLI `--url` (prevents preview-URL env overrides). */
   explicitBaseUrl?: boolean;
-  /** Number of parallel browser workers (default `4`). */
+  /** Set when no config file was found, so advice about a setting has to say where it goes. */
+  noConfigFile?: boolean;
+  /** Set by `--routes`, because then a run does not see every page. */
+  somePages?: boolean;
+  /** Those pages of `--routes` that the config does not list. A person typed the name of a page there, not its address. */
+  unlisted?: string[];
+  /** Folder of the file passed with `--config`. Set by the loader, not by people. */
+  configDir?: string;
+  /** The file that the config came from. Set by the loader, not by people. */
+  configFile?: string;
+  /**
+   * Gives this app baselines of its own. Set it when two apps in one repository have the
+   * same pages. Lowercase letters, digits, dots, dashes and underscores.
+   */
+  project?: string;
+  /** Pages open at the same time. The default follows the machine, from 4 to 8 (see `defaultWorkers`). */
   workers: number;
   /** Page navigation timeout in milliseconds (default `30 000`). */
   pageTimeout: number;
@@ -437,7 +461,7 @@ export interface FrontguardConfig {
   judge?: JudgeConfig;
   /**
    * Storybook integration. When set, routes are enumerated from the running
-   * Storybook server's `/index.json` (Storybook 8, 9, 10, and 11 alpha share
+   * Storybook server's `/index.json` (Storybook 8, 9, 10, and 11 share
    * this entries index) or `/stories.json` (Storybook 7) and rendered via
    * `/iframe.html?id=<story_id>&viewMode=story`, with the renderer awaiting
    * each story's `play()` function before capture.
@@ -582,6 +606,12 @@ export interface JudgeConfig {
 export interface Route {
   /** URL path relative to `baseUrl` (e.g. `'/about'`, `'/dashboard'`). */
   path: string;
+  /** What to open, when `path` leaves out a secret such as `?token=`. Never print or save it. */
+  address?: string;
+  /** Whether to open it with a last slash, when that differs from `path`, the name of its baseline. */
+  lastSlash?: boolean;
+  /** Set when no link says whether `path` has a last slash. The other form is opened when the app does not have this one. */
+  eitherSlash?: true;
   /** Optional human-readable label for reports. */
   label?: string;
   /** Whether this route requires authentication. */
@@ -610,6 +640,8 @@ export interface Route {
   modes?: string[] | false | Record<string, CaptureModeConfig>;
   /** Single named capture mode for this route entry. */
   mode?: string;
+  /** The HTTP status that this page answers with on purpose, such as `404` for your "not found" page. */
+  status?: number;
   /** Resolved capture mode settings for this route. */
   modeConfig?: CaptureModeConfig;
 }
@@ -653,12 +685,25 @@ export interface ScreenshotResult {
    * Absent when the page could not be evaluated. Not a pixel result.
    */
   horizontalOverflow?: HorizontalOverflowMeasure;
+  /**
+   * Height of the whole page in px, when it is taller than `maxHeight`. The image ends at
+   * `maxHeight`, so a change below that is not seen. Absent when the image shows the whole page.
+   */
+  truncatedHeight?: number;
+  /** Pixels below what shows of a part of the page that scrolls for itself. They are not in the screenshot. */
+  hiddenBelow?: number;
   /** Number of network requests aborted via `blockUrls` rules during capture. */
   blockedRequestsCount?: number;
   /** Named capture mode used for this screenshot, when non-default. */
   mode?: string;
   /** Resolved capture mode settings used for this screenshot. */
   modeConfig?: CaptureModeConfig;
+  /** Set when the page answered with a status that it should not have. The picture is not of the page then. */
+  httpStatus?: number;
+  /** The page itself answered as it should. Its `actions` opened the one with `httpStatus`. */
+  openedByActions?: true;
+  /** The address that the app showed in the end, when it is another page than the one that was opened. */
+  landed?: string;
   /** Performance metrics collected directly from `page.evaluate`, immune to DOM spoofing. */
   perfMetrics?: {
     resources: number;
@@ -705,6 +750,8 @@ export interface AccessibilityResult {
   route: string;
   /** Viewport width. */
   viewport: number;
+  /** Capture mode, when it is a named one. */
+  mode?: string;
   /** Violations found. */
   violations: AccessibilityViolation[];
   /** Number of passing checks. */
@@ -727,6 +774,13 @@ export interface DiffResult {
   browser: BrowserEngine;
   /** Overall comparison status. */
   status: DiffStatus;
+  /**
+   * Set when a plugin compared the shot with a design instead of its baseline. Then `baselineImage` is the design, and
+   * nothing saves this as a baseline, fails the run for it or sends it to a model. `tolerance` is the limit, from 0 to 1.
+   */
+  design?: { tolerance: number };
+  /** Another site that a page without a baseline led to, such as a login. */
+  landed?: string;
   /** Percentage of pixels that differ (0-100 scale, NOT 0-1). */
   diffPercentage: number;
   /**
@@ -752,8 +806,10 @@ export interface DiffResult {
   error?: string;
   /** SSIM score when SSIM fallback was computed (0–1). */
   ssim?: number;
-  /** Whether SSIM analysis overrode a pixel-diff failure to pass. */
+  /** The pixels are over the limit, but every changed spot looks the same, so the page does not fail. */
   ssimOverride?: boolean;
+  /** Every changed spot looks the same, but for the color of thin strokes or a small color step. Unlike `ssimOverride`, also set when the page is within the limit. */
+  looksSame?: boolean;
   /**
    * How the pixel engine compared images. Survives buffer disposal in the
    * pipeline so JSON output can prove the recheck pass ran pixelmatch (val-5).
@@ -781,6 +837,13 @@ export interface DiffResult {
   stability?: ScreenshotResult['stability'];
   /** Number of sensitive DOM elements redacted prior to capture, when `redactSensitive` is enabled. */
   redactedCount?: number;
+  /**
+   * Height of the whole page in px, when it is taller than `maxHeight`. The image ends at
+   * `maxHeight`, so a change below that is not seen. Absent when the image shows the whole page.
+   */
+  truncatedHeight?: number;
+  /** Pixels below what shows of a part of the page that scrolls for itself. They are not in the screenshot. */
+  hiddenBelow?: number;
   /** Number of network requests aborted via `blockUrls` rules during capture. */
   blockedRequestsCount?: number;
   /** Named capture mode used for this screenshot, when non-default. */
@@ -855,6 +918,10 @@ export interface JudgeResult {
   viewport: number;
   /** Browser engine used for the judgement. */
   browser: BrowserEngine;
+  /** Named capture mode, when non-default. */
+  mode?: string;
+  /** Set when the page was too tall to send whole: the model saw only its top. */
+  cropped?: { shownHeight: number; pageHeight: number };
   /** Whether the screenshot passes the quality bar. */
   pass: boolean;
   /** Issues found during evaluation. */
@@ -944,8 +1011,8 @@ export interface PerfReport {
     previous: number;
     /** Value on this run. */
     current: number;
-    /** Relative change as a fraction (0.33 = 33% worse). */
-    deltaPct: number;
+    /** Relative change as a fraction (0.33 = 33% worse), or null when the previous value was 0. */
+    deltaPct: number | null;
     unit: string;
   }>;
 }
@@ -976,6 +1043,7 @@ export interface HorizontalOverflowReport extends HorizontalOverflowMeasure {
   route: string;
   viewport: number;
   browser: BrowserEngine;
+  mode?: string;
   flagged: boolean;
 }
 
@@ -984,9 +1052,15 @@ export interface TextSnapshotReport {
   viewport: number;
   browser: BrowserEngine;
   kind: 'aria' | 'json' | 'markdown';
-  status: 'match' | 'mismatch' | 'new' | 'error';
+  /** `new` and `replaced` are saved when this is a baseline update. */
+  status: 'match' | 'mismatch' | 'new' | 'replaced' | 'error';
+  mode?: string;
   /** Short mismatch preview. It does not change the pixel result. */
   excerpt?: string;
+  /** What `frontguard review` saves when a person accepts the page. Only `review.json` has it. */
+  body?: string;
+  /** The saved text that `body` was compared with, null when there was none. Also only in `review.json`. */
+  before?: string | null;
 }
 
 export interface RunResult {
@@ -1021,14 +1095,29 @@ export interface RunResult {
   timing: RunTiming;
   /** Configuration used for this run. */
   config: FrontguardConfig;
+  /** Pages that this run did not check: with `onlyChanged`, the ones that no change seemed to reach. */
+  notChecked?: string[];
+  /** Why a page in `notChecked` was not checked, when `onlyChanged` is not the reason. */
+  notCheckedReasons?: Record<string, string>;
+  /** What an update did to the shots: `saved` had no baseline before, `replaced` looks different now. */
+  savedBaselines?: { saved: number; replaced: number; unchanged: number };
+  /** The same for text snapshots, when there are any. */
+  savedTexts?: { saved: number; replaced: number; unchanged: number };
   /**
    * Renderer fingerprint check against the baseline.
    * `strictFailure` means the comparison is untrusted (exit 2), not that pixels failed.
    * A missing fingerprint sets `missing` and leaves `strictFailure` false.
    */
   fingerprintCheck?: FingerprintCheck;
+  /** What to say about pages in whose place the app showed another one, such as its login. */
+  otherPages?: string[];
   /** Accessibility audit results (Task 5.1), if the a11y plugin ran. */
   accessibility?: AccessibilityResult[];
+  /**
+   * Pages whose accessibility audit did not finish. Nothing is known about their
+   * violations. This does not change the exit code of a comparison.
+   */
+  accessibilityIncomplete?: { route: string; viewport: number; mode?: string; error: string }[];
   /**
    * Optional ARIA, JSON, or Markdown snapshots beside the PNG.
    * A mismatch is reported here and does not change pixel status or exit code.
@@ -1041,6 +1130,11 @@ export interface RunResult {
    * or the exit code.
    */
   horizontalOverflow?: HorizontalOverflowReport[];
+  /**
+   * Why the accessibility plugin fails this run: `failOnViolation` is on, and a page has
+   * violations or could not be checked. The exit code is 2.
+   */
+  accessibilityFailure?: string;
   /** Performance budget results, if the perf-budgets plugin ran. */
   perf?: PerfReport[];
   /** True when perf-budgets violated a budget with `failOnBudgetExceeded: true`. */
@@ -1117,10 +1211,24 @@ export interface RendererFingerprint {
   };
 }
 
+/** The work that a baseline was first saved from. */
+export interface SavedFrom {
+  commit: string;
+  branch?: string;
+  /** Set when some files were not committed yet, so `commit` does not have all of that work. */
+  uncommitted?: true;
+  /** Set when the app had baselines of other pages already. The pages of a first set are often much older than it. */
+  addedLater?: true;
+}
+
 /** One viewport × browser baseline inside a route entry. */
 export interface BaselineSnapshot {
   sha256: string;
   updatedAt: string;
+  /** Where the page had its first baseline of this size. Saving it again does not change it. Absent in old manifests. */
+  savedFrom?: SavedFrom;
+  /** The address of the page has a secret that its name leaves out. Another page can have the same name later. */
+  hasSecret?: true;
   fingerprint?: RendererFingerprint;
   /**
    * Color scheme this snapshot was captured with.
@@ -1160,6 +1268,8 @@ export interface BaselineManifest {
   sourceCommitSha?: string;
   /** Source branch name when baselines were captured. */
   sourceBranch?: string;
+  /** Configs with a name that Frontguard does not look for, which saved baselines here. Paths from the top of the repository. */
+  configs?: string[];
   /** Route-keyed map of baseline metadata. */
   routes: Record<string, BaselineRouteInfo>;
 }
@@ -1172,10 +1282,14 @@ export interface BaselineRouteInfo {
   viewports: number[];
   /** Browser engines that have baselines stored. */
   browsers: BrowserEngine[];
+  /** Whether the page was opened with a last slash, when that differs from its name. */
+  lastSlash?: boolean;
   /** ISO-8601 timestamp of the last baseline update for this route. */
   lastUpdated: string;
   /** Content-addressable SHA-256 hex digest of the latest baseline PNG buffer. */
   sha256?: string;
+  /** Folder the baselines were saved from, relative to the top of the repository (`.` is the top). */
+  folder?: string;
   /** Per-combination (`<viewport>/<browser>`) SHA-256, timestamp, and renderer fingerprint. */
   snapshots?: Record<string, BaselineSnapshot>;
 }

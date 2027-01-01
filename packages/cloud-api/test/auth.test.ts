@@ -112,13 +112,11 @@ describe('/auth/github routes', () => {
    * state value + cookie, then returns the query suffix and Cookie header to
    * use on the callback so the state check passes.
    */
-  async function startOAuth(): Promise<{ state: string; cookie: string }> {
-    const res = await app.request('/auth/github', {}, oauthEnv);
+  async function startOAuth(query = ''): Promise<{ state: string; cookie: string }> {
+    const res = await app.request(`/auth/github${query}`, {}, oauthEnv);
     const loc = res.headers.get('location')!;
     const state = new URL(loc).searchParams.get('state')!;
-    const setCookie = res.headers.get('set-cookie') ?? '';
-    const match = setCookie.match(/fg_oauth_state=([^;]+)/);
-    return { state, cookie: `fg_oauth_state=${match ? match[1] : state}` };
+    return { state, cookie: (res.headers.get('set-cookie') ?? '').split(';')[0]! };
   }
 
   it('GET /auth/github returns 501 when OAuth is not configured', async () => {
@@ -151,6 +149,24 @@ describe('/auth/github routes', () => {
     const res = await app.request('/auth/github/callback?code=x&state=forged', {}, oauthEnv);
     expect(res.status).toBe(403);
     expect((await res.json()).error).toMatch(/Invalid OAuth state/);
+  });
+
+  // R-980
+  it('finishes two sign-ins of one browser, each at the page it started from', async () => {
+    globalThis.fetch = (async (url: string) =>
+      Response.json(url.includes('access_token') ? { access_token: 't' } : url.endsWith('/user') ? { id: 77, login: 'tabs' } : [])) as typeof fetch;
+    const start = async (page: string) => {
+      const res = await app.request(`/auth/github?redirect=${page}`, {}, oauthEnv);
+      return { state: new URL(res.headers.get('location')!).searchParams.get('state')!, cookie: res.headers.getSetCookie()[0]!.split(';')[0]! };
+    };
+    const tabs = [await start('/dashboard/runs/a'), await start('/dashboard/runs/b')];
+    const headers = { Cookie: tabs.map(({ cookie }) => cookie).join('; ') };
+    const ends = await Promise.all(tabs.map(({ state }) => app.request(`/auth/github/callback?code=x&state=${state}`, { headers }, oauthEnv)));
+    expect(ends.map((res) => res.headers.get('location'))).toEqual(['/dashboard/runs/a', '/dashboard/runs/b']);
+    // Each takes only its own cookie away.
+    expect(ends[0]!.headers.getSetCookie().join()).not.toContain(tabs[1]!.state);
+    const replayed = await app.request(`/auth/github/callback?code=x&state=${tabs[0]!.state}`, { headers: { Cookie: tabs[1]!.cookie } }, oauthEnv);
+    expect(replayed.status).toBe(403);
   });
 
   it('GET /auth/github/callback 502 when token exchange fails', async () => {
@@ -189,6 +205,12 @@ describe('/auth/github routes', () => {
     expect(body.note).toMatch(/not be shown again/);
   });
 
+  it('starts a sign-in for a page whose address does not fit into a cookie', async () => {
+    const page = `/dashboard/projects/${'x'.repeat(5000)}`;
+    const res = await app.request(`/auth/github?redirect=${page}`, {}, oauthEnv);
+    expect(res.headers.get('set-cookie')).toMatch(/^fg_oauth_[0-9a-f-]{36}=%2Fdashboard;/);
+  });
+
   it('GET /auth/github/callback sets a session cookie and redirects when redirect=/dashboard', async () => {
     globalThis.fetch = (async (url: string) => {
       if (url.includes('oauth/access_token')) {
@@ -200,9 +222,9 @@ describe('/auth/github routes', () => {
       return new Response('[]', { status: 200 });
     }) as typeof fetch;
 
-    const { state, cookie } = await startOAuth();
+    const { state, cookie } = await startOAuth('?redirect=/dashboard');
     const res = await app.request(
-      `/auth/github/callback?code=good&redirect=/dashboard&state=${state}`,
+      `/auth/github/callback?code=good&state=${state}`,
       { headers: { Cookie: cookie } },
       oauthEnv,
     );
@@ -259,18 +281,18 @@ describe('/auth/github routes', () => {
       return user ? (await store.listApiKeys(user.id)).length : 0;
     };
 
-    const h1 = await startOAuth();
+    const h1 = await startOAuth('?redirect=/dashboard');
     const first = await app.request(
-      `/auth/github/callback?code=one&redirect=/dashboard&state=${h1.state}`,
+      `/auth/github/callback?code=one&state=${h1.state}`,
       { headers: { Cookie: h1.cookie } },
       oauthEnv,
     );
     expect(first.status).toBe(302);
     expect(await countKeys()).toBe(0);
 
-    const h2 = await startOAuth();
+    const h2 = await startOAuth('?redirect=/dashboard');
     const second = await app.request(
-      `/auth/github/callback?code=two&redirect=/dashboard&state=${h2.state}`,
+      `/auth/github/callback?code=two&state=${h2.state}`,
       { headers: { Cookie: h2.cookie } },
       oauthEnv,
     );

@@ -1,6 +1,6 @@
 # Frontguard Demo
 
-A small Next.js target application for exercising Frontguard against real routes.
+A small Next.js site for an invented bike workshop, to run Frontguard against real pages.
 It is a test fixture, not evidence of a successful GitHub Action or PR comment.
 
 No PR screenshot is included yet. The previous `public/screenshot.png` was a
@@ -25,9 +25,9 @@ Open http://127.0.0.1:3000.
 
 | Page | Route | What it shows |
 |------|-------|---------------|
-| Homepage | `/` | Hero section, CTA button, feature cards |
-| Pricing | `/pricing` | 3 pricing tier cards |
-| About | `/about` | Team section with avatars, company stats |
+| Home | `/` | A heading, a button, a drawing and three columns that stack on a phone |
+| Prices | `/pricing` | A table |
+| Workshop | `/about` | A list with a longer line of text per person |
 
 `frontguard.config.ts` selects all three pages at two viewports (375px mobile
 and 1440px desktop). The repository does not run this fixture on every PR.
@@ -37,9 +37,10 @@ and 1440px desktop). The repository does not run this fixture on every PR.
 ## Run the published CLI
 
 The latest registry-verified release is pinned below. In a second terminal,
-review the target, then explicitly create baselines:
+review the target and install the browser of that release (once), then explicitly create baselines:
 
 ```bash
+npm exec --yes --package="playwright@1.61.0" -- playwright install chromium
 npm exec --yes --package="@frontguard/cli@0.2.2" -- frontguard run \
   --config apps/demo/frontguard.config.ts \
   --update-baselines

@@ -29,8 +29,10 @@ missing below, or when a backticked type name is not exported from a workspace `
 | `apps/web` | `frontguard-web` | frontguard.dev on TanStack Start and Cloudflare Workers: marketing pages, `/docs`, `llms.txt`, `agents.md`, `openapi.json`. Deployed by `.github/workflows/deploy-web.yml`. | Live |
 | `apps/demo` | `frontguard-demo` | Small Next.js app with three routes to run the CLI against. A fixture, not a product. | Private |
 
-Only two workspaces import another: `integrations/slack-app` and `integrations/vercel` import the
-SSRF guard from `@frontguard/cloud-api/render-target`. The MCP server reads the CLI's JSON report
+Three workspaces import another: `integrations/github-app`, `integrations/slack-app` and
+`integrations/vercel` import the SSRF guard from `@frontguard/cloud-api/render-target`. The last two also
+import `@frontguard/cloud-api/message-page`, the page people see when an install goes wrong. All three import
+`refusal` (why a run was refused), and the first two `outcome` (what a run means) and `redact`. The MCP server reads the CLI's JSON report
 format rather than importing the CLI, and `packages/playwright` carries its own diff code. Its AI
 classification compiles in the CLI's `diff/ai-provider.ts` at build time, so both packages send the
 same prompt, schema and default models.
@@ -40,11 +42,12 @@ Outside the workspaces:
 | Path | Contents |
 | --- | --- |
 | `action.yml`, `action-run.sh` | Repo-root composite Action. `packages/cli/scripts/sync-root-action.mjs` generates `action.yml` from `packages/cli/action.template.yml` and copies `packages/cli/action-run.sh`, so edit the `packages/cli` files. |
-| `scripts/` | Repo scripts: `sync-version.ts`, `sync-openapi.mjs`, `release.sh`, `stats.ts`, `ci-failure-alert.mjs`. Tests for them and for repo structure live in `scripts/test/`. |
+| `scripts/` | Repo scripts: `sync-version.ts`, `sync-openapi.mjs`, `sync-tokens.mjs`, `release.sh`, `stats.ts`, `ci-failure-alert.mjs`, `audit-weekly-report.mjs`, `build-daytona-snapshot.ts`. Tests for them and for repo structure live in `scripts/test/`. |
 | `validation/` | Harness that runs the CLI against real open-source frontends, plus recorded results. |
 | `skills/frontguard/` | Agent skill for Frontguard users, with task references. |
 | `docs/` | Maintained docs, listed in the [docs index](README.md). Dated history is in `docs/archive/`. |
-| `demo/`, `branding/` | Demo recording assets, and an older logo that nothing uses. The current logo is in `apps/web/public/logo/`. |
+| `branding/` | `tokens.css`, the source of all colors, type and spacing (`npm run sync:tokens`), and an older logo that nothing uses. The current logo is in `apps/web/public/logo/`. |
+| `demo/` | Demo recording assets. |
 
 ## How a run flows
 
@@ -56,24 +59,26 @@ Outside the workspaces:
    CI preview deployment (Vercel, Netlify, Cloudflare Pages and others) and waits for it.
 2. **Discover.** `beforeDiscover` hook, then `discoverAllRoutes` (`core/pipeline-discover.ts`):
    configured routes win; otherwise one story runner (Storybook, Ladle or Histoire); otherwise
-   the crawler when `discover` is set; otherwise filesystem discovery, falling back to a crawl
+   the crawler when `discover.startUrl` is set; otherwise filesystem discovery, falling back to a crawl
    from `/`. Then the `afterDiscover` hook.
-3. **Filter.** `smartFilter` (`graph/filter.ts`) maps changed files from git to affected routes
-   through the import graph (`graph/parser.ts`, `graph/resolver.ts`). Anything it cannot trace
-   renders every route.
+3. **Filter** (only with `onlyChanged`). `smartFilter` (`graph/filter.ts`) maps changed files from git to affected routes
+   through the import graph (`graph/parser.ts`, `graph/resolver.ts`), and what a page loads without an
+   import (`graph/shared-files.ts`). It skips a page only on proof: for frameworks it knows (`graph/app.ts`), and changed
+   files it can trace or that are harmless everywhere (`graph/harmless.ts`). It is a bundle of its own, loaded when used.
 4. **Render.** `beforeRender` hook, then `renderPages` (`render/playwright.ts`) captures each
    route × viewport × browser. Opt-in settings wait for two matching frames (`waitForStability`,
    `render/stability.ts`), take a consensus of several renders (`antiFlakeRenders`), or mask
    credential and card fields (`redactSensitive`, `render/redaction.ts`). Then the `afterRender`
    hook.
 5. **Compare.** `GitOrphanStorage` (`storage/git-orphan.ts`) reads the baseline PNG, and
-   `compareScreenshot` (`diff/pixel.ts`) runs pixelmatch. A borderline diff can pass on SSIM
+   `compareScreenshot` (`diff/pixel.ts`) runs pixelmatch and adds color steps in flat areas
+   (`diff/recolor.ts`). A borderline diff can pass on SSIM
    (`diff/ssim.ts`) unless a localized region changed sharply. Changed pixels are clustered into
    regions (`diff/regions.ts`). The renderer fingerprint is checked (`core/fingerprint.ts`). Then
    the `afterCompare` hook.
 6. **Analyze (optional).** With `ai` configured, `analyzeWithAI` (`diff/ai-vision.ts`) attaches
    an `aiAnalysis` classification to each changed diff. The classification never turns a failing
-   diff into a pass. A failed analysis call marks that diff as an error. Past `ai.maxCalls` a diff
+   diff into a pass. A failed analysis call is shown next to that diff and changes no result. Past `ai.maxCalls` a diff
    is marked `aiSkipped: 'budget'` instead and keeps its pixel status (`core/ai-usage.ts`).
 7. **Fix (optional).** With `ai` and `generateFixes`, `generateFix` (`diff/ai-fix.ts`) proposes a
    CSS patch for each diff the model classified as a regression. With `verifyFixes`, `verifyFix`
@@ -82,9 +87,10 @@ Outside the workspaces:
    `storage/upload-stage.ts` optionally uploads thumbnails, the `afterRun` hook runs, and the
    reporter writes output (`report/`).
 
-Exit codes come from `cli/exit-code.ts`: 0 when every shot passes; 1 for a pixel regression or a
-new page without a baseline; 2 when nothing was compared, a shot errored, or a strict fingerprint
-check failed.
+Exit codes come from `cli/exit-code.ts`: 0 when every shot passes; 1 for a pixel regression, a
+new page without a baseline or a failed performance budget; 2 when nothing was compared, a shot
+errored, an accessibility check with `failOnViolation` failed, a strict fingerprint check failed, or
+the command was typed wrong.
 
 Other entry points share these stages: `updateBaselines` (`core/pipeline-update.ts`) writes
 baselines and needs `--confirm-baselines` (`cli/baseline-confirm.ts`); `frontguard review`
@@ -99,16 +105,16 @@ Every directory under `packages/cli/src/`:
 
 | Directory | Responsibility | Key files and exports |
 | --- | --- | --- |
-| `cli/` | Commander entry and commands: `run`, `init`, `update-baselines`, `review`, `prune-baselines`, `ignores`, `doctor`, `monitor`, `accept-fix`, `reject-fix`, `export-patterns`, `plugin`, `guide`. Exit codes and threshold parsing. The `frontguard-render` wrapper for sandboxes. | `index.ts` (`main`, `buildConfig`), `init.ts`, `doctor.ts`, `review-command.ts`, `prune-baselines.ts`, `aged-ignores.ts`, `guide.ts`, `run.ts` (Docker re-exec), `render.ts`, `exit-code.ts`, `baseline-confirm.ts`, `threshold.ts`, `load-review.ts` |
-| `core/` | Config loading and validation, shared types, the pipeline stages, plugin lifecycle and registry, renderer fingerprint. | `config.ts` (`loadConfig`, `defineConfig`), `types.ts` (`FrontguardConfig`, `Route`, `ScreenshotResult`, `DiffResult`, `RunResult`, `Reporter`, `BaselineStorage`, `AIConfig`), `pipeline.ts` (public re-exports), `pipeline-run.ts`, `pipeline-discover.ts`, `pipeline-update.ts`, `pipeline-judge.ts`, `pipeline-result.ts`, `pipeline-batch.ts`, `ai-usage.ts` (`AIUsageTracker`: per-call records and the `ai.maxCalls` budget), `pipeline-errors.ts` (`UnreachableBaseUrlError`), `plugins.ts` (`FrontguardPlugin`, `PluginContext`, `PluginManager`), `plugin-registry.ts`, `fingerprint.ts` |
-| `diff/` | Pixel comparison, SSIM, region clustering, threshold maths, advisory model analysis, CSS fix generation, judge mode, validation metrics. | `pixel.ts` (`compareScreenshot`), `ssim.ts`, `regions.ts`, `threshold.ts`, `ai-provider.ts` (the one model transport: `DEFAULT_AI_MODELS`, request building, structured-output schemas, response parsing, retries, `AIAnalysisError`, the `FRONTGUARD_DEBUG_AI` dump), `ai-vision.ts` (`analyzeWithAI`), `ai-fix.ts` (`generateFix`), `model-judge.ts`, `validation-metrics.ts` |
+| `cli/` | Commander entry and commands: `run`, `init`, `update-baselines`, `review`, `prune-baselines`, `ignores`, `doctor`, `monitor`, `accept-fix`, `reject-fix`, `export-patterns`, `plugin`, `guide`. Exit codes and threshold parsing. The `frontguard-render` wrapper for sandboxes. | `index.ts` (`main`, `buildConfig`), `init.ts`, `doctor.ts`, `review-command.ts`, `prune-baselines.ts`, `aged-ignores.ts`, `guide.ts`, `run.ts` (Docker re-exec), `render.ts`, `exit-code.ts`, `baseline-confirm.ts`, `threshold.ts`, `load-sibling.ts` (commands kept in files of their own), `load-init.ts`, `load-review.ts` |
+| `core/` | Config loading and validation, shared types, the pipeline stages, plugin lifecycle and registry, renderer fingerprint. | `config.ts` (`loadConfig`, `defineConfig`), `types.ts` (`FrontguardConfig`, `Route`, `ScreenshotResult`, `DiffResult`, `RunResult`, `Reporter`, `BaselineStorage`, `AIConfig`), `pipeline.ts` (public re-exports), `pipeline-run.ts`, `pipeline-discover.ts`, `pipeline-update.ts`, `pipeline-judge.ts`, `pipeline-result.ts`, `pipeline-batch.ts`, `ai-usage.ts` (`AIUsageTracker`: per-call records and the `ai.maxCalls` budget), `pipeline-errors.ts` (`UnreachableBaseUrlError`), `plugins.ts` (`FrontguardPlugin`, `PluginContext`, `PluginManager`), `plugin-registry.ts`, `fingerprint.ts`, `pipeline-pages.ts` (pages with a baseline that discovery missed, and what a bad status means) |
+| `diff/` | Pixel comparison, SSIM, region clustering, threshold maths, advisory model analysis, CSS fix generation, judge mode, validation metrics. | `pixel.ts` (`compareScreenshot`), `recolor.ts` (color steps in flat areas), `colored-edges.ts` (letters smoothed by color), `compare-pool.ts` (up to four threads that run `compare-worker.ts`), `ssim.ts`, `regions.ts`, `threshold.ts`, `ai-provider.ts` (the one model transport: `DEFAULT_AI_MODELS`, request building, structured-output schemas, response parsing, retries, `AIAnalysisError`, the `FRONTGUARD_DEBUG_AI` dump), `ai-vision.ts` (`analyzeWithAI`), `ai-fix.ts` (`generateFix`), `model-judge.ts`, `validation-metrics.ts` |
 | `discovery/` | Route discovery: crawler, filesystem routes, Storybook, Ladle and Histoire indexes, story matching, capture-runner checks. | `crawler.ts`, `filesystem.ts`, `storybook.ts`, `storybook-parameters.ts`, `ladle.ts`, `histoire.ts`, `index-json.ts`, `story-match.ts`, `story-url.ts`, `capture-runner.ts` |
-| `graph/` | Import graph and git diff to choose affected routes. | `filter.ts` (`smartFilter`), `parser.ts` (`DependencyGraph`), `resolver.ts`, `diff-base.ts` (`FRONTGUARD_DIFF_BASE`) |
+| `graph/` | Import graph and git diff to choose affected routes. | `filter.ts` (`smartFilter`), `parser.ts` (`DependencyGraph`), `resolver.ts`, `shared-files.ts`, `app.ts`, `harmless.ts`, `packages.ts`, `diff-base.ts` (`FRONTGUARD_DIFF_BASE`) |
 | `plugins/` | The six built-in plugins and the `@frontguard/cli/plugins` entry. | `accessibility.ts`, `figma.ts`, `monitor.ts`, `perf-budgets.ts`, `text-snapshot.ts`, `third-party-scripts.ts`, `index.ts` |
-| `render/` | Playwright capture and everything that shapes a screenshot: frame stability, redaction, route actions, cropping, DOM boxes for attribution, horizontal-overflow probe, Docker renderer. | `playwright.ts` (`renderPages`), `stability.ts`, `redaction.ts`, `route-actions.ts`, `crop.ts`, `dom-elements.ts`, `horizontal-overflow.ts`, `overflow-probe.js` (loaded at runtime, copied into `dist/`), `docker.ts` (`DockerRunner`) |
-| `report/` | Reporters: console, JSON, self-contained HTML, GitHub PR comment, fan-out. | `factory.ts` (`createReporter`), `console.ts` (`ConsoleReporter`), `json.ts` (`JSONReporter`), `html.ts` (`HTMLReporter`), `html-shot.ts` (one reviewed shot), `html-checks.ts` (accessibility, performance, overflow and text sections), `html-util.ts`, `assets/` (report CSS and browser script, copied into `dist/report-assets/` and inlined into each report), `github-pr.ts` (`GitHubPRReporter`, posts the comment), `pr-comment.ts` (`renderComment`, its text), `verdict.ts` (did the run pass, in the same words everywhere), `composite.ts` (`CompositeReporter`) |
+| `render/` | Playwright capture and everything that shapes a screenshot: frame stability, redaction, route actions, cropping, DOM boxes for attribution, horizontal-overflow probe, Docker renderer. | `playwright.ts` (`renderPages`), `launch.ts` (starts browsers, Chromium with its sandbox), `stability.ts`, `redaction.ts`, `route-actions.ts`, `crop.ts`, `dom-elements.ts`, `horizontal-overflow.ts`, `overflow-probe.js` (loaded at runtime, copied into `dist/`), `docker.ts` (`DockerRunner`) |
+| `report/` | Reporters: console, JSON, HTML (loads nothing from the internet; pictures beside it in `images/`), GitHub PR comment, fan-out. | `factory.ts` (`createReporter`), `console.ts` (`ConsoleReporter`), `json.ts` (`JSONReporter`), `html.ts` (`HTMLReporter`), `html-shot.ts` (one reviewed shot), `html-checks.ts` (accessibility, performance, overflow and text sections), `html-util.ts`, `assets/` (report CSS and browser script, copied into `dist/report-assets/` and inlined into each report), `github-pr.ts` (`GitHubPRReporter`, posts the comment), `pr-comment.ts` (`renderComment`, its text), `verdict.ts` (did the run pass, in the same words everywhere), `composite.ts` (`CompositeReporter`) |
 | `sandbox/` | Applying a generated patch and re-rendering it to verify a fix. | `types.ts` (`Sandbox`), `local.ts` (`LocalSandbox`), `daytona.ts` (`DaytonaSandbox`, optional dependency), `verify-fix.ts` (`verifyFix`) |
-| `storage/` | Orphan-branch baselines, pruning, PR-scoped selection spike, S3 layout spike, thumbnail upload, local fix-pattern database. | `git-orphan.ts` (`GitOrphanStorage`), `prune-baselines.ts`, `baseline-selection.ts`, `s3-baseline-layout.ts`, `image-upload.ts` (`ImageUploader`), `upload-stage.ts`, `fix-patterns.ts` (`FixPatternDB`) |
+| `storage/` | Orphan-branch baselines, pruning, PR-scoped selection spike, S3 layout spike, thumbnail upload, local fix-pattern database. | `git-orphan.ts` (`GitOrphanStorage`), `saved-from.ts` (which commit a baseline is from, and whether it is merged here), `prune-baselines.ts`, `baseline-selection.ts`, `s3-baseline-layout.ts`, `image-upload.ts` (`ImageUploader`), `upload-stage.ts`, `fix-patterns.ts` (`FixPatternDB`) |
 | `templates/` | Framework templates for `init` and the generated GitHub Actions workflow. | `index.ts` (`FRAMEWORK_TEMPLATES`), `github-actions.ts` |
 | `types/` | Ambient declarations for pixelmatch and the optional axe-core Playwright package. | `pixelmatch.d.ts`, `axe-core-playwright.d.ts` |
 | `utils/` | Logging, secret redaction, retries, preview-URL detection, opt-in telemetry, OTLP traces, environment checks, and where new baselines have to be made. | `logger.ts`, `redact.ts`, `retry.ts`, `preview-url.ts`, `telemetry.ts`, `otel.ts`, `env.ts`, `approve.ts` |
@@ -125,13 +131,14 @@ Source only. `api.frontguard.dev` does not resolve, and the deployment gates are
 
 | Path under `src/` | Responsibility |
 | --- | --- |
-| `index.ts` | Hono app and the Workers `fetch` and `scheduled` exports. `/v1/run`, runs, reports, baseline approval, account erasure, usage, health and the OpenAPI document. |
+| `index.ts` | Hono app and the Workers `fetch`, `scheduled` and `queue` exports. `/v1/run`, runs, reports, baseline approval, account erasure, usage, health and the OpenAPI document. |
 | `routes/` | Route groups: GitHub OAuth, API keys, billing, dashboard, monitors, screenshots, teams, content-addressed blob storage. |
-| `db/` | `Store` interface with `InMemoryStore` (dev and tests) and `D1Store`; monitors, teams, masks, attachments, background failures; `schema.sql` and ordered `migrations/` (`Migration`). |
-| `storage/` | Screenshot blobs (`ScreenshotStore`, `R2ScreenshotStore`), persistence of run screenshots, team blob purge. |
+| `db/` | `Store` interface with `InMemoryStore` (dev and tests) and `D1Store`; monitors, teams, masks, attachments, background failures; `schema.sql` and ordered `migrations/` (`Migration`), applied by `migrate-cli.ts`. |
+| `storage/` | Screenshot blobs (`ScreenshotStore`, `R2ScreenshotStore`), persistence of run screenshots, deleting the images of a run. |
 | `auth/`, `security/` | OAuth, API-key hashing, session cookies, run access checks; the SSRF guard for render targets (`render-target.ts`, `SafeRenderTargetError`). |
-| `billing/`, `alerts/`, `dashboard/`, `otel/`, `ops/`, `teams/` | Stripe plans and spend caps; Slack, email and PagerDuty alerts; server-rendered dashboard HTML; OTLP metrics; wrangler placeholder guard; invitation matching and email. |
-| `processor.ts`, `daytona-runner.ts`, `scheduler.ts` | Run processing, running the pinned CLI in a Daytona sandbox, cron-driven monitor checks. |
+| `billing/`, `alerts/`, `dashboard/`, `otel/`, `ops/`, `teams/` | Stripe plans and spend caps; Slack, email and PagerDuty alerts; server-rendered dashboard (`render.ts`, `page.ts` for the frame of every page, `styles.ts` with a copy of the tokens, `font.ts`, `format.ts`); OTLP metrics; wrangler placeholder guard; invitation matching and email. |
+| `queue.ts`, `run-pipeline.ts`, `processor.ts`, `daytona-runner.ts`, `outcome.ts`, `mask-script.ts` | A run: taken from the queue, or processed with `waitUntil` when no queue is bound; the pinned CLI in a Daytona sandbox, with ignored regions hidden on the page; one definition of what counts as a regression. `run-identity.ts` says which baselines a run belongs to, and `page-selection.ts` checks its pages. |
+| `scheduler.ts`, `deletions.ts`, `monitor-cleanup.ts` | The cron job: monitor checks, failing runs that never finished, and results that GitHub did not take. `monitor-cleanup.ts` deletes a monitor with its runs, and `deletions.ts` hides a deleted project or team at once and removes its runs in the background. |
 | `review-policy.ts`, `rate-limit.ts`, `limits.ts`, `dead-letter.ts`, `github-callback.ts`, other top-level files | Multi-reviewer promotion gate spike, per-isolate rate limiting (`BoundedRateLimiter`), fan-out caps, dead-letter records, Check Run completion, shared helpers. |
 
 `scripts/sync-openapi.mjs` copies `apps/web/public/openapi.json` onto `src/openapi.json`.
@@ -212,7 +219,8 @@ Anything else falls back to the crawler, a story index or configured routes. `fr
 recognizes more frameworks by dependency (`templates/index.ts`), but only to prefill the dev
 command and port.
 
-**One stage failing does not stop the run.** Discovery falls back to `/`, the filter falls back
+**One stage failing does not stop the run, except the first.** When the pages cannot be found, the run stops, because it would miss new ones.
+The filter falls back
 to every route, and a failed shot becomes an error result while the rest are compared. An
 unreachable base URL is reported once (`UnreachableBaseUrlError`).
 
@@ -224,7 +232,8 @@ different browser or platform. `fingerprint: 'strict'` exits 2 on a mismatch.
 
 - Secrets are redacted from logs, errors and reports (`utils/redact.ts`).
 - With `redactSensitive`, password, card and one-time-code fields, and elements marked
-  `data-frontguard-redact`, are masked before capture (`render/redaction.ts`).
+  `data-frontguard-redact`, are masked before capture (`render/redaction.ts`). The CLI and the Playwright
+  plugin share this code. It keeps covering elements that the page adds until the page is put back or closed.
 - Untrusted page text sent to a model is fenced and labelled as data (`wrapUntrusted` in `diff/ai-provider.ts`).
 - The cloud API and the Slack and Vercel integrations refuse private and loopback render targets
   (`packages/cloud-api/src/security/render-target.ts`).

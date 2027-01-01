@@ -66,6 +66,23 @@ async function getAppliedVersions(db: D1Database): Promise<Set<string>> {
   return new Set(results.map((row) => row.version));
 }
 
+/** The baseline is the current full schema, applied with `IF NOT EXISTS`. */
+const BASELINE_VERSION = '001';
+
+/**
+ * True when an index covers a column that an existing, older table does not have yet.
+ * The baseline skips such an index: the later migration that adds the column creates it.
+ */
+async function indexesMissingColumn(db: D1Database, sql: string): Promise<boolean> {
+  const match = /^CREATE\s+(?:UNIQUE\s+)?INDEX\s+IF\s+NOT\s+EXISTS\s+\w+\s+ON\s+(\w+)\s*\(([^)]*)\)/i.exec(sql);
+  if (!match) return false;
+  const [, table, columns] = match;
+  const { results } = await db.prepare(`PRAGMA table_info(${table})`).all<{ name: string }>();
+  if (results.length === 0) return false;
+  const existing = new Set(results.map((r) => r.name));
+  return columns.split(',').some((column) => !existing.has(column.trim()));
+}
+
 /**
  * Applies a single migration atomically via D1 batch and records it in the ledger.
  */
@@ -88,6 +105,7 @@ async function applyMigration(db: D1Database, migration: Migration): Promise<num
         // Fall through and run the original statement
       }
     }
+    if (migration.version === BASELINE_VERSION && (await indexesMissingColumn(db, sql))) continue;
     effectiveStatements.push(sql);
   }
   const appliedAt = new Date().toISOString();
@@ -131,4 +149,22 @@ export async function runMigrations(
  */
 export async function migrate(db: D1Database, options?: MigrateOptions): Promise<number> {
   return runMigrations(db, options);
+}
+
+/**
+ * Undoes the newest applied migration and removes it from the ledger, atomically.
+ *
+ * @returns The version that was undone.
+ */
+export async function rollbackLatest(db: D1Database, options?: MigrateOptions): Promise<string> {
+  await ensureLedger(db);
+  const applied = await getAppliedVersions(db);
+  const latest = [...(options?.migrations ?? MIGRATIONS)].reverse().find((m) => applied.has(m.version));
+  if (!latest) throw new Error('No applied migration to undo');
+  if (!latest.down) throw new Error(`Migration ${latest.version} (${latest.name}) has no rollback`);
+  await db.batch([
+    ...splitStatements(latest.down).map((sql) => db.prepare(sql)),
+    db.prepare('DELETE FROM schema_migrations WHERE version = ?').bind(latest.version),
+  ]);
+  return latest.version;
 }

@@ -4,7 +4,7 @@ Experimental `frontguard run --mode judge --experimental` prints model notes. It
 
 This note is the protocol. It is not a Frontguard accuracy result. This repository has not run the paired evaluation below, so it publishes no Frontguard rate and no confidence interval.
 
-The figures below are the ones already recorded in [`docs/ROADMAP.md`](./ROADMAP.md) from the 2026-10-19 research pass. They are those papers' reported results on their own sets. They are not Frontguard detection accuracy.
+The figures below are the ones already recorded in the [archived roadmap](./archive/roadmap-2026-12-19.md) from the 2026-10-19 research pass. They are those papers' reported results on their own sets. They are not Frontguard detection accuracy.
 
 ## Named external sets
 

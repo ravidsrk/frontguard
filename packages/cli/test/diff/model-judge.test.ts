@@ -116,6 +116,8 @@ describe('parseJudgeResponse', () => {
 
   it('throws JudgeError on unparseable text', () => {
     expect(() => parseJudgeResponse('not json at all')).toThrow(JudgeError);
+    // R-1112
+    expect(() => parseJudgeResponse('{"classification":"regression","severity":"critical"}')).toThrow(/no verdict/);
   });
 
   it('skips null and non-object entries in issues without throwing', () => {
@@ -219,6 +221,53 @@ describe('judgeScreenshot — heuristic mode', () => {
       onCall: (r) => calls.push(r),
     });
     expect(calls).toEqual([expect.objectContaining({ outcome: 'ok', label: 'judge /pricing @1440' })]);
+  });
+});
+
+describe('judgeScreenshot: tall pages and capture modes', () => {
+  const ask = async (overrides: Partial<ScreenshotResult>, figmaReference?: Buffer) => {
+    let sent: { messages: Array<{ content: Array<{ type: string; text?: string }> }> } | undefined;
+    const result = await judgeScreenshot(makeScreenshot(overrides), {
+      ai: { provider: 'openai' },
+      figmaReference,
+      apiKeyResolver: () => 'key',
+      fetchImpl: (async (_url: string, init: RequestInit) => {
+        sent = JSON.parse(String(init.body));
+        const content = JSON.stringify({ pass: true, confidence: 0.9, issues: [] });
+        return new Response(JSON.stringify({ choices: [{ message: { content } }] }), { status: 200 });
+      }) as unknown as typeof fetch,
+    });
+    const user = sent!.messages.at(-1)!.content;
+    return { result, text: user[0].text!, images: user.filter((part) => part.type === 'image_url').length };
+  };
+
+  it('sends every part of a tall page, in order', async () => {
+    const { result, text, images } = await ask({ mode: 'dark', buffer: createTestPng(375, 6000, 200, 200, 200) });
+    expect(result.mode).toBe('dark');
+    expect(result.cropped).toBeUndefined();
+    expect(images).toBe(3);
+    expect(text).toContain('Images 1 to 3 are, top to bottom, parts of one page.');
+    expect(result.issues).toEqual([]);
+  });
+
+  it('says what it did not look at, without failing the page', async () => {
+    const { result, text, images } = await ask({ buffer: createTestPng(375, 12_000, 200, 200, 200) });
+    expect(images).toBe(4);
+    expect(result.pass).toBe(true);
+    expect(result.issues).toEqual([]);
+    expect(result.cropped).toEqual({ shownHeight: 9_600, pageHeight: 12_000 });
+    expect(text).toContain('You see rows 0 to 9,600 of a page 12,000 px tall.');
+  });
+
+  it('numbers the design before the screenshot', async () => {
+    const { text, images } = await ask({ buffer: createTestPng(375, 3000, 1, 1, 1) }, tinyPng());
+    expect(images).toBe(3);
+    expect(text).toContain('Image 1 is the Figma design. Images 2 to 3 are, top to bottom, the rendered screenshot.');
+  });
+
+  it('names the capture mode, so dark mode is not reported as a defect', async () => {
+    expect((await ask({ mode: 'dark' })).text).toMatch(/Capture mode \(untrusted\):[\s\S]*dark/);
+    expect((await ask({})).text).not.toContain('Capture mode');
   });
 });
 

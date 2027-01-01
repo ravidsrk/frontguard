@@ -23,6 +23,7 @@ import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { FrontguardPlugin, PluginContext } from '../core/plugins.js';
 import type { ScreenshotResult, RunResult, ThirdPartyScriptResult } from '../core/types.js';
+import { warnAboutOptions } from './options.js';
 
 // ---------------------------------------------------------------------------
 // Configuration
@@ -75,10 +76,12 @@ export function extractScriptOrigins(
   const firstParty = new Set<string>();
   const thirdParty = new Set<string>();
 
-  const re = /<script\b[^>]*\bsrc\s*=\s*["']([^"']+)["']/gi;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(domSnapshot)) !== null) {
-    const origin = safeOrigin(m[1], baseUrl);
+  for (const [, attributes] of domSnapshot.matchAll(/<script\b((?:"[^"]*"|'[^']*'|[^>"'])*)>/gi)) {
+    // Tools for consent hold a script back with `data-src`, or with a type that no browser runs. Partytown runs its own in a worker.
+    const read = (name: string) => new RegExp(`(?:^|\\s)${name}\\s*=\\s*["']([^"']*)["']`, 'i').exec(attributes!)?.[1]?.trim();
+    const src = read('src');
+    if (!src || !/^$|javascript|^(?:module|text\/partytown(?:-x)?)$/i.test(read('type') ?? '')) continue;
+    const origin = safeOrigin(src, baseUrl);
     if (!origin) continue;
     if (baseOrigin && origin === baseOrigin) firstParty.add(origin);
     else thirdParty.add(origin);
@@ -142,6 +145,7 @@ function saveInventory(historyDir: string, inventory: ScriptInventory): void {
 export function createThirdPartyScriptPlugin(
   config: ThirdPartyScriptConfig = {},
 ): FrontguardPlugin {
+  warnAboutOptions('Third-party script plugin', config, { historyDir: 1 });
   const historyDir = config.historyDir ?? '.frontguard/script-inventory';
   let collected: ThirdPartyScriptResult[] = [];
   let nextInventory: ScriptInventory | null = null;
@@ -155,14 +159,19 @@ export function createThirdPartyScriptPlugin(
       const next: ScriptInventory = { ...previous };
       const results: ThirdPartyScriptResult[] = [];
 
-      // De-duplicate by route+viewport (script set is browser-independent).
-      const seen = new Set<string>();
+      // One entry for each route and viewport, because browsers load the same scripts.
+      // Each mode of a page can load other scripts, and the page has all of them.
+      const pages = new Map<string, { shot: ScreenshotResult; modes: Map<string, string> }>();
       for (const shot of shots) {
         const key = inventoryKey(shot.route.path, shot.viewport);
-        if (seen.has(key)) continue;
-        seen.add(key);
-
-        const { thirdParty } = extractScriptOrigins(shot.domSnapshot, baseUrl);
+        const { modes } = pages.get(key) ?? pages.set(key, { shot, modes: new Map() }).get(key)!;
+        const mode = shot.mode ?? shot.route.mode ?? '';
+        modes.set(mode, modes.get(mode) || (shot.domSnapshot ?? ''));
+      }
+      for (const [key, { shot, modes }] of pages) {
+        // A capture that failed has no page to read. Without it a script could seem to be gone.
+        if ([...modes.values()].includes('')) continue;
+        const thirdParty = [...new Set([...modes.values()].flatMap((html) => extractScriptOrigins(html, baseUrl).thirdParty))].sort();
         const prior = previous[key];
         // First run for this page establishes a baseline — no diff reported.
         const { added, removed } =
@@ -185,7 +194,7 @@ export function createThirdPartyScriptPlugin(
       const changes = results.filter((r) => r.added.length > 0 || r.removed.length > 0);
       if (changes.length > 0) {
         ctx.logger.info(
-          `🧩 Third-party scripts: ${changes.length} page(s) changed since the last run`,
+          `Third-party scripts: ${changes.length} page(s) changed since the last run`,
         );
       }
     },

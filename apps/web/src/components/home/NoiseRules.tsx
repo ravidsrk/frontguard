@@ -53,17 +53,17 @@ const RULES: { group: string; rows: { cause: string; what: string; setting?: str
 
 export function NoiseRules() {
   return (
-    <section className="fg-section fg-section-panel">
-      <div className="fg-shell">
-        <div className="fg-why">
+    <>
+      <section className="film fg-section fg-why">
+        <div className="fg-shell">
           <div>
             <h2>
               {SAMPLE_CHANGE.percent}% changed. The limit is {SAMPLE_CHANGE.limit}%. It still failed.
             </h2>
             <p className="fg-lead">
-              A button is a small part of a page, so a percentage alone would let a missing one
-              through. Frontguard also checks every 16×16 square of pixels. When more than 64 of
-              those 256 changed, something real happened there.
+              A button is a small part of a page, so a percentage alone would let a missing one through.
+              Frontguard also checks every 16×16 square of pixels. When more than 64 of those 256
+              changed, something real happened there.
             </p>
           </div>
           <div className="fg-squares">
@@ -83,39 +83,42 @@ export function NoiseRules() {
             </figure>
           </div>
         </div>
+      </section>
 
-        <h3 className="fg-rules-title">Some things look different on every run. They are not regressions.</h3>
-        <table className="fg-rules">
-          <thead className="fg-sr-only">
-            <tr>
-              <th scope="col">What changes</th>
-              <th scope="col">What Frontguard does</th>
-              <th scope="col">Setting</th>
-            </tr>
-          </thead>
-          {RULES.map(({ group, rows }) => (
-            <tbody key={group}>
-              <tr className="fg-rules-group">
-                <th colSpan={3} scope="rowgroup">
-                  {group}
-                </th>
-              </tr>
-              {rows.map((row) => (
-                <tr key={row.cause}>
-                  <th scope="row">{row.cause}</th>
-                  <td>{row.what}</td>
-                  <td>{row.setting ? <code>{row.setting}</code> : <span className="fg-on">On</span>}</td>
-                </tr>
-              ))}
-            </tbody>
-          ))}
-        </table>
-        <p>
-          <Link to="/docs/$" params={{ _splat: 'cli/configuration' }} className="fg-link">
-            See every setting
-          </Link>
-        </p>
-      </div>
-    </section>
+      <section className="fg-section">
+        <div className="fg-shell">
+          <h2>Some things look different on every run. They are not regressions.</h2>
+          <div className="fg-rules">
+            {RULES.map(({ group, rows }) => (
+              <table key={group}>
+                <caption>{group}</caption>
+                <thead className="fg-sr-only">
+                  <tr>
+                    <th scope="col">What changes</th>
+                    <th scope="col">What Frontguard does</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((row) => (
+                    <tr key={row.cause}>
+                      <th scope="row">{row.cause}</th>
+                      <td>
+                        {row.what}
+                        {row.setting && <code>{row.setting}</code>}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            ))}
+          </div>
+          <p>
+            <Link to="/docs/$" params={{ _splat: 'cli/configuration' }} className="fg-link fg-link-alone">
+              See every setting
+            </Link>
+          </p>
+        </div>
+      </section>
+    </>
   )
 }

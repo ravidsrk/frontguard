@@ -17,8 +17,8 @@
  * 1. Verify docker is installed; if not, throw a single clear error (NOT a
  *    Node stack trace) so users discover the dependency immediately.
  * 2. Build the argv for `docker run`:
- *    - bind-mount the user's project cwd at `/workspace`
- *    - forward the AI/telemetry env vars
+ *    - bind-mount the user's repository at `/workspace`, and start in the folder of the project
+ *    - forward the env vars the CLI reads (model keys, preview URL, pull request)
  *    - pass through every original CLI argv except `--docker` itself
  * 3. Spawn docker with inherited stdio so the renderer's output streams
  *    straight to the user's terminal; return the docker exit code.
@@ -29,10 +29,15 @@
  * @module render/docker
  */
 
-import { spawn, type SpawnOptions } from 'node:child_process';
-import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { execFileSync, spawn, type SpawnOptions } from 'node:child_process';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { join, relative, resolve } from 'node:path';
+import { pushedFromCommit } from '../graph/diff-base.js';
+import { gitEnv } from '../utils/git.js';
+import { IN_DOCKER_ENV, rewriteDockerHostUrl } from '../utils/docker-host.js';
 import { CLI_VERSION } from '../version.js';
+
+export { rewriteDockerHostUrl };
 
 /**
  * Default tag for the rendering image. Overridable via the
@@ -53,10 +58,59 @@ export const FORWARDED_ENV_VARS: readonly string[] = [
   'FRONTGUARD_TELEMETRY',
   'DO_NOT_TRACK',
   'FRONTGUARD_DEBUG',
+  'FRONTGUARD_PUSHES_BASELINES',
+  'DEBUG',
   'OPENAI_API_KEY',
   'ANTHROPIC_API_KEY',
   'GEMINI_API_KEY',
+  // Without these, the key and the pictures would go to another server than the person chose.
+  'FRONTGUARD_OPENAI_BASE_URL',
+  'FRONTGUARD_ANTHROPIC_BASE_URL',
+  'FRONTGUARD_GEMINI_BASE_URL',
+  'FRONTGUARD_DEBUG_AI',
+  'FRONTGUARD_DISABLE_BYTE_COMPARE',
+  'FRONTGUARD_CAPTURE_RUNNER',
+  'FRONTGUARD_TELEMETRY_ENDPOINT',
+  'OTEL_EXPORTER_OTLP_ENDPOINT',
+  'OTEL_EXPORTER_OTLP_HEADERS',
+  // Sign-ins for image upload, design files and the remote check of a fix.
+  'FRONTGUARD_S3_ACCESS_KEY',
+  'FRONTGUARD_S3_SECRET_KEY',
+  'FIGMA_ACCESS_TOKEN',
+  'DAYTONA_API_KEY',
+  // A plugin or a config can read which part of the pages this job has.
+  'FRONTGUARD_SHARD',
+  'NO_COLOR',
   'CI',
+  'GITLAB_CI',
+  'CIRCLECI',
+  'JENKINS_URL',
+  'BUILDKITE',
+  'TRAVIS',
+  // The address to test, when the host found it.
+  'FRONTGUARD_URL',
+  'VERCEL_URL',
+  'VERCEL_PREVIEW_URL',
+  'DEPLOY_PRIME_URL',
+  'DEPLOY_URL',
+  'CF_PAGES_URL',
+  'RAILWAY_STATIC_URL',
+  'RENDER_EXTERNAL_URL',
+  'AMPLIFY_URL',
+  'SURGE_URL',
+  // The pull request: its comment, and the branch it is compared with.
+  'GITHUB_ACTIONS',
+  'GITHUB_API_URL',
+  'GITHUB_BASE_REF',
+  'GITHUB_EVENT_NAME',
+  'GITHUB_REF',
+  'GITHUB_REPOSITORY',
+  'GITHUB_RUN_ID',
+  'GITHUB_RUN_ATTEMPT',
+  'GITHUB_SERVER_URL',
+  'GITHUB_TOKEN',
+  'FRONTGUARD_COMMENT_KEY',
+  'FRONTGUARD_DIFF_BASE',
 ] as const;
 
 /**
@@ -72,7 +126,7 @@ const DOCKER_FLAGS = new Set(['--docker']);
 export interface RunDockerOptions {
   /** The argv that was passed to the host CLI, e.g. `['run', '--url', 'http://localhost:3000']`. */
   argv: readonly string[];
-  /** Absolute path on the host to mount as `/workspace` in the container. Defaults to `process.cwd()`. */
+  /** The folder of the project on the host. Defaults to `process.cwd()`. */
   workspaceDir?: string;
   /** Docker image to run. Defaults to `FRONTGUARD_DOCKER_IMAGE` env var or {@link DEFAULT_IMAGE}. */
   image?: string;
@@ -114,6 +168,14 @@ export class DockerNotInstalledError extends Error {
           '  Or remove --docker to fall back to the local Playwright renderer.',
     );
     this.name = 'DockerNotInstalledError';
+  }
+}
+
+/** Docker is there, but nothing answers it, for example because Docker Desktop is closed. */
+export class DockerNotRunningError extends DockerNotInstalledError {
+  constructor() {
+    super('Docker is installed but not running. Start it and try again, or remove --docker to use the local browser.');
+    this.name = 'DockerNotRunningError';
   }
 }
 
@@ -162,27 +224,6 @@ export function stripDockerFlag(argv: readonly string[]): string[] {
   return argv.filter((arg) => !DOCKER_FLAGS.has(arg));
 }
 
-/**
- * Rewrites `localhost` or `127.0.0.1` URLs to `host.docker.internal` so the
- * container can reach a dev server running on the host machine.
- */
-export function rewriteDockerHostUrl(rawUrl: string): string {
-  try {
-    const parsed = new URL(rawUrl);
-    if (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1') {
-      parsed.hostname = 'host.docker.internal';
-      const suffix = rawUrl.replace(/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\/[^/?#]+/, '');
-      if (parsed.pathname === '/' && !suffix.startsWith('/')) {
-        return parsed.href.replace(/\/$/, '');
-      }
-      return parsed.href;
-    }
-    return rawUrl;
-  } catch {
-    return rawUrl;
-  }
-}
-
 function rewriteUrlFlagsInArgv(argv: readonly string[]): string[] {
   const out: string[] = [];
   for (let i = 0; i < argv.length; i++) {
@@ -192,13 +233,50 @@ function rewriteUrlFlagsInArgv(argv: readonly string[]): string[] {
       i++;
     } else if (arg.startsWith('--url=')) {
       out.push(`--url=${rewriteDockerHostUrl(arg.slice('--url='.length))}`);
-    } else if (arg.startsWith('-u=')) {
-      out.push(`-u=${rewriteDockerHostUrl(arg.slice('-u='.length))}`);
+    } else if (/^-u=?https?:/i.test(arg)) {
+      const [flag] = /^-u=?/.exec(arg)!;
+      out.push(flag + rewriteDockerHostUrl(arg.slice(flag.length)));
     } else {
       out.push(arg);
     }
   }
   return out;
+}
+
+interface Repository {
+  /** The top folder, with `.git` in it. */
+  top: string;
+  /** Where the project is below it, or an empty string. */
+  subfolder: string;
+  /** Set for a linked worktree and a submodule: their `.git` is only a pointer to this folder. */
+  gitDir?: string;
+  /**
+   * Where the repository goes in the container: `/workspace`, except for a submodule. A submodule
+   * and its `.git` point at each other with relative paths, so both keep the place they have here.
+   */
+  mount: string;
+}
+
+const WORKSPACE = '/workspace';
+
+/** The repository around the project. Its `.git` holds the baselines, so the container needs all of it. */
+function repositoryOf(dir: string): Repository | undefined {
+  try {
+    const [top, subfolder, common] = execFileSync(
+      'git',
+      ['rev-parse', '--show-toplevel', '--show-prefix', '--git-common-dir'],
+      { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], env: gitEnv() },
+    ).split(/\r?\n/);
+    if (!top) return undefined;
+    const gitDir = realpathSync(resolve(realpathSync(dir), common!));
+    const isInside = !relative(realpathSync(top), gitDir).startsWith('..');
+    const project = { top, subfolder: subfolder!.replace(/\/$/, '') };
+    if (isInside) return { ...project, mount: WORKSPACE };
+    const isRelative = /^gitdir: (?!\/|[a-z]:)/i.test(readFileSync(join(top, '.git'), 'utf8'));
+    return { ...project, gitDir, mount: isRelative ? top : WORKSPACE };
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -208,8 +286,8 @@ function rewriteUrlFlagsInArgv(argv: readonly string[]): string[] {
  * Shape:
  *   docker run --rm
  *     --platform <platform>                            (linux/amd64 by default)
- *     -v <workspaceDir>:/workspace
- *     -w /workspace
+ *     -v <repository, or workspaceDir>:/workspace
+ *     -w /workspace[/<subfolder>]
  *     [--add-host=host.docker.internal:host-gateway]   (Linux only — best-effort)
  *     [-e KEY] (one per forwarded env var that's actually set)
  *     [-it]                                            (only when tty=true)
@@ -222,8 +300,9 @@ export function buildDockerArgs(opts: {
   image: string;
   env: NodeJS.ProcessEnv;
   tty: boolean;
+  repository?: Repository;
 }): string[] {
-  const { argv, workspaceDir, image, env, tty } = opts;
+  const { argv, workspaceDir, image, env, tty, repository } = opts;
 
   const args: string[] = ['run', '--rm'];
 
@@ -242,15 +321,31 @@ export function buildDockerArgs(opts: {
     args.push('-it');
   }
 
-  // Bind-mount the user's project. We resolve to an absolute path so a
+  // Bind-mount the user's repository. We resolve to an absolute path so a
   // relative cwd (e.g. `.`) doesn't get interpreted as a docker volume name.
-  args.push('-v', `${resolve(workspaceDir)}:/workspace`);
-  args.push('-w', '/workspace');
+  const mount = repository?.mount ?? WORKSPACE;
+  args.push('-v', `${repository?.top ?? resolve(workspaceDir)}:${mount}`);
+  if (repository?.gitDir) args.push('-v', `${repository.gitDir}:${repository.gitDir}`);
+  args.push('-w', repository?.subfolder ? `${mount}/${repository.subfolder}` : mount);
+  // The files belong to another user than the one in the container. The image allows that for /workspace.
+  if (mount !== WORKSPACE) {
+    args.push('-e', 'GIT_CONFIG_COUNT=1', '-e', 'GIT_CONFIG_KEY_0=safe.directory', '-e', `GIT_CONFIG_VALUE_0=${mount}`);
+  }
+
+  // After a push, the event says which pages to check. It is a file of the host.
+  if (env.GITHUB_EVENT_PATH && pushedFromCommit(workspaceDir, env)) {
+    args.push('-v', `${resolve(env.GITHUB_EVENT_PATH)}:/tmp/github-event.json:ro`);
+    args.push('-e', 'GITHUB_EVENT_PATH=/tmp/github-event.json', '-e', `GITHUB_WORKSPACE=${mount}`);
+  }
 
   // Linux hosts need an explicit host-gateway alias to talk to the dev
   // server on the host. Docker Desktop on macOS/Windows already provides
   // host.docker.internal natively; the extra alias is harmless there.
   args.push('--add-host', 'host.docker.internal:host-gateway');
+
+  // The config file is read inside the container. This tells the CLI there
+  // that `localhost` in it means the host.
+  args.push('-e', `${IN_DOCKER_ENV}=1`);
 
   // Forward allow-listed env vars. We pass `-e KEY` (without `=value`),
   // which tells docker to read the value from the current environment at
@@ -387,11 +482,14 @@ export async function runDocker(opts: RunDockerOptions): Promise<number> {
     const { available: imageAvailable } =
       await imageIsAvailableLocallyOrInRegistry(runner, image);
     if (!imageAvailable) {
+      // `docker --version` works without the daemon. Then no image is found, and none can be built.
+      if (!(await dockerCommandSucceeds(runner, ['info']))) throw new DockerNotRunningError();
       throw new DockerImageUnavailableError(image);
     }
   }
 
-  const args = buildDockerArgs({ argv: opts.argv, workspaceDir, image, env, tty });
+  const repository = repositoryOf(workspaceDir);
+  const args = buildDockerArgs({ argv: opts.argv, workspaceDir, image, env, tty, repository });
 
   return runner('docker', args, { stdio: 'inherit' });
 }

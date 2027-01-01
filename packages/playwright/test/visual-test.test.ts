@@ -3,12 +3,26 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { test as playwrightTest, type TestInfo } from '@playwright/test';
 import { PNG } from 'pngjs';
+import { loadLazyInPage } from '../../cli/src/render/page-scripts.js';
 import { visualTest, expectVisual } from '../src/index.js';
 import {
   DEFAULT_FREEZE_TIMESTAMP,
   DEFAULT_SENSITIVE_SELECTORS,
   matchesBlockedUrl,
 } from '../src/visual-test.js';
+
+// File permissions do not stop root, so one path is refused here instead.
+const unreadable = vi.hoisted(() => ({ path: '' }));
+vi.mock('node:fs', async (importOriginal) => {
+  const real = await importOriginal<typeof import('node:fs')>();
+  const readFileSync = ((file: string, ...rest: []) => {
+    if (unreadable.path !== '' && file === unreadable.path) {
+      throw Object.assign(new Error(`EACCES: permission denied, open '${file}'`), { code: 'EACCES' });
+    }
+    return real.readFileSync(file, ...rest);
+  }) as typeof real.readFileSync;
+  return { ...real, readFileSync };
+});
 
 const TEST_BASELINE_DIR = '__test_visual_baselines__';
 
@@ -30,6 +44,10 @@ function createPNG(
   }
   return PNG.sync.write(png);
 }
+
+/** What ran in the page, without the call that loads lazy pictures before every full-page shot. */
+const callsForMasks = (page: { evaluate: ReturnType<typeof vi.fn> }) =>
+  page.evaluate.mock.calls.filter(([script]) => script !== loadLazyInPage && !/data-frontguard-held|(show|hideShown)(Hidden)?PartsInPage|document\.styleSheets\]/.test(String(script)));
 
 /** Create a mock Playwright Page object */
 function createMockPage(
@@ -91,6 +109,13 @@ describe('visualTest', () => {
     else process.env.CI = origCI;
     delete process.env.FRONTGUARD_UPDATE;
     vi.restoreAllMocks();
+  });
+
+  it('saves no baseline that is too large to compare later', async () => {
+    const tall = Buffer.from(createPNG(10, 10));
+    tall.writeUInt32BE(60_199, 20);
+    await expect(visualTest(createMockPage(tall), 'tall', { baselineDir: TEST_BASELINE_DIR })).rejects.toThrow('fullPage: false');
+    expect(fs.existsSync(TEST_BASELINE_DIR) ? fs.readdirSync(TEST_BASELINE_DIR, { recursive: true }).filter((f) => String(f).endsWith('.png')) : []).toEqual([]);
   });
 
   it('first run creates a new baseline', async () => {
@@ -166,7 +191,10 @@ describe('visualTest', () => {
       expect(first.ai).toBeUndefined();
       expect(first.aiError).toMatchObject({ provider: 'openai', kind: 'config' });
       expect(second.aiError?.kind).toBe('config');
-      expect(warn).toHaveBeenCalledTimes(1);
+      // The two others say why the check failed.
+      const warned = warn.mock.calls.map(([text]) => String(text));
+      expect(warned.filter((text) => !text.includes('Visual regression detected'))).toHaveLength(1);
+      expect(warned).toHaveLength(3);
     } finally {
       process.env = saved;
     }
@@ -229,7 +257,7 @@ describe('visualTest', () => {
     expect(result.isNewBaseline).toBe(true);
   });
 
-  it.skipIf(process.platform === 'win32')(
+  it(
     'does not overwrite or pass when an existing baseline cannot be read',
     async () => {
       const baselineImage = createPNG(100, 100, [255, 0, 0, 255]);
@@ -237,7 +265,7 @@ describe('visualTest', () => {
       const first = await visualTest(createMockPage(baselineImage), 'read-error', {
         baselineDir: TEST_BASELINE_DIR,
       });
-      fs.chmodSync(first.baselinePath, 0o200);
+      unreadable.path = first.baselinePath;
 
       let operationError: unknown;
       let result: Awaited<ReturnType<typeof visualTest>> | undefined;
@@ -248,7 +276,7 @@ describe('visualTest', () => {
       } catch (error) {
         operationError = error;
       } finally {
-        fs.chmodSync(first.baselinePath, 0o600);
+        unreadable.path = '';
       }
 
       expect(operationError).toMatchObject({ code: 'EACCES' });
@@ -300,8 +328,9 @@ describe('visualTest', () => {
       mask: ['.ad-banner', '#timestamp'],
     });
 
-    expect(page.evaluate).toHaveBeenCalledTimes(2);
-    const evalArgs = page.evaluate.mock.calls[0];
+    const calls = callsForMasks(page);
+    expect(calls).toHaveLength(2);
+    const evalArgs = calls[0];
     expect(evalArgs[1]).toEqual(['.ad-banner', '#timestamp']);
   });
 
@@ -314,7 +343,7 @@ describe('visualTest', () => {
       maskRegions: [{ x: 10, y: 10, width: 50, height: 50 }],
     });
 
-    expect(page.evaluate).toHaveBeenCalledTimes(2);
+    expect(callsForMasks(page)).toHaveLength(2);
   });
 
   it('respects custom threshold', async () => {
@@ -431,7 +460,33 @@ describe('visualTest', () => {
       expectVisual(createMockPage(img2), 'expect-visual', {
         baselineDir: TEST_BASELINE_DIR,
       })
-    ).rejects.toThrow(/Visual regression detected for "expect-visual": .+% diff, 16×16 window \d+ > 64/);
+    ).rejects.toThrow(/Visual regression detected for "expect-visual": .+% diff\./);
+
+    // R-999 to R-1001: a baseline that is made on another system does not count in CI.
+    const big = createPNG(200, 200, [255, 255, 255, 255]);
+    const dot = createPNG(200, 200, [255, 255, 255, 255]);
+    const spot = PNG.sync.read(dot);
+    for (let y = 0; y < 12; y++) for (let x = 0; x < 12; x++) spot.data.fill(0, (y * 200 + x) * 4, (y * 200 + x) * 4 + 3);
+    await visualTest(createMockPage(big), 'said', { baselineDir: TEST_BASELINE_DIR });
+    const said = async (png: Buffer) => (await visualTest(createMockPage(png), 'said', { baselineDir: TEST_BASELINE_DIR })).message!.split('\n');
+    expect(await said(PNG.sync.write(spot))).toEqual([
+      expect.stringMatching(/^Visual regression detected for "said": 0\.\d+% diff, packed into one spot: \d+ of 256 pixels in a 16×16 square \(limit 64\)\.$/),
+      'If the change is meant, run this test with FRONTGUARD_UPDATE=1 to keep it.',
+      expect.stringMatching(/^Difference: .*\.png$/),
+    ]);
+    process.env.CI = 'true';
+    const [what, keep] = await said(createPNG(200, 200, [0, 0, 0, 255]));
+    expect(what).toBe('Visual regression detected for "said": 100.00% diff.');
+    expect(keep).toMatch(/^If the change is meant, run this test once in CI with FRONTGUARD_UPDATE=1 and commit the baseline from that run\. This is (Linux|macOS|Windows),/);
+  });
+
+  // R-1006
+  it('names an option that it does not have, once', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const page = createMockPage(createPNG(20, 20, [1, 2, 3, 255]));
+    for (let i = 0; i < 2; i++) await visualTest(page, 'typo', { baselineDir: TEST_BASELINE_DIR, treshold: 0.5, threshold: 0.1 } as never);
+    expect(warn.mock.calls.flat().filter((text) => String(text).includes('has no option'))).toEqual([expect.stringMatching(/no option "treshold", so it does nothing\. It has: threshold, /)]);
+    warn.mockRestore();
   });
 
   it('captures component-scoped screenshot when selector option is provided', async () => {
@@ -463,11 +518,12 @@ describe('visualTest', () => {
       redactSensitive: ['[data-secret-token]'],
     });
 
-    // 1 evaluate call to apply redaction + 1 evaluate call in finally to restore
-    expect(page.evaluate).toHaveBeenCalledTimes(2);
-    const selectorsArg = page.evaluate.mock.calls[0][1] as string[];
-    expect(selectorsArg).toContain('input[type="password"]');
-    expect(selectorsArg).toContain('[data-secret-token]');
+    // One looks for selectors that cannot be read, one redacts, one puts the redacted back, and one takes masks away.
+    expect(callsForMasks(page)).toHaveLength(4);
+    expect(callsForMasks(page)[0][0]).toContain('[data-secret-token]');
+    const redacts = callsForMasks(page)[1][0] as string;
+    expect(redacts).toContain(JSON.stringify('input[type="password"]'));
+    expect(redacts).toContain('[data-secret-token]');
   });
 
   it('polls consecutive frames until settled when waitForStable is enabled', async () => {
@@ -521,6 +577,10 @@ describe('visualTest', () => {
       seedRandom: 1337,
     });
     expect(page2.evaluate).toHaveBeenCalledWith(expect.any(Function), 1337);
+
+    const page3 = createMockPage(img);
+    await visualTest(page3, 'seed-zero', { baselineDir: TEST_BASELINE_DIR, seedRandom: 0 });
+    expect(page3.evaluate).toHaveBeenCalledWith(expect.any(Function), 0);
   });
 
   it('intercepts and aborts matched URLs when blockUrls is provided and cleans up in finally', async () => {
@@ -718,6 +778,59 @@ describe('visualTest', () => {
     });
   });
 
+  it('says why a check failed, also when a test only looks at `passed`', async () => {
+    const img = createPNG(40, 40, [100, 150, 200, 255]);
+    const other = process.platform === 'darwin' ? 'win32' : 'darwin';
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const real = Object.getOwnPropertyDescriptor(process, 'platform')!;
+    Object.defineProperty(process, 'platform', { ...real, value: other });
+    try {
+      await visualTest(createMockPage(img), 'per-system', { baselineDir: TEST_BASELINE_DIR, update: true });
+    } finally {
+      Object.defineProperty(process, 'platform', real);
+    }
+    expect(warn).not.toHaveBeenCalled();
+
+    process.env.CI = 'true';
+    const res = await visualTest(createMockPage(img), 'per-system', { baselineDir: TEST_BASELINE_DIR });
+    // R-1012: the advice comes before the long path, on a line of its own.
+    expect(res.message).toMatch(/^Missing visual baseline for "per-system" in CI\.\nRun the tests once in CI .*\nEach operating .*\nIt belongs at .*\.png$/);
+    // R-1031: Playwright's report does not break lines.
+    for (const line of res.message!.split('\n').slice(0, -1)) expect(line.length).toBeLessThanOrEqual(100);
+    expect(res.message).toContain(`, and there is only one for ${other === 'darwin' ? 'macOS' : 'Windows'}`);
+    expect(warn).toHaveBeenCalledWith(`[frontguard] ${res.message}`);
+
+    // Baselines from a Mac would not help a Linux runner, so it says where to make them.
+    const none = await visualTest(createMockPage(img), 'nowhere', { baselineDir: TEST_BASELINE_DIR });
+    expect(none.message).not.toContain('there is only one for');
+    expect(none.message).toMatch(/Run the tests once in CI with FRONTGUARD_UPDATE=1 and commit the baselines/);
+
+    warn.mockClear();
+    await expect(
+      expectVisual(createMockPage(img), 'per-system', { baselineDir: TEST_BASELINE_DIR }),
+    ).rejects.toThrow('Each operating system has its own.');
+    expect(warn).not.toHaveBeenCalled();
+
+    await visualTest(createMockPage(img), 'changes', { baselineDir: TEST_BASELINE_DIR, update: true });
+    const changed = await visualTest(createMockPage(createPNG(40, 40, [0, 0, 0, 255])), 'changes', { baselineDir: TEST_BASELINE_DIR });
+    expect(changed.message).toMatch(/^Visual regression detected for "changes": 100\.00% diff/);
+    expect(warn).toHaveBeenCalledWith(`[frontguard] ${changed.message}`);
+  });
+
+  // R-1233
+  it('does not take a changed page for the baseline when there is one from version 0.2.2', async () => {
+    delete process.env.CI;
+    const page = createMockPage(createPNG(40, 40, [100, 150, 200, 255]));
+    const { width, height } = page.viewportSize()!;
+    fs.mkdirSync(TEST_BASELINE_DIR, { recursive: true });
+    fs.writeFileSync(path.join(TEST_BASELINE_DIR, `my_home-${width}x${height}.png`), createPNG(40, 40, [0, 0, 0, 255]));
+    const res = await visualTest(page, 'my home', { baselineDir: TEST_BASELINE_DIR });
+    expect(res).toMatchObject({ passed: false, missingBaseline: true, message: expect.stringContaining('from version 0.2.2') });
+    expect(fs.existsSync(res.baselinePath)).toBe(false);
+    expect((await visualTest(page, 'my home', { baselineDir: TEST_BASELINE_DIR, update: true })).isNewBaseline).toBe(true);
+    expect((await visualTest(page, 'my home', { baselineDir: TEST_BASELINE_DIR })).passed).toBe(true);
+  });
+
   it('fails closed in CI when baseline is missing unless update: true or FRONTGUARD_UPDATE=1', async () => {
     process.env.CI = 'true';
     const img = createPNG(40, 40, [100, 150, 200, 255]);
@@ -781,8 +894,11 @@ describe('visualTest', () => {
     const page = createMockPage(createPNG(20, 20));
     page.evaluate = vi
       .fn()
+      .mockResolvedValueOnce(false) // stylesheets of another site
+      .mockResolvedValueOnce(undefined) // hidden parts
+      .mockResolvedValueOnce(0) // lazy pictures
       .mockResolvedValueOnce(undefined) // mask apply succeeds
-      .mockRejectedValueOnce(new Error('Target page, context or browser has been closed')); // finally cleanup fails
+      .mockRejectedValue(new Error('Target page, context or browser has been closed')); // finally cleanup fails
     page.screenshot = vi.fn().mockRejectedValueOnce(new Error('real screenshot failure'));
 
     await expect(

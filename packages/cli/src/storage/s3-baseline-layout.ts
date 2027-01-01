@@ -16,6 +16,7 @@
 import { createHash } from 'node:crypto';
 import type { BrowserEngine, RendererFingerprint } from '../core/types.js';
 import { isNamedMode } from '../core/fingerprint.js';
+import { readableName } from '../discovery/story-url.js';
 
 export const S3_BASELINE_STORAGE_SCOPE = 'baseline-bytes-only' as const;
 export const PR_THUMBNAIL_UPLOAD_CONFIG_FIELD = 'imageUpload' as const;
@@ -69,7 +70,8 @@ export interface S3PromotionAttempt {
 }
 
 function sanitizeSegment(value: string): string {
-  const cleaned = value.replace(/^\/+/, '').replace(/\.\./g, '_').replace(/[^a-zA-Z0-9_\-\/]/g, '_');
+  const coded = readableName(value).replace(/[^\x21-\x7e]+/g, encodeURIComponent);
+  const cleaned = coded.replace(/^\/+/, '').replace(/\.\./g, '_').replace(/[^a-zA-Z0-9_\-\/]/g, '_');
   return cleaned || '_root';
 }
 

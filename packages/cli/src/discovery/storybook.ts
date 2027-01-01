@@ -2,7 +2,7 @@
  * Route discovery via Storybook story indexes.
  *
  * Connects to a running Storybook instance (`/index.json` for Storybook 8, 9,
- * 10, and 11 alpha, which share that entries index, or `/stories.json` for
+ * 10, and 11, which share that entries index, or `/stories.json` for
  * 7.x), enumerates its stories, and produces one {@link Route}
  * per story. Each route targets the Storybook preview iframe so the renderer
  * can navigate directly to a single story without the surrounding manager UI.
@@ -26,12 +26,11 @@
  */
 
 import type { FrontguardConfig, Route } from '../core/types.js';
+import { fetchFrom, proxyHint } from '../utils/local-https.js';
 import { logger } from '../utils/logger.js';
-import { matchesAny } from './story-match.js';
-import {
-  resolveStoryFrontguardParameters,
-  type StoryFrontguardParameters,
-} from './storybook-parameters.js';
+import { SKIPPED, warnAboutUselessPatterns, whyLeftOut, type StoryIndex } from './story-match.js';
+import type { StoryFrontguardParameters } from './storybook-parameters.js';
+import { loadFixStage } from '../sandbox/load-fix-stage.js';
 
 export type { StoryFrontguardParameters };
 
@@ -48,7 +47,7 @@ export type { StoryFrontguardParameters };
 export interface StorybookConfig {
   /**
    * Base URL of the running Storybook server (e.g. `http://localhost:6006`).
-   * Frontguard will fetch `/index.json` (Storybook 8, 9, 10, and 11 alpha)
+   * Frontguard will fetch `/index.json` (Storybook 8, 9, 10, and 11)
    * or `/stories.json` (Storybook 7) from this origin to enumerate stories.
    */
   url: string;
@@ -81,7 +80,7 @@ export interface StorybookConfig {
 // Index Schemas (intentionally permissive — we only read a few fields)
 // ---------------------------------------------------------------------------
 
-/** Shape of a single story entry in `index.json` (Storybook 8 through 11 alpha). */
+/** Shape of a single story entry in `index.json` (Storybook 8 through 11). */
 interface RawStoryEntry {
   id: string;
   title?: string;
@@ -95,7 +94,7 @@ interface RawStoryEntry {
   };
 }
 
-/** `/index.json` payload. Storybook 8, 9, 10, and 11 alpha serve this entries index. */
+/** `/index.json` payload. Storybook 8, 9, 10, and 11 serve this entries index. */
 interface StorybookIndexV5 {
   v: number;
   entries: Record<string, RawStoryEntry>;
@@ -127,7 +126,7 @@ async function fetchJson(url: string, timeoutMs: number): Promise<unknown | null
   const ct = new AbortController();
   const timer = setTimeout(() => ct.abort(), timeoutMs);
   try {
-    const res = await fetch(url, { signal: ct.signal });
+    const res = await fetchFrom(url, { signal: ct.signal });
     if (!res.ok) {
       logger.debug(`Storybook index fetch ${url} → ${res.status}`);
       return null;
@@ -144,7 +143,7 @@ async function fetchJson(url: string, timeoutMs: number): Promise<unknown | null
 /**
  * Fetch the story index from a running Storybook.
  *
- * Tries `/index.json` first. Storybook 8, 9, 10, and 11 alpha serve the same
+ * Tries `/index.json` first. Storybook 8, 9, 10, and 11 serve the same
  * entries document, so they share this parser. The index does not name a
  * major version; `storybookMajor: 8` means that entries index. Falls back to
  * `/stories.json` (Storybook 7). Returns `null` if both endpoints fail.
@@ -158,7 +157,7 @@ export async function fetchStorybookIndex(
 ): Promise<{ entries: Record<string, RawStoryEntry>; storybookMajor: 7 | 8 } | null> {
   const base = normalizeBase(baseUrl);
 
-  // /index.json — Storybook 8, 9, 10, and 11 alpha (same entries shape)
+  // /index.json — Storybook 8, 9, 10, and 11 (same entries shape)
   const v5 = await fetchJson(`${base}/index.json`, timeoutMs);
   if (v5 && typeof v5 === 'object' && 'entries' in v5) {
     const parsed = v5 as StorybookIndexV5;
@@ -223,12 +222,14 @@ function applyStoryParameters(route: Route, params: StoryFrontguardParameters | 
 /**
  * Result of a Storybook discovery pass.
  */
-export interface StorybookDiscoveryResult {
+export interface StorybookDiscoveryResult extends StoryIndex {
   /** All routes corresponding to capturable stories. */
   routes: Route[];
+  /** The paths of all stories in the index, also of the ones that are left out. */
+  known: string[];
   /**
    * Index family. `8` is the `/index.json` entries index shared by Storybook
-   * 8, 9, 10, and 11 alpha. `7` is `/stories.json`. The file does not carry
+   * 8, 9, 10, and 11. `7` is `/stories.json`. The file does not carry
    * a major version, so this stays `7 | 8`.
    */
   storybookMajor: 7 | 8;
@@ -260,18 +261,19 @@ export async function discoverStorybookStories(
   if (!fetched) {
     logger.warn(
       `Could not fetch Storybook index at ${sbConfig.url}. ` +
-        'Is Storybook running? Frontguard tried /index.json (Storybook 8, 9, 10, and 11 alpha) and /stories.json (Storybook 7).',
+        'Is Storybook running? Frontguard tried /index.json (Storybook 8, 9, 10, and 11) and /stories.json (Storybook 7).' +
+        proxyHint(sbConfig.url),
     );
     return null;
   }
 
   const { entries, storybookMajor } = fetched;
-  const includes = sbConfig.stories ?? [];
-  const excludes = sbConfig.exclude ?? [];
-
   const candidateEntries: Array<(typeof entries)[string]> = [];
+  const targets: StoryIndex['targets'] = new Map();
+  const leftOut: StoryIndex['leftOut'] = new Map();
   let docsSkipped = 0;
   let filtered = 0;
+  warnAboutUselessPatterns('storybook', sbConfig, Object.values(entries).filter(({ type }) => !type || type === 'story'));
 
   for (const entry of Object.values(entries)) {
     // Skip docs-only entries — they aren't capturable as a story preview.
@@ -280,14 +282,11 @@ export async function discoverStorybookStories(
       continue;
     }
 
-    // Apply explicit exclude first.
-    if (excludes.length > 0 && matchesAny(entry, excludes)) {
-      filtered++;
-      continue;
-    }
-
-    // Apply include filter when present.
-    if (includes.length > 0 && !matchesAny(entry, includes)) {
+    const path = storyIframePath(entry.id);
+    targets.set(path, [entry]);
+    const why = whyLeftOut('storybook', sbConfig, [entry]);
+    if (why) {
+      leftOut.set(path, why);
       filtered++;
       continue;
     }
@@ -295,6 +294,7 @@ export async function discoverStorybookStories(
     candidateEntries.push(entry);
   }
 
+  const { resolveStoryFrontguardParameters } = await loadFixStage();
   const paramMap = await resolveStoryFrontguardParameters(
     normalizeBase(sbConfig.url),
     candidateEntries,
@@ -311,6 +311,7 @@ export async function discoverStorybookStories(
   for (const entry of candidateEntries) {
     const params = paramMap.get(entry.id) ?? entry.parameters?.frontguard;
     if (params?.skip) {
+      leftOut.set(storyIframePath(entry.id), SKIPPED);
       paramSkipped++;
       continue;
     }
@@ -335,7 +336,7 @@ export async function discoverStorybookStories(
       (paramSkipped ? ` (skipped ${paramSkipped} via parameters.frontguard.skip)` : ''),
   );
 
-  return { routes, storybookMajor, docsSkipped, filtered, paramSkipped };
+  return { routes, known: [...targets.keys()], targets, leftOut, storybookMajor, docsSkipped, filtered, paramSkipped };
 }
 
 /**
@@ -345,15 +346,16 @@ export async function discoverStorybookStories(
  * other discovery strategies.
  *
  * The returned config has its `baseUrl` pinned to the Storybook URL so
- * the renderer navigates to `<storybookUrl>/iframe.html?id=…`.
+ * the renderer navigates to `<baseUrl>/iframe.html?id=…`.
  */
 export async function discoverStorybookRoutesForConfig(
   config: FrontguardConfig & { storybook?: StorybookConfig },
-): Promise<{ routes: Route[]; storybookUrl: string } | null> {
+): Promise<({ routes: Route[]; known: string[]; baseUrl: string } & StoryIndex) | null> {
   if (!config.storybook?.url) return null;
   const result = await discoverStorybookStories(config.storybook);
   if (!result) return null;
-  return { routes: result.routes, storybookUrl: normalizeBase(config.storybook.url) };
+  const { routes, known, targets, leftOut } = result;
+  return { routes, known, targets, leftOut, baseUrl: normalizeBase(config.storybook.url) };
 }
 
 // ---------------------------------------------------------------------------
@@ -372,6 +374,8 @@ export async function discoverStorybookRoutesForConfig(
  *      event and resolve when it fires.
  *   4. Network idle + a final animation frame for paint stability.
  *
+ * A story that fails also ends the wait. `error` then says what Storybook shows in its place.
+ *
  * Times out after `timeoutMs` and resolves anyway — the renderer's existing
  * timeout protections still apply.
  *
@@ -382,15 +386,19 @@ export async function discoverStorybookRoutesForConfig(
 // bundle, so the body stays compact. The phase names and DOM markers are the contract.
 export const STORYBOOK_READY_SCRIPT = `(timeoutMs) => new Promise((resolve) => {
 const t0=Date.now();let timer;
-const done=(why)=>{if(timer)clearTimeout(timer);resolve({ready:true,reason:why,elapsedMs:Date.now()-t0});};
+const shows=(c)=>!!(document.body&&document.body.classList.contains('sb-show-'+c));
+const phases=()=>{try{return Array.from(window.__STORYBOOK_PREVIEW__.storyRenders.entries()).map(([,r])=>r&&r.phase);}catch(e){return [];}};
+const broken=()=>shows('errordisplay')?((document.getElementById('error-message')||{}).textContent||'').trim()||'an error':shows('nopreview')?'no preview':phases().includes('errored')?'its play function failed':undefined;
+const done=(why)=>{if(timer)clearTimeout(timer);resolve({ready:true,reason:why,elapsedMs:Date.now()-t0,error:broken()});};
 const ok=(phase)=>phase==='completed'||phase==='finished'||phase==='played'||phase==='errored'||phase==='aborted';
 const poll=()=>{try{
+if(shows('errordisplay'))return done('error');
 const p=window.__STORYBOOK_PREVIEW__;
 if(p&&p.storyRenders&&typeof p.storyRenders.entries==='function'){
 const all=Array.from(p.storyRenders.entries());
 if(all.length>0&&all.every(([,r])=>ok(r&&r.phase)))return done('phase-complete');
 }else if(p&&p.urlStore&&p.storyStoreValue)return done('store-ready');
-else if(document.body&&document.body.classList.contains('sb-show-main')&&!document.body.classList.contains('sb-show-preparingStory')&&!document.body.classList.contains('sb-show-errordisplay'))return done('class-heuristic');
+else if(shows('main')&&!shows('preparingStory'))return done('class-heuristic');
 }catch(e){}
 if(Date.now()-t0>timeoutMs)return done('timeout');
 requestAnimationFrame(poll);};

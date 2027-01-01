@@ -3,10 +3,10 @@
  *
  * Production code iterates {@link MIGRATIONS} in version order. To add a
  * migration (DM-2, DM-3, SEC-4, …):
- * 1. Create `migrations/NNN_description.sql` with additive DDL.
- * 2. Add `migrations/NNN_description.ts` exporting a {@link Migration} constant
- *    (Workers cannot import `.sql` files at runtime).
- * 3. Import and append it below in numeric order.
+ * 1. Add `migrations/NNN-description.ts` exporting a {@link Migration} constant
+ *    with additive DDL in `sql` and the statements that undo it in `down`.
+ * 2. Import and append it below in numeric order.
+ * 3. Make the same change in `schema.sql` and `schema.ts`.
  *
  * @module db/migrations
  */
@@ -20,6 +20,8 @@ import { migration006MonitorProjectId } from './006-monitor-project-id.js';
 import { migration007AccountWriteLocks } from './007-account-write-locks.js';
 import { migration008PendingRunUpdates } from './008-pending-run-updates.js';
 import { migration009MeteringBillingMonitorRunId } from './009-metering-billing-monitor-run-id.js';
+import { migration010RunJobsAndIndexes } from './010-run-jobs-and-indexes.js';
+import { migration011RunIdentityAndTeamUsage } from './011-run-identity-and-team-usage.js';
 import type { Migration } from './types.js';
 
 export type { Migration } from './types.js';
@@ -38,4 +40,6 @@ export const MIGRATIONS: readonly Migration[] = [
   migration007AccountWriteLocks,
   migration008PendingRunUpdates,
   migration009MeteringBillingMonitorRunId,
+  migration010RunJobsAndIndexes,
+  migration011RunIdentityAndTeamUsage,
 ];

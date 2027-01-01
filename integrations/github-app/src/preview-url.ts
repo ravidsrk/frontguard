@@ -25,12 +25,12 @@
  * @module preview-url
  */
 
+import { withoutSecretParams } from '@frontguard/cloud-api/redact';
 import {
   isPrivateOrLoopbackHost,
   assertSafeRenderTarget,
   type HostResolver,
 } from '@frontguard/cloud-api/render-target';
-import type { PullRequestEvent } from './webhook.js';
 
 const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
 
@@ -90,7 +90,7 @@ export interface CommitStatusEvent {
   /** Convenience field on the payload — present on some hosts. */
   description?: string | null;
   /** Repository identification. */
-  repository?: { name: string; owner: { login: string }; full_name: string };
+  repository?: { id?: number; name: string; owner: { login: string }; full_name: string };
   /** Installation that produced the event. */
   installation?: { id: number };
 }
@@ -104,6 +104,8 @@ export interface DeploymentStatusEvent {
     ref?: string;
     /** GitHub Deployments environment label (e.g. `Preview`, `production`). */
     environment?: string;
+    /** Whether GitHub was told that people use this environment. */
+    production_environment?: boolean;
     /** Provider-supplied payload — Netlify / CF sometimes nest data here. */
     payload?: unknown;
   };
@@ -117,7 +119,7 @@ export interface DeploymentStatusEvent {
     /** Free-form description some providers populate with the preview URL. */
     description?: string | null;
   };
-  repository?: { name: string; owner: { login: string }; full_name: string };
+  repository?: { id?: number; name: string; owner: { login: string }; full_name: string };
   installation?: { id: number };
 }
 
@@ -134,6 +136,13 @@ export function classifyCommitStatus(event: CommitStatusEvent): 'vercel' | null 
 }
 
 /**
+ * Whether a deployment is no preview but the site itself. Vercel calls it "Production", or "Production – web" when the
+ * repository has several projects, and Cloudflare Pages "web (Production)".
+ */
+export const isProduction = ({ environment, production_environment }: DeploymentStatusEvent['deployment']): boolean =>
+  production_environment === true || /^production(?:$|\s|:)|\(production\)$/i.test((environment ?? '').trim());
+
+/**
  * Identifies the deployment provider for a `deployment_status` payload.
  *
  * Matches strictly against the parsed `URL.hostname` of the validated `https:`
@@ -143,11 +152,9 @@ export function classifyCommitStatus(event: CommitStatusEvent): 'vercel' | null 
 export function classifyDeploymentStatus(
   event: DeploymentStatusEvent,
 ): 'netlify' | 'cloudflare-pages' | 'vercel' | null {
-  const env = (event.deployment.environment ?? '').trim().toLowerCase();
-  // Exclude production deployments outright — they are not PR previews.
-  if (env === 'production') return null;
+  if (isProduction(event.deployment)) return null;
 
-  const rawUrl = (event.deployment_status.environment_url ?? event.deployment_status.target_url ?? '').trim();
+  const rawUrl = (event.deployment_status.environment_url || event.deployment_status.target_url || '').trim();
   const parsed = parseSafePreviewUrl(rawUrl);
   if (!parsed) return null;
 
@@ -196,7 +203,7 @@ export function previewUrlFromDeploymentStatus(
   if (event.deployment_status.state !== 'success') return null;
   const provider = classifyDeploymentStatus(event);
   if (!provider) return null;
-  const rawUrl = (event.deployment_status.environment_url ?? event.deployment_status.target_url ?? '').trim();
+  const rawUrl = (event.deployment_status.environment_url || event.deployment_status.target_url || '').trim();
   if (!parseSafePreviewUrl(rawUrl)) return null;
   const source =
     provider === 'netlify'
@@ -205,6 +212,42 @@ export function previewUrlFromDeploymentStatus(
         ? 'cloudflare-deployment'
         : 'vercel-deployment';
   return { url: rawUrl, source };
+}
+
+/** A preview that was reported for a commit. */
+export interface ObservedPreview extends InferredPreviewUrl {
+  /** What the provider calls it: the environment of the deployment, or the context of the status. */
+  environment?: string;
+}
+
+/**
+ * Names the project a preview belongs to. The two previews of a monorepo differ in it, while the status, the
+ * deployment and a second deployment of one project do not.
+ */
+export function previewProject({ url, source, environment = '' }: ObservedPreview): string {
+  const host = new URL(url).hostname;
+  if (source === 'netlify-deployment') return `netlify ${host.split('--').at(-1)}`;
+  if (source === 'cloudflare-deployment') return `cloudflare ${host.split('.').at(-3)}`;
+  // Vercel writes "Preview – web" and "Vercel – web", or no name when the repository has one project.
+  const [, name] = /^(?:(?:vercel|preview)\s*[–—/-]?\s*)?(.*)$/i.exec(environment.trim()) ?? [];
+  return `vercel ${name?.toLowerCase()}`;
+}
+
+/** Whether the environment or the host of a preview is `pattern`, in which `*` stands for any text. */
+export function matchesPreview(pattern: string, { url, environment = '' }: ObservedPreview): boolean {
+  const [start, ...parts] = pattern.toLowerCase().split('*') as [string, ...string[]];
+  const end = parts.pop();
+  return [environment.trim().toLowerCase(), new URL(url).hostname].some((text) => {
+    if (end === undefined) return text === start;
+    if (!text.startsWith(start) || !text.endsWith(end)) return false;
+    let at = start.length;
+    for (const part of parts) {
+      const found = text.indexOf(part, at);
+      if (found < 0) return false;
+      at = found + part.length;
+    }
+    return at <= text.length - end.length;
+  });
 }
 
 /** Context available when rendering a preview URL template. */
@@ -220,6 +263,8 @@ export interface PreviewTemplateContext {
 
 /** Tokens recognised in a preview URL template. */
 const TEMPLATE_TOKEN = /\{(owner|repo|prNumber|pr|commitSha|sha|commitShortSha|shortSha|branch)\}/g;
+/** The longest part of a host name between two dots. */
+const MAX_LABEL = 63;
 const TEMPLATE_SENTINEL = 'fgplaceholder';
 
 /**
@@ -231,7 +276,7 @@ export function slugifyDnsLabel(value: string): string {
     .toLowerCase()
     .replace(/[^a-z0-9-]+/g, '-')
     .replace(/^-+|-+$/g, '')
-    .slice(0, 63)
+    .slice(0, MAX_LABEL)
     .replace(/-+$/g, '');
 }
 
@@ -264,14 +309,24 @@ function sanitizeTemplateToken(token: string, ctx: PreviewTemplateContext): stri
  *
  * `{branch}`, `{owner}`, and `{repo}` are slugified into safe DNS labels so
  * attacker-controlled branch names cannot inject authority delimiters (`@`, `/`,
- * `.`, `:`, `?`, `#`). Unknown tokens are left as-is so misconfigured templates
+ * `.`, `:`, `?`, `#`). In the host the branch is cut so that no part between two dots is
+ * longer than DNS allows. Unknown tokens are left as-is so misconfigured templates
  * fail validation cleanly.
  */
 export function renderPreviewUrlTemplate(
   template: string,
   ctx: PreviewTemplateContext,
 ): string {
-  return template.replace(TEMPLATE_TOKEN, (_, token: string) => sanitizeTemplateToken(token, ctx));
+  const render = (text: string, branch = slugifyDnsLabel(ctx.branch)) =>
+    text.replace(TEMPLATE_TOKEN, (_, token: string) => (token === 'branch' ? branch : sanitizeTemplateToken(token, ctx)));
+  /** One part of the host between two dots. */
+  const label = (text: string): string => {
+    let branch = slugifyDnsLabel(ctx.branch);
+    while (branch && render(text, branch).replace(/:\d+$/, '').length > MAX_LABEL) branch = branch.slice(0, -1).replace(/-+$/, '');
+    return render(text, branch);
+  };
+  const [, scheme = '', host = '', rest = ''] = /^([a-z]+:\/\/)([^/?#]*)(.*)$/is.exec(template) ?? [];
+  return host ? scheme + host.split('.').map(label).join('.') + render(rest) : render(template);
 }
 
 /**
@@ -320,8 +375,12 @@ export function isValidRenderedTemplateUrl(template: string, rendered: string): 
 
 /** Inputs for inferring a preview URL at PR time. */
 export interface InferPreviewUrlOptions {
-  /** The PR event we received. */
-  event: PullRequestEvent;
+  /** The pull request. A PR webhook payload has this shape. */
+  event: {
+    number: number;
+    pull_request: { head: { sha: string; ref: string } };
+    repository: { name: string; owner: { login: string } };
+  };
   /**
    * Optional user-supplied URL template. Wins over `pull_request.html_url`
    * but loses to a provider event observed earlier on the same commit.
@@ -333,6 +392,31 @@ export interface InferPreviewUrlOptions {
    * (re-)processed so we can return the real preview immediately.
    */
   observed?: InferredPreviewUrl | null;
+}
+
+/** Renders the template for a pull request. */
+function fromTemplate({ event, template }: InferPreviewUrlOptions): { url: string; valid: boolean } | null {
+  const pattern = template?.trim();
+  if (!pattern) return null;
+  const url = renderPreviewUrlTemplate(pattern, {
+    owner: event.repository.owner.login,
+    repo: event.repository.name,
+    prNumber: event.number,
+    commitSha: event.pull_request.head.sha,
+    branch: event.pull_request.head.ref,
+  });
+  return { url, valid: isValidRenderedTemplateUrl(pattern, url) };
+}
+
+/** Why the template gives no address for this pull request, if there is one and it does not. */
+export function templateProblem(opts: InferPreviewUrlOptions): string | undefined {
+  const rendered = fromTemplate(opts);
+  if (!rendered || rendered.valid) return undefined;
+  const host = URL.canParse(rendered.url) ? new URL(rendered.url).hostname : '';
+  const why = host.split('.').some((label) => label.length > MAX_LABEL)
+    ? `a part of its host name is longer than ${MAX_LABEL} characters`
+    : 'it has to be a public `https:` address with known placeholders and the host of the template';
+  return `FRONTGUARD_PREVIEW_URL_TEMPLATE gives \`${withoutSecretParams(rendered.url)}\` for this pull request, which cannot be used: ${why}.`;
 }
 
 /**
@@ -348,19 +432,6 @@ export function inferPreviewUrl(opts: InferPreviewUrlOptions): InferredPreviewUr
     if (!parseSafePreviewUrl(opts.observed.url)) return null;
     return opts.observed;
   }
-  const template = opts.template?.trim();
-  if (template) {
-    const ctx: PreviewTemplateContext = {
-      owner: opts.event.repository.owner.login,
-      repo: opts.event.repository.name,
-      prNumber: opts.event.number,
-      commitSha: opts.event.pull_request.head.sha,
-      branch: opts.event.pull_request.head.ref,
-    };
-    const rendered = renderPreviewUrlTemplate(template, ctx);
-    if (isValidRenderedTemplateUrl(template, rendered)) {
-      return { url: rendered, source: 'template' };
-    }
-  }
-  return null;
+  const rendered = fromTemplate(opts);
+  return rendered?.valid ? { url: rendered.url, source: 'template' } : null;
 }

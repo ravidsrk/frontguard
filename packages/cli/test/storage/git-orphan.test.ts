@@ -3,7 +3,8 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { DivergedBaselinesError, MissingBaselinesError } from '../../src/core/pipeline-errors.js';
+import { DivergedBaselinesError, MissingBaselinesError, SetupError } from '../../src/core/pipeline-errors.js';
+import type { BaselineManifest } from '../../src/core/types.js';
 import { logger } from '../../src/utils/logger.js';
 import {
   sanitizeRoutePath,
@@ -204,6 +205,17 @@ describe('GitOrphanStorage maxBuffer (install-2)', () => {
     },
     30_000,
   );
+
+  it('saves baselines whose names an ignore file of the project or the person covers', async () => {
+    const ignores = join(repoDir, 'my-ignores');
+    writeFileSync(ignores, 'build/\n*.png\nmanifest.json\n');
+    git('config', 'core.excludesFile', ignores);
+    const storage = new GitOrphanStorage(repoDir, { mode: 'update' });
+    await storage.init();
+    const shot = Buffer.from('approved');
+    await storage.writeBaseline('/build', 390, 'chromium', shot);
+    expect(await storage.readBaseline('/build', 390, 'chromium')).toEqual(shot);
+  }, 30_000);
 
   it('creates the orphan branch without disturbing a dirty working tree', async () => {
     const uncommitted = join(repoDir, 'frontguard.config.ts');
@@ -434,6 +446,16 @@ describe('GitOrphanStorage remote branch adoption', () => {
     expect(await refreshed.readBaseline('/home', 1440, 'chromium')).toEqual(local);
   });
 
+  // R-860
+  it('says how to add the remote that CI compares with', async () => {
+    const dir = join(rootDir, 'no-remote');
+    git(rootDir, 'init', '--quiet', dir);
+    vi.stubEnv('CI', 'true');
+    const failed = new GitOrphanStorage(dir).init();
+    await expect(failed).rejects.toBeInstanceOf(SetupError);
+    await expect(failed).rejects.toThrow('git remote add origin <address of the repository>');
+  });
+
   it('rejects unpublished local baseline commits during CI comparison', async () => {
     const initial = Buffer.from('initial-png');
     const { remoteDir } = createRemoteFixture(initial);
@@ -658,6 +680,19 @@ describe('GitOrphanStorage in a repository without commits', () => {
     expect(branches).toBe('');
   });
 
+  // R-840
+  it('says that the disk is full at once, although git names a lock file', async () => {
+    const storage = new GitOrphanStorage(repoDir, { mode: 'update' });
+    await storage.init();
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {});
+    vi.spyOn(storage as unknown as { gitIn: () => string }, 'gitIn').mockImplementation(() => {
+      throw new Error("fatal: Unable to create '/x/index.lock': No space left on device");
+    });
+    await expect(storage.writeBaselines([{ route: '/', viewport: 1440, browser: 'chromium', buffer: Buffer.from('png') }], { schemaVersion: 1, createdBy: 't', updatedAt: '2026-01-01T00:00:00.000Z', routes: {} })).rejects.toThrow('No space left on device');
+    expect(warn).not.toHaveBeenCalled();
+    vi.restoreAllMocks();
+  });
+
   it('writes multiple baselines and manifest in a single commit via writeBaselines', async () => {
     const storage = new GitOrphanStorage(repoDir, { mode: 'update' });
     await storage.init();
@@ -697,6 +732,156 @@ describe('GitOrphanStorage in a repository without commits', () => {
     expect(await storage.readBaseline('/about', 375, 'chromium')).toEqual(buf2);
     const manifest = await storage.readManifest();
     expect(Object.keys(manifest?.routes ?? {})).toEqual(['/', '/about']);
+  });
+
+  it("does not run the person's git hooks on baseline commits", async () => {
+    const hooks = join(repoDir, '.git', 'hooks');
+    mkdirSync(hooks, { recursive: true });
+    for (const hook of ['pre-commit', 'commit-msg', 'post-checkout', 'reference-transaction']) {
+      writeFileSync(join(hooks, hook), '#!/bin/sh\necho "refused by a hook" >&2\nexit 1\n', { mode: 0o755 });
+    }
+
+    const storage = new GitOrphanStorage(repoDir, { mode: 'update' });
+    await storage.init();
+    await storage.writeBaseline('/', 1440, 'chromium', Buffer.from('png'));
+
+    expect(await storage.readBaseline('/', 1440, 'chromium')).toEqual(Buffer.from('png'));
+  });
+
+  it.each(['the main checkout', 'a linked worktree'])(
+    "keeps out of the person's commit when a git hook in %s saves the baselines",
+    async (where) => {
+      const git = (cwd: string, ...args: string[]): string =>
+        execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.test', ...args], {
+          cwd,
+          encoding: 'utf8',
+          stdio: ['pipe', 'pipe', 'pipe'],
+        }).trim();
+      writeFileSync(join(repoDir, 'a.txt'), 'a\n');
+      git(repoDir, 'add', 'a.txt');
+      git(repoDir, 'commit', '--quiet', '-m', 'first');
+      let project = repoDir;
+      if (where === 'a linked worktree') {
+        project = join(repoDir, 'linked');
+        git(repoDir, 'worktree', 'add', '--quiet', project);
+      }
+      writeFileSync(join(project, 'b.txt'), 'b\n');
+      git(project, 'add', 'b.txt');
+      const gitDir = git(project, 'rev-parse', '--absolute-git-dir');
+
+      // What git sets for a pre-commit hook.
+      vi.stubEnv('GIT_DIR', gitDir);
+      vi.stubEnv('GIT_INDEX_FILE', join(gitDir, 'index'));
+      vi.stubEnv('GIT_PREFIX', '');
+      try {
+        const storage = new GitOrphanStorage(project, { mode: 'update' });
+        await storage.init();
+        await storage.writeBaseline('/', 1440, 'chromium', Buffer.from('png'));
+        await storage.writeBaseline('/', 1440, 'chromium', Buffer.from('newer png'));
+        expect(await storage.readBaseline('/', 1440, 'chromium')).toEqual(Buffer.from('newer png'));
+      } finally {
+        vi.unstubAllEnvs();
+      }
+
+      expect(git(project, 'ls-files').split('\n')).toEqual(['a.txt', 'b.txt']);
+      expect(git(project, 'ls-tree', '-r', '--name-only', 'frontguard-baselines').split('\n')).toEqual([
+        'baselines/_root/1440/chromium.png',
+        'manifest.json',
+      ]);
+      expect(git(project, 'log', '-1', '--format=%s', 'HEAD')).toBe('first');
+    },
+  );
+
+  it('saves baselines from a sparse checkout, and keeps the ones it has', async () => {
+    const git = (...args: string[]): string =>
+      execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.test', ...args], {
+        cwd: repoDir,
+        encoding: 'utf8',
+        stdio: ['pipe', 'pipe', 'pipe'],
+      }).trim();
+    mkdirSync(join(repoDir, 'packages', 'a'), { recursive: true });
+    writeFileSync(join(repoDir, 'packages', 'a', 'a.txt'), 'a\n');
+    git('add', '.');
+    git('commit', '--quiet', '-m', 'first');
+    git('sparse-checkout', 'set', 'packages/a');
+
+    const storage = new GitOrphanStorage(repoDir, { mode: 'update' });
+    await storage.init();
+    await storage.writeBaseline('/', 1440, 'chromium', Buffer.from('png'));
+    await storage.writeBaseline('/about', 1440, 'chromium', Buffer.from('png 2'));
+
+    expect(await storage.readBaseline('/', 1440, 'chromium')).toEqual(Buffer.from('png'));
+    expect(await storage.readBaseline('/about', 1440, 'chromium')).toEqual(Buffer.from('png 2'));
+    expect(git('sparse-checkout', 'list')).toBe('packages/a');
+  });
+
+  it('knows a missing baseline when git speaks another language', async () => {
+    const writer = new GitOrphanStorage(repoDir, { mode: 'update' });
+    await writer.init();
+    await writer.writeBaseline('/', 1440, 'chromium', Buffer.from('png'));
+
+    // Stands in for a git with a German locale: it translates unless told LC_ALL=C.
+    const bin = mkdtempSync(join(tmpdir(), 'fg-german-git-'));
+    const realGit = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+    writeFileSync(
+      join(bin, 'git'),
+      `#!/bin/sh
+[ "$LC_ALL" = C ] && exec "${realGit}" "$@"
+"${realGit}" "$@" 2>"${bin}/stderr"; code=$?
+sed -e 's/does not exist in/existiert nicht in/' -e 's/exists on disk, but not in/existiert auf der Festplatte, aber nicht in/' "${bin}/stderr" >&2
+exit $code
+`,
+      { mode: 0o755 },
+    );
+    vi.stubEnv('PATH', `${bin}:${process.env.PATH}`);
+    vi.stubEnv('LC_ALL', 'de_DE.UTF-8');
+    try {
+      const reader = new GitOrphanStorage(repoDir);
+      await reader.init();
+      expect(await reader.readBaseline('/new-page', 1440, 'chromium')).toBeNull();
+      expect(await reader.textFile('/new-page', 1440, 'chromium', '.aria.txt')).toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
+      rmSync(bin, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps the manifest entries that another update saved in the meantime', async () => {
+    const routes = ['/a', '/b', '/c'];
+    const add = (route: string) => (current: BaselineManifest): BaselineManifest => ({
+      ...current,
+      routes: {
+        ...current.routes,
+        [route]: { viewports: [1440], browsers: ['chromium'], lastUpdated: '2026-01-01T00:00:00.000Z' },
+      },
+    });
+    const storages = routes.map(() => new GitOrphanStorage(repoDir, { mode: 'update' }));
+    for (const storage of storages) await storage.init();
+
+    // The other two save their page after the first one has read the branch, and before it writes.
+    const [first, ...others] = storages;
+    let interrupted = false;
+    const saveOthers = async (): Promise<void> => {
+      for (const [i, storage] of others.entries()) {
+        await storage!.writeBaselines(
+          [{ route: routes[i + 1]!, viewport: 1440, buffer: Buffer.from(routes[i + 1]!) }],
+          add(routes[i + 1]!),
+        );
+      }
+    };
+    const pending: Promise<void>[] = [];
+    await first!.writeBaselines([{ route: '/a', viewport: 1440, buffer: Buffer.from('/a') }], (current) => {
+      if (!interrupted) {
+        interrupted = true;
+        pending.push(saveOthers());
+      }
+      return add('/a')(current);
+    });
+    await Promise.all(pending);
+
+    const reader = new GitOrphanStorage(repoDir);
+    await reader.init();
+    expect(Object.keys((await reader.readManifest())?.routes ?? {}).sort()).toEqual(routes);
   });
 });
 

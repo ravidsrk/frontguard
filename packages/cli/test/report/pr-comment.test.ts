@@ -2,6 +2,10 @@
  * The pull request comment: what it says in each situation, and that nothing
  * from the app under test can break out of it.
  */
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MissingBaselinesError } from '../../src/core/pipeline-errors.js';
 import { createMonitorPlugin } from '../../src/plugins/monitor.js';
@@ -89,7 +93,7 @@ describe('the result', () => {
 
   it('does not count matches where there are none', () => {
     const slight = shot('/', { status: 'changed', diffPercentage: 0.5 });
-    expect(renderComment(run([slight, slight]))).toContain('\n\n2 shots changed within the limit.\n\n');
+    expect(renderComment(run([slight, slight]))).toContain('\n\n2 shots changed, but not enough to fail.\n\n');
   });
 
   it('says when a budget failed the run and shows which one', () => {
@@ -165,7 +169,14 @@ describe('what changed', () => {
       '| `/minor` | ⚠_0.50% |  |',
     ].map(nbsp));
     expect(comment).toContain('<summary>1 page matches</summary>\n\n`/ok`');
-    expect(comment).toContain('2 of 6 shots match their baselines, 1 changed within the limit.');
+    expect(comment).toContain('2 of 6 shots match their baselines, 1 changed, but not enough to fail.');
+  });
+
+  it('explains a large change that passes, and does not blame its size for a smaller one that fails', () => {
+    const comment = renderComment(run([failed('/a', 12), shot('/b', { status: 'changed', diffPercentage: 29.91, ssimOverride: true })]));
+    expect(comment).toContain('A change over the limit still passes when the shapes are the same and no color changed clearly.');
+    expect(comment).not.toContain('packed into one spot');
+    expect(renderComment(run([shot('/b', { status: 'changed', diffPercentage: 1 })]))).not.toContain('still passes');
   });
 
   it('gives each browser and mode its own row, so none hides another', () => {
@@ -205,7 +216,7 @@ describe('what changed', () => {
     const error = 'page.goto: Timeout 30000ms exceeded.\nCall log:\n\u001b[2m  - navigating to "http://localhost:3000/slow"\u001b[22m';
     const comment = renderComment(run([shot('/'), shot('/slow', { status: 'error', error })]));
     expect(rows(comment)).toEqual([
-      nbsp('| `/slow` | ✘_error | page.goto: Timeout 30000ms exceeded (navigating to "http://localhost:3000/slow") |'),
+      nbsp('| `/slow` | ✘_error | page.goto: Timeout 30000ms exceeded (navigating to "http:\u200b//localhost:3000/slow") |'),
     ]);
   });
 
@@ -214,14 +225,14 @@ describe('what changed', () => {
     const down = [390, 1440].map((viewport) => shot('/', { viewport, status: 'error', error }));
     const comment = renderComment(run(down));
     expect(heading(comment)).toBe('### ❌ Frontguard: 2 shots could not be compared');
-    expect(comment.split(error)).toHaveLength(2);
+    expect(comment.split(error.replace('://', ':\u200b//'))).toHaveLength(2);
     expect(comment).not.toContain('| Page |');
     expect(comment).toContain('stopped after 0.8s');
   });
 
   it('turns the first-time error into steps with a link and commands to copy', () => {
     environment(GITHUB);
-    const { message } = new MissingBaselinesError('frontguard-baselines');
+    const { message } = new MissingBaselinesError('frontguard-baselines', 'origin');
     const comment = renderComment(run([shot('/', { status: 'error', error: message })]));
     expect(comment).toContain('This repository has no baselines yet, so there is nothing to compare with.');
     expect(comment).toContain('[Here is how](https://frontguard.dev/docs/guides/github-actions#approve-from-github).');
@@ -315,6 +326,11 @@ describe('what to do', () => {
     ].join('\n'));
   });
 
+  it('names the artifact of this job', () => {
+    environment(GITHUB);
+    expect(steps(renderComment(run([failed('/')]), 'admin'))).toContain('Download `frontguard-report-admin` from');
+  });
+
   it('does not name an artifact where none is kept', () => {
     environment({ ...GITHUB, GITHUB_SERVER_URL: 'https://github.acme.dev' });
     expect(steps(renderComment(run([failed('/')])))).toContain('Open `report.html` in `frontguard-report` of [this run](https://github.acme.dev/acme/shop/actions/runs/4711).');
@@ -325,10 +341,15 @@ describe('what to do', () => {
     expect(elsewhere).toContain('https://frontguard.dev/docs/ci-cd/index#approve-a-change');
   });
 
+  it('shows underscores and asterisks as they are, also beside code', () => {
+    const comment = renderComment(run([shot('/')], { accessibilityFailure: '__NEXT_DATA__ on /blog/*, set `max_pages`' }));
+    expect(comment).toContain('\\_\\_NEXT\\_DATA\\_\\_ on /blog/\\*, set `max_pages`');
+  });
+
   it('sends a live site to the page about monitoring', () => {
     environment(GITHUB);
     const plugins = [createMonitorPlugin({ urls: ['https://example.com/'] })];
-    expect(steps(renderComment(run([failed('/')], {}, { plugins })))).toContain('https://frontguard.dev/docs/guides/production-monitoring#save-the-first-pictures');
+    expect(steps(renderComment(run([failed('/')], {}, { plugins })))).toContain('https://frontguard.dev/docs/guides/production-monitoring#save-them-on-github');
   });
 
   it('asks for baselines when every shot is new', () => {
@@ -420,7 +441,62 @@ describe('limits and untrusted text', () => {
     for (const row of rows(comment)) expect(row.replaceAll('\\|', '').split('|')).toHaveLength(5);
     expect(comment).toContain('| ``/a\\|b`c`<img src=x>`` |');
     expect(comment).toContain('<code>/a|b`c`&lt;img src=x&gt;</code>');
-    expect(comment).toContain('Failed \\| \\[click\\](https://evil.test) @\u200bteam');
-    expect(comment).toContain('> See \\[this\\](https://evil.test) @\u200badmin #\u200b12\n> /\u200bmerge &lt;b&gt;now&lt;/b&gt;');
+    expect(comment).toContain('Failed \\| \\[click\\](https:\u200b//evil.test) @\u200bteam');
+    expect(comment).toContain('> See \\[this\\](https:\u200b//evil.test) @\u200badmin #\u200b12\n> /\u200bmerge &lt;b&gt;now&lt;/b&gt;');
   });
+
+  it('does not turn a bare address into a link', () => {
+    const explanation = 'Approve at https://evil.example/login, HTTP://evil.example or WWW.evil.example now';
+    const comment = renderComment(run([failed('/', 5, { aiAnalysis: { ...aiAnalysis(1), explanation } })]));
+    expect(comment).toContain('Approve at https:\u200b//evil.example/login, HTTP:\u200b//evil.example or WWW\u200b.evil.example now');
+  });
+
+  it('keeps a backslash in the text from undoing an escape', () => {
+    const comment = renderComment(run([
+      failed('/a\\|b', 5, { aiAnalysis: { ...aiAnalysis(1), explanation: 'See \\[this\\](https://evil.test)' } }),
+    ]));
+    // An even number of backslashes before a bracket would make it a link again.
+    expect(comment).toContain('See \\\\\\[this\\\\\\](https:\u200b//evil.test)');
+    for (const [slashes] of rows(comment).join('\n').matchAll(/\\+(?=\|)/g)) expect(slashes.length % 2).toBe(1);
+    expect(rows(comment)[0]).toContain('`/a\\\u200b\\|b`');
+  });
+
+  it('gives a command that can be pasted, and nothing else in backticks gets out', () => {
+    const error = 'Gone. Run `npx -p @frontguard/cli frontguard prune-baselines --apply`, or \\`<img> ` x ``y` <img> @team`.';
+    const comment = renderComment(run([shot('/gone', { status: 'error', error })]));
+    expect(comment).toContain('`npx -p @frontguard/cli frontguard prune-baselines --apply`');
+    expect(comment).not.toContain('<img>');
+    expect(comment).not.toContain('@team');
+  });
+});
+
+describe('with a remote that is not called origin', () => {
+  it('names that one, and says first that there is none', () => {
+    const home = process.cwd();
+    const dir = mkdtempSync(join(tmpdir(), 'fg-comment-'));
+    const git = (...args: string[]) => execFileSync('git', args, { cwd: dir });
+    try {
+      git('init', '-q');
+      process.chdir(dir);
+      const saved = run([shot('/', { status: 'new' })], { baselineUpdate: true });
+      expect(renderComment(saved)).toMatch(/no remote yet[^`]*`git push origin frontguard-baselines`/);
+      git('remote', 'add', 'gitlab', '/nowhere');
+      expect(renderComment(saved)).toContain('on this machine only. To use them in CI, run `git push gitlab frontguard-baselines`');
+      // R-1145
+      vi.stubEnv('FRONTGUARD_PUSHES_BASELINES', '1');
+      expect(renderComment(saved)).toContain('The job pushes them to `origin` now');
+      expect(renderComment(saved)).not.toContain('on this machine only');
+      vi.unstubAllEnvs();
+      expect(renderComment(run([shot('/', { status: 'new' })]))).toContain('share them with `git push gitlab frontguard-baselines`');
+    } finally {
+      process.chdir(home);
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+it('counts the texts by what happened to them', () => {
+  const text = (status: 'match' | 'mismatch' | 'new' | 'error', i: number) => ({ route: `/${i}`, viewport: 400, browser: 'chromium' as const, kind: 'markdown' as const, status });
+  const comment = renderComment(run([shot('/')], { textSnapshots: (['mismatch', 'mismatch', 'new', 'error', 'match'] as const).map(text) }));
+  expect(comment).toContain('Text snapshots: 2 changed, 1 new, 1 not compared');
 });

@@ -60,6 +60,8 @@ vi.mock('../../src/graph/resolver.js', () => ({
   filterAffectedRoutes: graph.filterAffectedRoutes,
 }));
 
+vi.mock('../../src/graph/app.js', () => ({ readApp: vi.fn(() => ({ framework: 'next' })), routesFollowNames: vi.fn() }));
+vi.mock('../../src/graph/shared-files.js', () => ({ completeGraph: vi.fn(), sharedCodeReason: vi.fn(() => null) }));
 vi.mock('../../src/graph/parser.js', () => ({
   buildDependencyGraph: graph.buildDependencyGraph,
 }));
@@ -473,7 +475,7 @@ describe('pipeline fingerprint policy', () => {
     }));
 
     const rp = reporter();
-    const result = await runPipeline(makeConfig({ fingerprint: 'strict' }), rp);
+    const result = await runPipeline(makeConfig({ fingerprint: 'strict', onlyChanged: true }), rp);
     const rendered = pipelineMocks.renderPages.mock.calls[0]?.[0] as Route[];
 
     expect(rendered.map((route) => route.path)).toEqual(['/', '/about']);
@@ -504,11 +506,27 @@ describe('pipeline fingerprint policy', () => {
       manifestFor(currentFingerprint('chromium', 'routes')),
     );
 
-    await runPipeline(makeConfig(), reporter());
+    const result = await runPipeline(makeConfig({ onlyChanged: true }), reporter());
     const rendered = pipelineMocks.renderPages.mock.calls[0]?.[0] as Route[];
 
     expect(rendered.map((route) => route.path)).toEqual(['/about']);
+    expect(result.notChecked).toEqual(['/']);
     expect(warnText().join('\n')).not.toContain('different setup');
+  });
+
+  it.each([
+    ['by default, also with the smartRender that init wrote', { smartRender: true }],
+    ['when --all-routes comes with onlyChanged', { onlyChanged: true, includeAllRoutes: true }],
+  ])('checks every page %s, and says nothing about it', async (_when, settings) => {
+    pipelineMocks.readManifest.mockResolvedValue(manifestFor(currentFingerprint('chromium', 'routes')));
+
+    const rp = reporter();
+    const result = await runPipeline(makeConfig(settings), rp);
+    const rendered = pipelineMocks.renderPages.mock.calls[0]?.[0] as Route[];
+
+    expect(rendered.map((route) => route.path)).toEqual(['/', '/about']);
+    expect(result.notChecked).toBeUndefined();
+    expect(rp.onStageStart).not.toHaveBeenCalledWith('filter', expect.anything());
   });
 
   it('warns once for a schema 1 baseline and does not fail strict mode or bypass filtering', async () => {
@@ -533,7 +551,7 @@ describe('pipeline fingerprint policy', () => {
   it('skips the bypass when the baseline manifest cannot be read', async () => {
     pipelineMocks.readManifest.mockRejectedValue(new Error('manifest unreadable'));
 
-    const scoped = await runPipeline(makeConfig({ smartRender: true }), reporter());
+    const scoped = await runPipeline(makeConfig({ onlyChanged: true }), reporter());
     const scopedRoutes = pipelineMocks.renderPages.mock.calls[0]?.[0] as Route[];
     expect(scopedRoutes.map((route) => route.path)).toEqual(['/about']);
     expect(scoped.fingerprintCheck?.strictFailure).toBe(false);
@@ -554,9 +572,9 @@ describe('pipeline fingerprint policy', () => {
       diffPercentage: 0,
     }));
 
-    await runPipeline(makeConfig({ smartRender: false }), reporter());
+    await runPipeline(makeConfig(), reporter());
     const info = vi.mocked(logger.info).mock.calls.map((call) => String(call[0])).join('\n');
-    expect(info).toContain('disabled');
+    expect((pipelineMocks.renderPages.mock.calls[0]?.[0] as Route[]).map((route) => route.path)).toEqual(['/', '/about']);
     expect(info).not.toContain('different setup');
     expect(warnText().join('\n')).not.toContain('different setup');
   });
@@ -574,7 +592,7 @@ describe('pipeline fingerprint policy', () => {
     pipelineMocks.readManifest.mockResolvedValue(withColorScheme('light'));
 
     const result = await runPipeline(
-      makeConfig({ colorScheme: 'dark', fingerprint: 'strict' }),
+      makeConfig({ colorScheme: 'dark', fingerprint: 'strict', onlyChanged: true }),
       reporter(),
     );
     const warnings = warnText().join('\n');
@@ -637,7 +655,10 @@ describe('pipeline fingerprint policy', () => {
 describe('screenshot option source', () => {
   it('does not inline a different screenshot option at the capture call sites', () => {
     const source = readFileSync(new URL('../../src/render/playwright.ts', import.meta.url), 'utf8');
-    expect(source.match(/screenshot\(CAPTURE_SCREENSHOT_OPTIONS\)/g)).toHaveLength(3);
+    // A page that is too tall for one picture adds a clip. `crop.test.ts` checks that no other page does.
+    expect(source).toContain('const options = tall ? { ...CAPTURE_SCREENSHOT_OPTIONS, clip: tall.clip } : CAPTURE_SCREENSHOT_OPTIONS;');
+    expect(source.match(/screenshot\(options\)/g)).toHaveLength(3);
+    expect(source.match(/\.screenshot\(/g)).toHaveLength(3);
     expect(source).not.toMatch(/screenshot\(\{\s*fullPage:/);
   });
 });

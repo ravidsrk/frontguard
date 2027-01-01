@@ -144,6 +144,7 @@ export function overflowReports(shots) {
       route: shot.route.path,
       viewport: shot.viewport,
       browser: shot.browser,
+      ...(shot.mode ? { mode: shot.mode } : {}),
       innerWidth: measured.innerWidth,
       scrollWidth: measured.scrollWidth,
       flagged,

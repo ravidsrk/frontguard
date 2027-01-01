@@ -6,6 +6,8 @@
  * result category.
  */
 
+import chalk from 'chalk';
+import { JSONReporter } from '../../src/report/json.js';
 import { ConsoleReporter } from '../../src/report/console.js';
 import type { DiffResult, FrontguardConfig, RunResult, RunTiming, AIAnalysis } from '../../src/core/types.js';
 
@@ -194,6 +196,19 @@ describe('ConsoleReporter', () => {
     expect(output).toContain('git push origin frontguard-baselines');
     expect(output).not.toContain('NEW PAGES');
     expect(output).not.toContain('frontguard review');
+  });
+
+  it('does not call baselines updated when none changed', () => {
+    const result = makeRunResult(
+      [makeDiff({ route: { path: '/a' }, status: 'new' })],
+      { baselineUpdate: true, savedBaselines: { saved: 0, replaced: 0, unchanged: 1 } },
+    );
+
+    new ConsoleReporter().onComplete(result);
+
+    const output = collectOutput(logSpy);
+    expect(output).toContain('BASELINES UNCHANGED');
+    expect(output).toContain('If you have not shared them with CI yet:');
   });
 
   it('reports a refused baseline write without calling it accepted', () => {
@@ -473,6 +488,66 @@ describe('ConsoleReporter', () => {
   // Multiple viewports in route table
   // -----------------------------------------------------------------------
 
+  it('keeps the columns of the table for names in any script', () => {
+    const paths = ['/products', '/製品/東京都渋谷区のおすすめ商品', '/المنتجات', '/हिन्दी', '/' + '会'.repeat(80)];
+    const reporter = new ConsoleReporter();
+    reporter.onComplete(makeRunResult(paths.map((path) => makeDiff({ route: { path, label: path, discoveredVia: 'config' }, status: 'regression' }))));
+    const isWide = (sign: string): boolean => /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(sign);
+    const rows = collectOutput(logSpy).replace(/\u001b\[[0-9;]*m/g, '').split('\n').filter((line) => /^ {2}\/.*✘\s*$/.test(line));
+    expect(rows).toHaveLength(paths.length);
+    const columns = rows.map((row) => [...new Intl.Segmenter().segment(row.slice(0, row.indexOf('✘')))].reduce((sum, { segment }) => sum + (isWide(segment) ? 2 : 1), 0));
+    expect(new Set(columns).size, String(columns)).toBe(1);
+    expect(rows.at(-1)).toMatch(/会…会/);
+    expect(columns[0]).toBeLessThan(120);
+  });
+
+  // R-1141, R-1144
+  it.each([ConsoleReporter, JSONReporter])('says once a minute how far it is when there is no terminal: %o', (Reporter) => {
+    vi.useFakeTimers();
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const reporter = new Reporter();
+      reporter.onStageStart('compare');
+      for (let done = 1; done <= 100; done++) {
+        vi.advanceTimersByTime(2000);
+        reporter.onStageProgress('compare', done, 100);
+      }
+      expect(errors.mock.calls.flat()).toEqual(['  Comparing: 30 of 100', '  Comparing: 60 of 100', '  Comparing: 90 of 100']);
+      reporter.onStageComplete('compare', 'done');
+    } finally {
+      errors.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  // R-1129: NO_COLOR is read after this file is loaded.
+  it.each([[3, '\u001b[32m✓'], [0, ' ✓']])('decides about colors when it prints (%i)', (level, mark) => {
+    const before = chalk.level;
+    chalk.level = level as 0 | 3;
+    try {
+      new ConsoleReporter().onComplete(makeRunResult([makeDiff({ status: 'pass' })]));
+      expect(logSpy.mock.calls.join('\n')).toContain(mark);
+    } finally {
+      chalk.level = before;
+    }
+  });
+
+  // R-1120
+  it('fits the table into a narrow terminal', () => {
+    const real = { columns: process.stdout.columns, isTTY: process.stdout.isTTY };
+    Object.assign(process.stdout, { columns: 40, isTTY: true });
+    try {
+      const reporter = new ConsoleReporter();
+      reporter.onComplete(makeRunResult([375, 768, 1440].map((viewport) => makeDiff({ route: { path: '/a-long-name/of-a-page/checkout', label: '', discoveredVia: 'config' }, viewport }))));
+      const lines = collectOutput(logSpy).replace(/\u001b\[[0-9;]*m/g, '').split('\n');
+      const at = lines.findIndex((line) => /^ {2}Route .*1440px/.test(line));
+      expect(lines[at + 2]).toMatch(/^ {2}\/a-.*…/);
+      for (const line of lines.slice(at, at + 3)) expect(line.trimEnd().length, line).toBeLessThanOrEqual(40);
+    } finally {
+      Object.assign(process.stdout, real);
+    }
+  });
+
   it('shows multiple viewport columns in route table', () => {
     const reporter = new ConsoleReporter();
     const result = makeRunResult([
@@ -518,6 +593,22 @@ describe('ConsoleReporter', () => {
     const output = collectOutput(logSpy);
     expect(output).not.toContain('Browser');
     expect(output).not.toContain('chromium');
+  });
+
+  it('does not give a verdict on a page that no model looked at', () => {
+    const reporter = new ConsoleReporter();
+    reporter.onComplete(makeRunResult([], {
+      judgements: [{
+        route: { path: '/tall' }, viewport: 375, browser: 'chromium', pass: false, confidence: 0,
+        issues: [], withDesignReference: false, skipped: 'budget',
+      }],
+    }));
+    const line = collectOutput(logSpy).split('\n').find((text) => text.includes('/tall'));
+    expect(line).toContain('SKIPPED');
+    expect(line).toContain('ai.maxCalls');
+    expect(line).not.toMatch(/FAIL|confidence/);
+    // R-1111: the judge writes no report.
+    expect(collectOutput(logSpy)).not.toContain('Report:');
   });
 
   it('renders judgements summary when result.judgements is non-empty and diffs is empty', () => {
@@ -578,9 +669,18 @@ describe('ConsoleReporter', () => {
     ]));
     const output = collectOutput(logSpy);
     expect(output).toContain('0.31% of pixels changed (limit 10%)');
-    expect(output).toContain('Within the limit, but packed into one spot: 220 of 256 pixels in a 16×16 square (limit 64)');
+    expect(output).toContain('Within the limit, but packed into one spot: 220 of 256 pixels in 16×16 (limit 64)');
     expect(output).toContain('button.pay 30×40px at (1, 2)');
     expect(output).toContain('and 2 more areas');
+  });
+
+  it('explains a page over the limit that passes', () => {
+    new ConsoleReporter().onComplete(makeRunResult([
+      makeDiff({ status: 'changed', diffPercentage: 29.91, ssimOverride: true }),
+    ]));
+    const output = collectOutput(logSpy);
+    expect(output).toContain('29.91% of pixels changed (limit 10%)');
+    expect(output).toContain('Over the limit, but the shapes are the same and no color changed clearly, so it does not fail the run');
   });
 
   it('prints cluster metrics and unsettled frame warning for regressions and warnings', () => {

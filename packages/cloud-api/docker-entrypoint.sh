@@ -5,14 +5,15 @@
 #   1. Fail closed if required secrets are missing/weak in production.
 #   2. Forward container environment variables into /app/.dev.vars (mode 0600)
 #      so `wrangler dev --local` exposes them to the Worker `env` binding.
-#   3. Apply the D1 schema migration once per fresh data volume — failing
-#      closed (non-zero exit) rather than silently falling back to InMemoryStore.
-#   4. Hand off to the CMD (`wrangler dev --local ...`).
+#   3. Apply pending D1 migrations on every start, so that a new image also
+#      updates an existing volume — failing closed (non-zero exit) on an error.
+#   4. Trigger the scheduled work (monitors, runs that never finished) every
+#      15 minutes, because `wrangler dev` does not run cron triggers.
+#   5. Hand off to the CMD (`wrangler dev --local ...`).
 set -eu
 
 DATA_DIR="${DATA_DIR:-/data}"
 PERSIST_DIR="${PERSIST_DIR:-$DATA_DIR/wrangler}"
-MIGRATION_MARKER="$DATA_DIR/.migrated"
 DEV_VARS_FILE="${DEV_VARS_FILE:-/app/.dev.vars}"
 
 mkdir -p "$PERSIST_DIR"
@@ -45,8 +46,13 @@ write_var() {
         echo "[frontguard-api] ERROR: environment variable $var_name contains a newline" >&2
         exit 1
         ;;
+      # Quotes keep "#" and spaces in the value, and cannot be escaped inside themselves.
+      *\'*|*\\)
+        echo "[frontguard-api] ERROR: environment variable $var_name contains a single quote or ends with a backslash, which .dev.vars cannot hold" >&2
+        exit 1
+        ;;
     esac
-    printf '%s=%s\n' "$var_name" "$var_val" >> "$DEV_VARS_FILE"
+    printf "%s='%s'\n" "$var_name" "$var_val" >> "$DEV_VARS_FILE"
   fi
 }
 
@@ -65,6 +71,7 @@ for key in \
   FRONTGUARD_CALLBACK_SECRET \
   VERCEL_INTEGRATION_SECRET \
   DAYTONA_API_KEY \
+  FRONTGUARD_MONITOR_FIXED_BASELINE \
   OPENAI_API_KEY \
   ANTHROPIC_API_KEY \
   FRONTGUARD_OPENAI_KEY \
@@ -83,22 +90,20 @@ for key in \
 done
 chmod 0600 "$DEV_VARS_FILE"
 
-if [ ! -f "$MIGRATION_MARKER" ]; then
-  echo "[frontguard-api] applying D1 schema (first boot for this volume)"
-  # `wrangler d1 execute --local` creates the SQLite database under
-  # PERSIST_DIR/v3/d1 the first time it's invoked and then runs schema.sql.
-  if wrangler d1 execute frontguard \
-      --local \
-      --persist-to "$PERSIST_DIR" \
-      --file src/db/schema.sql; then
-    touch "$MIGRATION_MARKER"
-  else
-    echo "[frontguard-api] ERROR: D1 migration failed — refusing to start with uninitialized database" >&2
-    exit 1
-  fi
-else
-  echo "[frontguard-api] D1 schema already applied (delete $MIGRATION_MARKER to re-run)"
+echo "[frontguard-api] applying pending database migrations"
+if ! node "${MIGRATE_SCRIPT:-dist/db/migrate-cli.js}" --local --persist-to "$PERSIST_DIR"; then
+  echo "[frontguard-api] ERROR: D1 migration failed — refusing to start" >&2
+  exit 1
 fi
+
+# The same schedule as the cron trigger in wrangler.toml. The path only answers
+# requests to localhost, and only when all the work is done. Not with fetch, which gives up after five minutes.
+SCHEDULE_SECONDS="${SCHEDULE_SECONDS:-900}"
+(
+  while sleep "$SCHEDULE_SECONDS"; do
+    node -e "const failed = (why) => console.error('[frontguard-api] scheduled work failed:', why); require('node:http').get('http://localhost:8787/cdn-cgi/handler/scheduled', (r) => { r.resume(); if (r.statusCode >= 300) failed('HTTP ' + r.statusCode); }).on('error', (err) => failed(err.message || err.code))"
+  done
+) &
 
 echo "[frontguard-api] starting: $*"
 exec "$@"

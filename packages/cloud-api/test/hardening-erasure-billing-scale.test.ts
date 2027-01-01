@@ -13,15 +13,17 @@
  *   route rate limiting + per-user rate limit keying, non-project monitor Tick 1 bootstrap
  *   + monitorRun.runId link, expired invite filtering + revoke route, project blob purge
  */
+import { NO_COMPARISON_ERROR } from '../src/outcome.js';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { createHash, createHmac } from 'node:crypto';
+import { deleteHiddenRuns } from '../src/deletions.js';
 import { app, apiRateLimiter } from '../src/index.js';
 import { getMemoryStore, resetMemoryStore } from '../src/db/factory.js';
 import { D1Store } from '../src/db/d1-store.js';
 import { migrate } from '../src/db/migrate.js';
 import { currentMonth } from '../src/db/store.js';
 import {
-  MemoryScreenshotStore,
+  getMemoryScreenshotStore,
   R2ScreenshotStore,
   type R2Bucket,
 } from '../src/storage/screenshots.js';
@@ -120,7 +122,7 @@ describe('#413 — Deployment Gate #1 erasure, R2 pagination, & OpenAPI contract
 
   it('erases CAS blobs, github_login invites, cross-user attachments, solo teams, and team_activity PII', async () => {
     const store = getMemoryStore();
-    const blobs = new MemoryScreenshotStore();
+    const blobs = getMemoryScreenshotStore();
 
     await store.createUser({
       id: 'u-erase',
@@ -199,6 +201,7 @@ describe('#413 — Deployment Gate #1 erasure, R2 pagination, & OpenAPI contract
     expect(result.erased).toBe(true);
     expect(await store.getTeam('solo-t')).toBeNull();
     expect(await blobs.get('cas/u-erase/def.png')).toBeNull();
+    await deleteHiddenRuns(undefined, store);
     expect(await blobs.get('cas/solo-t/abc.png')).toBeNull();
     expect(await blobs.get('u-other/r-erase/attachments/trace.zip')).toBeNull();
     expect(casMemoryStore.has(casObjectKey('u-erase', sha256Hex(PNG_BYTES)))).toBe(false);
@@ -657,7 +660,7 @@ describe('#413 — CAS pre-buffer quota, O(1) rate limiter, monitor bootstrap/li
         ]);
       }
       run.status = 'failed';
-      run.error = processor.NO_COMPARISON_ERROR;
+      run.error = NO_COMPARISON_ERROR;
     });
 
     const now = new Date('2026-06-15T12:00:00Z');

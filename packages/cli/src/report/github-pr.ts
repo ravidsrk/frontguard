@@ -10,7 +10,7 @@
 import type { Reporter, PipelineStage, RunResult } from '../core/types.js';
 import { logger } from '../utils/logger.js';
 import { redact } from '../utils/redact.js';
-import { COMMENT_MARKER, renderComment } from './pr-comment.js';
+import { commentMarker, renderComment, renderFailure } from './pr-comment.js';
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -56,6 +56,7 @@ export class GitHubPRReporter implements Reporter {
   private prNumber: number;
   private requestTimeoutMs: number;
   private apiUrl: string;
+  private commentKey: string | undefined;
 
   constructor(options?: {
     owner?: string;
@@ -63,10 +64,13 @@ export class GitHubPRReporter implements Reporter {
     prNumber?: number;
     requestTimeoutMs?: number;
     apiUrl?: string;
+    /** Keeps the comments of several jobs on one pull request apart. */
+    commentKey?: string;
   }) {
     this.owner = options?.owner ?? '';
     this.repo = options?.repo ?? '';
     this.prNumber = options?.prNumber ?? 0;
+    this.commentKey = options?.commentKey ?? process.env.FRONTGUARD_COMMENT_KEY;
     this.requestTimeoutMs = options?.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
     this.apiUrl = (
       options?.apiUrl ?? process.env.GITHUB_API_URL ?? DEFAULT_GITHUB_API
@@ -105,8 +109,17 @@ export class GitHubPRReporter implements Reporter {
   }
 
   async onComplete(result: RunResult): Promise<void> {
+    await this.tryTo(() => this.postComment(this.generateComment(result)));
+  }
+
+  /** Replaces the comment of an earlier run when this one could not start. Without one, the red check says enough. */
+  async onFailure(message: string): Promise<void> {
+    await this.tryTo(() => this.postComment(renderFailure(message, this.commentKey), true));
+  }
+
+  private async tryTo(post: () => Promise<void>): Promise<void> {
     try {
-      await this.postComment(this.generateComment(result));
+      await post();
     } catch (err) {
       const lines = [`No comment on the pull request. ${redact(err instanceof Error ? err.message : String(err))}`];
       if (err instanceof GitHubApiError && (err.status === 403 || err.status === 404) && !/rate limit/i.test(err.message)) {
@@ -118,14 +131,14 @@ export class GitHubPRReporter implements Reporter {
 
   /** The comment as Markdown. */
   generateComment(result: RunResult): string {
-    return renderComment(result);
+    return renderComment(result, this.commentKey);
   }
 
   // -----------------------------------------------------------------------
   // GitHub API — Post / Update Comment
   // -----------------------------------------------------------------------
 
-  async postComment(markdown: string): Promise<void> {
+  async postComment(markdown: string, onlyReplace = false): Promise<void> {
     const token = process.env.GITHUB_TOKEN;
 
     if (!token) {
@@ -155,13 +168,14 @@ export class GitHubPRReporter implements Reporter {
     if (existingId) {
       await this.updateComment(existingId, markdown, headers);
       logger.info('Updated the comment on the pull request');
-    } else {
+    } else if (!onlyReplace) {
       await this.createComment(markdown, headers);
       logger.info('Commented on the pull request');
     }
   }
 
   private async findExistingComment(headers: Record<string, string>): Promise<number | null> {
+    const marker = commentMarker(this.commentKey);
     let authenticatedLogin: string | null | undefined;
     const getAuthenticatedLogin = async (): Promise<string | null> => {
       if (authenticatedLogin !== undefined) return authenticatedLogin;
@@ -198,7 +212,7 @@ export class GitHubPRReporter implements Reporter {
         user?: { login?: string; type?: string } | null;
       }>;
       for (const comment of comments) {
-        if (!comment.body?.includes(COMMENT_MARKER)) continue;
+        if (!comment.body?.includes(marker)) continue;
         const login = comment.user?.login?.toLowerCase();
         if (!login) continue;
         if (TRUSTED_BOT_LOGINS.has(login)) {

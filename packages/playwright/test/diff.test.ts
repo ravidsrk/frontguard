@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { PNG } from 'pngjs';
-import { compareImages, computeSSIM, extractDiffClusters } from '../src/diff.js';
+import { assertComparable, compareImages, computeSSIM, extractDiffClusters } from '../src/diff.js';
 
 /** Create a solid-color PNG buffer */
 function createPNG(
@@ -48,7 +48,25 @@ function createPNGWithRegion(
   return PNG.sync.write(png);
 }
 
+describe('assertComparable', () => {
+  it('says how to test a page that is too tall', () => {
+    const tall = Buffer.from(createPNG(10, 10));
+    tall.writeUInt32BE(60_199, 20);
+    expect(() => assertComparable(tall)).toThrow(/exceed safe limits.*selector.*fullPage: false/);
+    expect(() => assertComparable(createPNG(10, 10))).not.toThrow();
+  });
+});
+
 describe('compareImages', () => {
+  it('refuses an image whose header claims a size that would use up the memory', () => {
+    const img = createPNG(10, 10);
+    const bomb = Buffer.from(img);
+    bomb.writeUInt32BE(60_000, 16);
+    bomb.writeUInt32BE(60_000, 20);
+    expect(() => compareImages(img, bomb, 0.01)).toThrow(/exceed safe limits/);
+    expect(() => compareImages(bomb, img, 0.01)).toThrow(/exceed safe limits/);
+  });
+
   it('identical images → passed=true, diff=0', () => {
     const img = createPNG(100, 100, [128, 128, 128, 255]);
     const result = compareImages(img, img, 0.01);
@@ -155,12 +173,14 @@ describe('compareImages', () => {
     expect(result.passed).toBe(true);
   });
 
-  it('counts a large gray step and ignores a small one', () => {
+  it('counts a gray step also below the tolerance of pixelmatch, and ignores noise', () => {
     const white = createPNG(16, 16, [255, 255, 255, 255]);
     const under = createPNG(16, 16, [230, 230, 230, 255]);
     const over = createPNG(16, 16, [220, 220, 220, 255]);
+    const noise = createPNG(16, 16, [252, 252, 252, 255]);
 
-    expect(compareImages(white, under, 0.1).diffPercentage).toBe(0);
+    expect(compareImages(white, noise, 0.1).diffPercentage).toBe(0);
+    expect(compareImages(white, under, 0.1).diffPercentage).toBeGreaterThan(0.5);
     expect(compareImages(white, over, 0.1).diffPercentage).toBeGreaterThan(0.5);
   });
 

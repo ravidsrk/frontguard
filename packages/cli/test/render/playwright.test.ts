@@ -6,6 +6,7 @@
  * reconstructing the task-building logic from the source.
  */
 import { runInNewContext } from 'node:vm';
+import { defaultWorkers } from '../../src/core/default-workers.js';
 import { describe, it, expect, vi } from 'vitest';
 import type { Route, FrontguardConfig, BrowserEngine, ScreenshotResult } from '../../src/core/types.js';
 import { STORYBOOK_READY_SCRIPT } from '../../src/discovery/storybook.js';
@@ -201,9 +202,8 @@ describe('Renderer Error Results', () => {
 });
 
 describe('Renderer Configuration Defaults', () => {
-  it('default workers is 4', () => {
-    const config = { workers: undefined };
-    expect(config.workers ?? 4).toBe(4);
+  it('default workers is never less than 4', () => {
+    expect(defaultWorkers({ cores: 1, memory: 0 })).toBe(4);
   });
 
   it('default viewport height is 720', () => {
@@ -312,7 +312,9 @@ describe('executeTask', () => {
     );
 
     expect(warnSpy).toHaveBeenCalledWith('Route /missing returned HTTP 404');
-    expect(events).toEqual(['evaluate:window.__perf()', 'content']);
+    // The first of the page's own steps, before the text is read. What else is asked of the page may come later.
+    expect(events[0]).toBe('evaluate:window.__perf()');
+    expect(events.filter((event) => event === 'content' || event.includes('__perf'))).toEqual(['evaluate:window.__perf()', 'content']);
     expect(result.domSnapshot).toContain('__frontguard_perf_data');
     warnSpy.mockRestore();
   });
@@ -322,14 +324,13 @@ describe('executeTask', () => {
     const scripts: string[] = [];
     const page = {
       on: vi.fn(),
-      addInitScript: vi.fn(async (script: string) => void scripts.push(script)),
       goto: vi.fn().mockResolvedValue({ status: () => 200 }),
       evaluate: vi.fn().mockResolvedValue(undefined),
       screenshot: vi.fn().mockResolvedValue(Buffer.from('fake-png')),
       content: vi.fn().mockResolvedValue('<html></html>'),
       close: vi.fn().mockResolvedValue(undefined),
     };
-    const browser = { newContext: async () => ({ newPage: async () => page, close: async () => {} }) };
+    const browser = { newContext: async () => ({ addInitScript: async (script: string) => void scripts.push(script), newPage: async () => page, close: async () => {} }) };
     await executeTask(
       { route: { path: '/' }, viewport: 1440, browser: 'chromium' },
       {
@@ -349,7 +350,7 @@ describe('executeTask', () => {
         observers.push({ type, notify: this.notify });
       }
     }
-    for (const script of scripts) runInNewContext(script, { window, PerformanceObserver });
+    for (const script of scripts) runInNewContext(script, { window, PerformanceObserver, performance });
     // One entry per call, as a browser reports shifts that are apart.
     for (const { at, value, afterInput = false } of shifts) {
       const entry = { startTime: at, value, hadRecentInput: afterInput };

@@ -5,7 +5,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { runEval } from '../../scripts/eval/runner.js';
-import { score } from '../../scripts/eval/metrics.js';
+import { compareModels, formatComparison, score } from '../../scripts/eval/metrics.js';
 import { syntheticCases } from '../../scripts/eval/synthetic.js';
 import { createMockTransport } from '../../scripts/eval/mock.js';
 import type { EvalCaseResult } from '../../scripts/eval/types.js';
@@ -30,7 +30,8 @@ describe('AI eval harness (mock mode)', () => {
       expect(report.usage.totals.calls).toBe(modelCases);
       expect(report.usage.calls.every((c) => c.structured)).toBe(true);
     },
-    60_000,
+    // Reads and writes about 100 pictures, which takes 4 s of processor time. On a machine that does a lot else, 60 s were not enough.
+    240_000,
   );
 
   it('sends each provider its structured-output schema', async () => {
@@ -85,5 +86,45 @@ describe('score', () => {
     expect(m.perClass.content_update).toMatchObject({ support: 1, tp: 0, recall: 0, precision: null });
     expect(m.confusion.content_update.error).toBe(1);
     expect(m.ambiguous).toEqual({ total: 1, agreeing: 1 });
+  });
+});
+
+describe('compareModels', () => {
+  const metrics = (rows: Array<[expected: string, got: string | undefined]>) =>
+    score(
+      rows.map(([expected, got], i) => ({
+        id: String(i),
+        set: 'synthetic',
+        description: '',
+        expected: [expected] as EvalCaseResult['expected'],
+        ambiguous: false,
+        gated: false,
+        diffPercentage: 1,
+        got: got as EvalCaseResult['got'],
+        correct: got === expected,
+        ...(got ? {} : { error: 'timed out' }),
+      })),
+    );
+  const totals = { calls: 2, inputTokens: 200, outputTokens: 20, latencyMs: 3000 };
+  const current = { model: 'now', totals, metrics: metrics([['regression', 'regression'], ['intentional', 'regression']]) };
+
+  it('passes a model that is as good or better', () => {
+    expect(compareModels(current, { ...current, model: 'next' })).toEqual({ passes: true, reasons: [] });
+  });
+
+  it('rejects a model that finds fewer regressions even at the same accuracy', () => {
+    const next = { model: 'next', totals, metrics: metrics([['regression', 'intentional'], ['intentional', 'intentional']]) };
+    expect(compareModels(current, next)).toEqual({ passes: false, reasons: ['regressions found fell from 100% to 0%'] });
+  });
+
+  it('rejects a model whose calls fail more often', () => {
+    const next = { model: 'next', totals, metrics: metrics([['regression', 'regression'], ['intentional', undefined]]) };
+    expect(compareModels(current, next).reasons).toEqual(['failed calls rose from 0 to 1']);
+  });
+
+  it('prints quality, speed and tokens side by side', () => {
+    expect(formatComparison([current])).toBe(
+      'model  accuracy  regressions found  errors  per call  tokens in/out\nnow    50%       100%               0       1500ms    200/20',
+    );
   });
 });

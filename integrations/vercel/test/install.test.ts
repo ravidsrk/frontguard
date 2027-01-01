@@ -1,7 +1,6 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import {
-  buildAuthorizeUrl,
-  parseInstallCallback,
+  buildInstallUrl,
   exchangeCodeForToken,
   safeNextRedirect,
   type VercelOAuthConfig,
@@ -28,34 +27,9 @@ const CONFIG: VercelOAuthConfig = {
   redirectUri: 'https://fg.example.com/api/install',
 };
 
-describe('buildAuthorizeUrl', () => {
-  it('builds a Vercel authorize URL with client_id and redirect_uri', () => {
-    const url = new URL(buildAuthorizeUrl(CONFIG));
-    expect(url.origin + url.pathname).toBe('https://vercel.com/integrations/oauth/authorize');
-    expect(url.searchParams.get('client_id')).toBe('oac_test');
-    expect(url.searchParams.get('redirect_uri')).toBe('https://fg.example.com/api/install');
-  });
-  it('includes state when provided', () => {
-    const url = new URL(buildAuthorizeUrl(CONFIG, 'xyz'));
-    expect(url.searchParams.get('state')).toBe('xyz');
-  });
-});
-
-describe('parseInstallCallback', () => {
-  it('parses the code and optional params', () => {
-    const cb = parseInstallCallback({
-      code: 'abc',
-      configurationId: 'icfg_1',
-      teamId: 'team_1',
-      next: 'https://vercel.com/dashboard',
-    });
-    expect(cb.code).toBe('abc');
-    expect(cb.configurationId).toBe('icfg_1');
-    expect(cb.teamId).toBe('team_1');
-    expect(cb.next).toBe('https://vercel.com/dashboard');
-  });
-  it('throws when code is missing', () => {
-    expect(() => parseInstallCallback({})).toThrow(/Missing OAuth code/);
+describe('buildInstallUrl', () => {
+  it('starts at the page of the integration, as the Vercel docs ask of external installs', () => {
+    expect(buildInstallUrl('my-frontguard', 'x&y')).toBe('https://vercel.com/integrations/my-frontguard/new?state=x%26y');
   });
 });
 
@@ -151,6 +125,7 @@ describe('install HTTP handler', () => {
     VERCEL_CLIENT_ID: 'oac_test',
     VERCEL_CLIENT_SECRET: 'sec_test',
     VERCEL_REDIRECT_URI: 'https://fg.example.com/api/install',
+    VERCEL_INTEGRATION_SLUG: 'my-frontguard',
   };
 
   async function startVercelOAuth(
@@ -171,11 +146,10 @@ describe('install HTTP handler', () => {
     };
   }
 
-  it('redirects to Vercel authorize URL with CSRF state cookie when no code present', async () => {
+  it('redirects to the integration on Vercel with CSRF state cookie when no code present', async () => {
     const app = createVercelApp();
     const { location, setCookie, state } = await startVercelOAuth(app);
-    expect(location).toContain('https://vercel.com/integrations/oauth/authorize');
-    expect(location).toContain('client_id=oac_test');
+    expect(location).toContain('https://vercel.com/integrations/my-frontguard/new?state=');
     expect(state).toBeTruthy();
     expect(setCookie).toMatch(/fg_vercel_oauth_state=/);
     expect(setCookie).toMatch(/HttpOnly/i);
@@ -311,7 +285,7 @@ describe('install HTTP handler', () => {
     const kv = memoryKV();
     kv.store.set(
       'integration:icfg_victim',
-      JSON.stringify({ accessToken: 'tok_victim', configurationId: 'icfg_victim', installedAt: 'orig' }),
+      JSON.stringify({ teamId: 'team_victim', configurationId: 'icfg_victim', installedAt: 'orig' }),
     );
     const origFetch = globalThis.fetch;
     globalThis.fetch = (async () =>
@@ -328,12 +302,13 @@ describe('install HTTP handler', () => {
       );
       expect(res.status).toBe(200);
       // Victim record untouched!
-      expect(JSON.parse(kv.store.get('integration:icfg_victim')!).accessToken).toBe('tok_victim');
+      expect(JSON.parse(kv.store.get('integration:icfg_victim')!).teamId).toBe('team_victim');
       // Authoritative installation_id written instead!
       const stored = kv.store.get('integration:icfg_9');
       expect(stored).toBeTruthy();
       const parsed = JSON.parse(stored!);
-      expect(parsed.accessToken).toBe('tok_secret');
+      // Nothing uses the token after the exchange, so it is not kept.
+      expect(stored).not.toContain('tok_secret');
       expect(parsed.teamId).toBe('team_9');
       expect(parsed.configurationId).toBe('icfg_9');
       expect(typeof parsed.installedAt).toBe('string');
@@ -359,5 +334,153 @@ describe('install HTTP handler', () => {
     } finally {
       globalThis.fetch = origFetch;
     }
+  });
+
+  it('says which setting is missing when an install cannot be started without the slug', async () => {
+    const res = await createVercelApp().request('/api/install', {}, { ...OAUTH_ENV, VERCEL_INTEGRATION_SLUG: undefined });
+    expect(res.status).toBe(500);
+    expect((await res.json()).error).toContain('VERCEL_INTEGRATION_SLUG');
+  });
+
+  describe('for a person in a browser', () => {
+    const BROWSER = { Accept: 'text/html,application/xhtml+xml,*/*;q=0.8' };
+    const READY = { ...OAUTH_ENV, FRONTGUARD_API_URL: 'https://api.example.com', FRONTGUARD_INSTALLATION_KEYS: '{"team_9":"fg_x"}' };
+    const FROM_MARKETPLACE =
+      '/api/install?code=code_abc&configurationId=icfg_victim&teamId=team_victim&source=marketplace&next=' +
+      encodeURIComponent('https://vercel.com/acme/done?a=1&b="><script>');
+    const realFetch = globalThis.fetch;
+    let exchanged: string[];
+
+    beforeEach(() => {
+      exchanged = [];
+      globalThis.fetch = (async (_url: string, init: RequestInit) => {
+        exchanged.push(new URLSearchParams(init.body as string).get('code')!);
+        return Response.json({ access_token: 'tok_secret', installation_id: 'icfg_9', team_id: 'team_9' });
+      }) as typeof fetch;
+    });
+    afterEach(() => {
+      globalThis.fetch = realFetch;
+    });
+
+    const field = (html: string, name: string) =>
+      new RegExp(`name="${name}" value="([^"]*)"`).exec(html)?.[1].replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+
+    async function openPage(env: Record<string, unknown>) {
+      const res = await createVercelApp().request(FROM_MARKETPLACE, { headers: BROWSER }, env);
+      const html = await res.text();
+      return {
+        res,
+        html,
+        cookie: (res.headers.get('set-cookie') ?? '').split(';')[0],
+        form: { token: field(html, 'token')!, code: field(html, 'code')!, next: field(html, 'next')! },
+      };
+    }
+
+    const submit = (form: Record<string, string>, cookie: string, env: Record<string, unknown>) =>
+      createVercelApp().request(
+        '/api/install',
+        {
+          method: 'POST',
+          headers: { ...BROWSER, Cookie: cookie, 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams(form).toString(),
+        },
+        env,
+      );
+
+    it.each(['marketplace', 'deploy-button'])('asks before it finishes an install from the %s, which has no state', async (source) => {
+      const res = await createVercelApp().request(`/api/install?code=code_abc&source=${source}`, { headers: BROWSER }, OAUTH_ENV);
+      expect(res.status).toBe(200);
+      expect(res.headers.get('content-type')).toContain('text/html');
+      expect(res.headers.get('content-security-policy')).toContain("frame-ancestors 'none'");
+      const html = await res.text();
+      expect(html).toContain('Connect Vercel to Frontguard?');
+      expect(html).not.toContain('archivo.woff2'); // only the Cloud API has it
+      expect(exchanged).toEqual([]);
+    });
+
+    it('finishes the install once the person agrees, for the account Vercel names', async () => {
+      const kv = memoryKV();
+      const env = { ...READY, KV: kv };
+      const { html, cookie, form, res } = await openPage(env);
+      expect(html).not.toContain('<script>');
+      expect(res.headers.get('set-cookie')).toMatch(/^__Host-.*HttpOnly; Secure; SameSite=Lax/i);
+
+      const done = await submit(form, cookie, env);
+      expect(done.status).toBe(302);
+      expect(done.headers.get('location')).toMatch(/^https:\/\/vercel\.com\/acme\/done/);
+      expect(exchanged[0]).toBe('code_abc');
+      expect([...kv.store.keys()].sort()).toEqual(['integration:icfg_9', 'team:team_9']);
+    });
+
+    it.each([
+      ['no API key', { ...OAUTH_ENV, FRONTGUARD_API_URL: 'https://api.example.com' }, 'previews are not tested yet', 'add a Frontguard API key for team_9'],
+      ['no Cloud API', { ...READY, FRONTGUARD_API_URL: undefined }, 'previews are not tested yet', 'set FRONTGUARD_API_URL'],
+    ])('says that previews are not tested with %s, before it leads back to Vercel', async (_what, env, title, who) => {
+      const { form, cookie } = await openPage(env);
+      const answer = await submit(form, cookie, env);
+      expect(answer.status).toBe(200);
+      const html = await answer.text();
+      expect(html).toContain(title);
+      expect(html).toContain(who);
+      expect(html).not.toContain('is connected to Vercel');
+      expect(html).toMatch(/<a class="btn primary" href="https:\/\/vercel\.com\/acme\/done[^"]*">Continue to Vercel<\/a>/);
+      expect(html).not.toContain('<script>');
+
+      const elsewhere = await (await submit({ ...form, next: 'https://evil.example/' }, cookie, env)).text();
+      expect(elsewhere).not.toContain('evil.example');
+      expect(await (await submit({ ...form, next: '' }, cookie, env)).text()).not.toContain('Continue to Vercel');
+    });
+
+    it('says when the Cloud API did not register it, which does not stop the tests', async () => {
+      const exchange = globalThis.fetch;
+      globalThis.fetch = (async (url: string, init: RequestInit) =>
+        url.includes('/v1/integrations/') ? Response.json({ error: 'not set up' }, { status: 503 }) : exchange(url, init)) as typeof fetch;
+      const { form, cookie } = await openPage(READY);
+      const html = await (await submit(form, cookie, READY)).text();
+      expect(html).toContain('Connected, but not shown in Frontguard');
+      expect(html).toContain('HTTP 503 not set up');
+      expect(html).toContain('Continue to Vercel');
+    });
+
+    it('refuses a form that did not come from its own page', async () => {
+      const { form, cookie } = await openPage(OAUTH_ENV);
+      const attempts = [submit(form, '', OAUTH_ENV), submit({ ...form, token: 'guess' }, cookie, OAUTH_ENV), submit({ code: 'x' }, cookie, OAUTH_ENV)];
+      for (const res of await Promise.all(attempts)) {
+        expect(res.status).toBe(403);
+        expect(await res.text()).toContain('<h1>');
+      }
+      expect(exchanged).toEqual([]);
+    });
+
+    it('does not offer the confirmation when a state is there and wrong', async () => {
+      const res = await createVercelApp().request('/api/install?code=code_abc&state=forged&source=marketplace', { headers: BROWSER }, OAUTH_ENV);
+      expect(res.status).toBe(403);
+      expect(await res.text()).not.toContain('<form');
+    });
+
+    it('shows a page and not JSON, whatever happened', async () => {
+      const cases: [string, Record<string, unknown>, number, string][] = [
+        ['/api/install', {}, 500, 'not set up'],
+        ['/api/install?error=access_denied', OAUTH_ENV, 400, 'cancelled'],
+        ['/api/install?code=x&state=old', OAUTH_ENV, 403, 'Start again'],
+      ];
+      for (const [path, env, status, text] of cases) {
+        const res = await createVercelApp().request(path, { headers: BROWSER }, env);
+        expect(res.status, path).toBe(status);
+        const html = await res.text();
+        expect(html, path).toContain('<h1>');
+        expect(html, path).toContain(text);
+      }
+
+      const { form, cookie } = await openPage(READY);
+      const done = await submit({ ...form, next: '' }, cookie, READY);
+      expect(done.status).toBe(200);
+      expect(await done.text()).toContain('Frontguard is connected to Vercel');
+
+      globalThis.fetch = (async () => new Response('no', { status: 400 })) as typeof fetch;
+      const failed = await submit(form, cookie, OAUTH_ENV);
+      expect(failed.status).toBe(502);
+      expect(await failed.text()).toContain('<h1>');
+    });
   });
 });

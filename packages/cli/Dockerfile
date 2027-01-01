@@ -1,4 +1,4 @@
-FROM --platform=linux/amd64 mcr.microsoft.com/playwright:v1.65.0-jammy
+FROM --platform=linux/amd64 mcr.microsoft.com/playwright:v1.66.1-jammy
 
 WORKDIR /app
 

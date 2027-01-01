@@ -1,9 +1,11 @@
 /**
  * Build & publish the Frontguard Daytona snapshot.
  *
- * Produces (or refreshes) the `frontguard-playwright-v1` snapshot consumed by:
- *   - `packages/cli/src/sandbox/daytona.ts`             (fix verification)
- *   - `packages/cloud-api/src/daytona-runner.ts`        (cloud-side runs)
+ * Produces (or refreshes) the `frontguard-playwright-v1` snapshot. The CLI uses it
+ * to verify fixes with `--fix-sandbox=daytona` (`packages/cli/src/sandbox/daytona.ts`).
+ *
+ * The Cloud API's runs use another snapshot, `frontguard-cli-<version>`. Publish that
+ * one with `npx tsx packages/cloud-api/src/snapshot-cli.ts create`.
  *
  * What it does
  * ------------
@@ -36,9 +38,8 @@
  * ------------
  * Each publish stamps a versioned snapshot tag (`frontguard-playwright-v1`).
  * To roll back: re-publish from a previous git commit, or run with the prior
- * `--version` and update the `SNAPSHOT_NAME` constant in
- * `packages/cli/src/sandbox/daytona.ts` and the matching one in
- * `packages/cloud-api/src/daytona-runner.ts` to point at it.
+ * `--version` and update the `FRONTGUARD_SNAPSHOT` constant in
+ * `packages/cli/src/sandbox/daytona.ts` to point at it.
  *
  * @module scripts/build-daytona-snapshot
  */
@@ -77,7 +78,7 @@ const DEFAULT_VERSION = 'v1';
 const SNAPSHOT_BASE = 'frontguard-playwright';
 
 /** Pinned Playwright base. Keep in sync with packages/cli/docker/Dockerfile. */
-const PLAYWRIGHT_BASE = 'mcr.microsoft.com/playwright:v1.65.0-jammy'; // allow-version-drift
+const PLAYWRIGHT_BASE = 'mcr.microsoft.com/playwright:v1.66.1-jammy'; // allow-version-drift
 
 // ---------------------------------------------------------------------------
 // Arg parsing — keep it tiny, no commander
@@ -212,27 +213,6 @@ function dockerBuildSmokeTest(): { ok: boolean; reason?: string } {
 // Daytona publish
 // ---------------------------------------------------------------------------
 
-interface DaytonaSnapshotModule {
-  Daytona: new () => {
-    snapshot: {
-      create: (
-        opts: {
-          name: string;
-          image: unknown;
-          resources: { cpu: number; memory: number; disk: number };
-          entrypoint: string[];
-        },
-        callbacks: { onLogs?: (chunk: string) => void; timeout: number },
-      ) => Promise<{ name: string; id: string; imageName: string; state: string }>;
-    };
-  };
-  Image: {
-    base: (img: string) => {
-      runCommands: (...cmds: string[]) => unknown;
-    };
-  };
-}
-
 /**
  * Publishes the snapshot using `@daytona/sdk`. The runCommands here mirror
  * the steps in `packages/cli/docker/Dockerfile` — keep them aligned when you
@@ -240,9 +220,11 @@ interface DaytonaSnapshotModule {
  * we reproduce the install sequence using `Image.base().runCommands()`.
  */
 async function publishSnapshot(args: { name: string; dryRun: boolean }): Promise<void> {
-  let mod: DaytonaSnapshotModule;
+  let sdk: typeof import('@daytona/sdk');
+  let v0: typeof import('@daytona/sdk/v0');
   try {
-    mod = (await import('@daytona/sdk')) as unknown as DaytonaSnapshotModule;
+    sdk = await import('@daytona/sdk');
+    v0 = await import('@daytona/sdk/v0');
   } catch {
     throw new Error(
       'The @daytona/sdk package is not installed. Run `npm install` at the repo root first.',
@@ -254,10 +236,10 @@ async function publishSnapshot(args: { name: string; dryRun: boolean }): Promise
     return;
   }
 
-  const daytona = new mod.Daytona();
+  const daytona = new sdk.Daytona().v0;
   // These runCommands intentionally mirror packages/cli/docker/Dockerfile to
   // reduce dependency drift. Cross-host equivalence still requires measurement.
-  const image = mod.Image.base(PLAYWRIGHT_BASE).runCommands(
+  const image = v0.Image.base(PLAYWRIGHT_BASE).runCommands(
     'apt-get update',
     'apt-get install -y --no-install-recommends fonts-liberation fonts-liberation2 fonts-dejavu-core fonts-dejavu-extra fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji fontconfig',
     'fc-cache -f',
@@ -265,7 +247,7 @@ async function publishSnapshot(args: { name: string; dryRun: boolean }): Promise
     // The published snapshot installs the CLI from the npm registry because
     // Daytona's image builder doesn't accept a local tarball. The local docker
     // build (step [2/3]) verifies the in-repo bits; the snapshot is what
-    // production renders run against. Install the scoped, version-pinned package
+    // `--fix-sandbox=daytona` runs. Install the scoped, version-pinned package
     // (`@frontguard/cli@<version>`) — NOT unscoped `frontguard@latest`, which is
     // a 404 on npm and would break the snapshot on first boot.
     `npm install -g ${cliInstallSpec}`,
@@ -292,8 +274,7 @@ async function publishSnapshot(args: { name: string; dryRun: boolean }): Promise
   log(`   State: ${snap.state}`);
   log('');
   log('Rollback: re-run this script with --version <previous tag> and update');
-  log('the SNAPSHOT_NAME constants in packages/cli/src/sandbox/daytona.ts and');
-  log('packages/cloud-api/src/daytona-runner.ts.');
+  log('FRONTGUARD_SNAPSHOT in packages/cli/src/sandbox/daytona.ts.');
 }
 
 // ---------------------------------------------------------------------------
@@ -314,8 +295,8 @@ function printNoKeyInstructions(name: string): void {
   log('  3. Re-run this script:');
   log('       npx tsx scripts/build-daytona-snapshot.ts');
   log('');
-  log(`The snapshot will be published as "${name}" and consumed by`);
-  log('packages/cli/src/sandbox/daytona.ts and packages/cloud-api/src/daytona-runner.ts.');
+  log(`The snapshot will be published as "${name}". The CLI uses it with`);
+  log('--fix-sandbox=daytona. Cloud runs use another one: packages/cloud-api/src/snapshot-cli.ts.');
   log('');
   log('Until the snapshot exists in your Daytona account, Frontguard transparently');
   log('falls back to the local Playwright sandbox — fix verification still works,');

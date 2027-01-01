@@ -12,8 +12,9 @@
  */
 
 const FORBIDDEN_AT_RULES = /@(?:import|font-face|charset|namespace|document)\b/i;
+// `data:` and `behavior:` count as whole names only: `.data:hover` and `scroll-behavior` are fine.
 const FORBIDDEN_CONSTRUCTS =
-  /<\/style|(?:\burl|\bimage-set|-webkit-image-set|\bcross-fade|\belement|\bexpression)\s*\(|\b(?:javascript|vbscript|data)\s*:|\b(?:-moz-binding|behavior)\b/i;
+  /<\/style|(?:\burl|\bimage-set|-webkit-image-set|\bcross-fade|\belement|\bexpression)\s*\(|\b(?:javascript|vbscript)\s*:|(?<![\w.#-])(?:data|-moz-binding|behavior)\s*:/i;
 const SAFE_PROP_RE = /^(?:--[a-z0-9_-]+|[a-z][a-z0-9-]*)$/;
 const FORBIDDEN_PROPS = new Set(['behavior', '-moz-binding', 'src']);
 
@@ -43,6 +44,17 @@ function isHidingDeclaration(prop: string, rawVal: string): boolean {
   return false;
 }
 
+function declarationProblem(declaration: string): string | null {
+  if (!declaration) return null;
+  const colon = declaration.indexOf(':');
+  if (colon <= 0) return `Invalid CSS declaration: "${declaration.slice(0, 40)}"`;
+  const prop = declaration.slice(0, colon).trim().toLowerCase();
+  const val = declaration.slice(colon + 1).trim();
+  if (!SAFE_PROP_RE.test(prop) || FORBIDDEN_PROPS.has(prop)) return `Disallowed CSS property: "${prop}"`;
+  if (isHidingDeclaration(prop, val)) return `CSS patch hides elements (${prop}: ${val})`;
+  return null;
+}
+
 export interface CssValidationResult {
   safe: boolean;
   reason?: string;
@@ -61,39 +73,20 @@ export function validateCssPatch(css: string): CssValidationResult {
     return { safe: false, reason: 'CSS patch contains a forbidden construct (url/image-set/expression/scheme/style breakout)' };
   }
 
-  // Verify balanced braces and validate declarations inside innermost blocks.
+  // Inside a block, text up to `;` or `}` is a declaration, and text up to `{` opens a nested rule.
+  // Strings get no special treatment: that only ever refuses more than it has to.
   let depth = 0;
-  let blockStart = -1;
-  let hasNested = false;
+  let from = 0;
   for (let i = 0; i < normalized.length; i++) {
     const ch = normalized[i];
-    if (ch === '{') {
-      if (depth > 0) hasNested = true;
-      depth++;
-      blockStart = i + 1;
-    } else if (ch === '}') {
-      depth--;
-      if (depth < 0) return { safe: false, reason: 'CSS patch has unbalanced braces' };
-      if (blockStart !== -1 && (!hasNested || depth >= 1)) {
-        const body = normalized.slice(blockStart, i);
-        for (const decl of body.split(';')) {
-          const trimmed = decl.trim();
-          if (!trimmed) continue;
-          const colon = trimmed.indexOf(':');
-          if (colon <= 0) return { safe: false, reason: `Invalid CSS declaration: "${trimmed.slice(0, 40)}"` };
-          const prop = trimmed.slice(0, colon).trim().toLowerCase();
-          const val = trimmed.slice(colon + 1).trim();
-          if (!SAFE_PROP_RE.test(prop) || FORBIDDEN_PROPS.has(prop)) {
-            return { safe: false, reason: `Disallowed CSS property: "${prop}"` };
-          }
-          if (isHidingDeclaration(prop, val)) {
-            return { safe: false, reason: `CSS patch hides elements (${prop}: ${val})` };
-          }
-        }
-      }
-      blockStart = -1;
-      if (depth === 0) hasNested = false;
+    if (ch !== '{' && ch !== '}' && ch !== ';') continue;
+    if (depth > 0 && ch !== '{') {
+      const problem = declarationProblem(normalized.slice(from, i).trim());
+      if (problem) return { safe: false, reason: problem };
     }
+    from = i + 1;
+    if (ch === '{') depth++;
+    else if (ch === '}' && --depth < 0) break;
   }
   if (depth !== 0) return { safe: false, reason: 'CSS patch has unbalanced braces' };
   return { safe: true };

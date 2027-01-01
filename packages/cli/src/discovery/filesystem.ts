@@ -13,17 +13,26 @@
  */
 
 import { existsSync, readdirSync, realpathSync, statSync } from 'node:fs';
-import { join, relative, parse as parsePath } from 'node:path';
-import type { Route } from '../core/types.js';
+import { basename, join, relative, parse as parsePath } from 'node:path';
+import { detectFramework } from '../core/framework.js';
+import { SetupError } from '../core/pipeline-errors.js';
+import type { Discovery } from '../core/pipeline-pages.js';
+import type { FrontguardConfig, Route } from '../core/types.js';
+import { buildConfigs, nuxtFolders, routesFollowNames } from '../graph/app.js';
+import { codeOf } from '../graph/parser.js';
+import { remixRouteParts } from '../graph/route-files.js';
+import { fetchFrom } from '../utils/local-https.js';
 import { logger } from '../utils/logger.js';
+import { plural } from '../utils/text.js';
+import { pageUrl } from './story-url.js';
 
 /** Supported framework identifiers */
 type Framework = 'nextjs-app' | 'nextjs-pages' | 'remix' | 'sveltekit' | 'nuxt';
 
 /** File extensions that represent page/route files */
-const px = new Set([
-  '.tsx', '.jsx', '.ts', '.js', '.vue', '.svelte', '.mdx', '.md',
-]);
+const px = ['tsx', 'jsx', 'ts', 'js', 'vue', 'svelte', 'mdx', 'md'];
+/** For Next.js the last two are pages only when `pageExtensions` names them. */
+const NEXT_EXTENSIONS = ['tsx', 'jsx', 'ts', 'js'];
 
 /**
  * Files that are framework internals, not renderable pages.
@@ -36,7 +45,8 @@ const SKIP_FILES = new Set([
 ]);
 
 /**
- * Directories to skip during recursive scanning.
+ * Directories to skip where every file is a page (Next.js Pages Router, Remix,
+ * Nuxt), because they usually hold code that pages share.
  */
 const SKIP_DIRS = new Set([
   'node_modules', '.git', '.next', '.nuxt', '.svelte-kit',
@@ -45,107 +55,104 @@ const SKIP_DIRS = new Set([
 ]);
 
 /**
+ * Whether a folder holds no pages. In the App Router and in SvelteKit only
+ * `page` and `+page` files are pages, so `docs/api` and `docs/hooks` are normal
+ * parts of an address there.
+ */
+function isSkippedDir(name: string, framework: Framework, atRoot: boolean): boolean {
+  if (framework === 'nextjs-app') return name.startsWith('_') || name === 'node_modules';
+  if (framework === 'sveltekit') return name === 'node_modules' || name.startsWith('__');
+  // Only `pages/api` is an API folder. `pages/docs/api` has pages.
+  if (framework === 'nextjs-pages' && name === 'api') return atRoot;
+  return SKIP_DIRS.has(name);
+}
+
+/**
  * Checks if a filename or directory name contains a dynamic segment.
  *
  * Matches patterns used by common frameworks:
  * - Next.js / Nuxt: `[id]`, `[...slug]`, `[[...slug]]`
- * - Remix: `$param`, `($param)`
+ * - Remix: `$param`, `($param)`, `concerts.$id`
  * - SvelteKit: `[slug]`, `[...rest]`
  */
-function isDynamicSegment(name: string): boolean {
+function isDynamicSegment(name: string, framework: Framework): boolean {
+  // `+page@[id].svelte` names the layout it uses.
+  if (framework === 'sveltekit' && name.startsWith('+page')) return false;
   return (
+    (framework === 'remix' && /(^|\.)\$/.test(name)) ||
     name.includes('[') ||    // Next.js, Nuxt, SvelteKit: [slug], [...slug]
     name.startsWith('$') ||  // Remix: $slug
     name.includes('($')      // Remix optional: ($param)
   );
 }
 
-/**
- * Checks if a glob pattern matches common config filenames for a framework.
- *
- * @param projectDir - Project root
- * @param baseName - Config file base name (e.g. 'next.config')
- * @returns true if any matching config file exists
- */
-function hasConfigFile(proj: string, baseName: string): boolean {
-  const extensions = ['.ts', '.js', '.mjs', '.cjs', '.mts'];
-  return extensions.some((ext) => existsSync(join(proj, baseName + ext)));
+interface RouteFolder {
+  framework: Framework;
+  routeDir: string;
+  /** What the names of pages end in, when it is not the usual. */
+  extensions?: string[];
+}
+
+/** The endings of a page in Next.js. Undefined when the config makes them up as it runs. */
+function nextExtensions(proj: string): string[] | undefined {
+  const config = buildConfigs(proj).find((file) => basename(file).startsWith('next.config.'));
+  const code = config ? codeOf(config) : '';
+  if (!/\bpageExtensions\b/.test(code)) return NEXT_EXTENSIONS;
+  const list = /\bpageExtensions['"]?\s*:\s*\[([^\]]*)\]/.exec(code)?.[1];
+  if (list === undefined || !/^(?:\s*(['"`])[\w.]+\1\s*,?)*\s*$/.test(list)) return undefined;
+  return [...list.matchAll(/['"`]([\w.]+)['"`]/g)].map((match) => match[1]!);
 }
 
 /**
- * Detects which framework is being used based on config files and directory structure.
+ * Finds the folders whose file names are the routes of the app:
+ * - Next.js: `app/` or `pages/`, also below `src/`. An app can use both routers.
+ * - SvelteKit: `src/routes/`
+ * - Nuxt: `pages/`, or `app/pages/` as in Nuxt 4
+ * - Remix, React Router with `flatRoutes()`, and anything else with an `app/routes/`
  *
- * Detection order (first match wins):
- * 1. Next.js App Router — `next.config.*` + `app/` with `layout.*` or `page.*`
- * 2. Next.js Pages Router — `next.config.*` + `pages/` directory
- * 3. Remix — `remix.config.*` or `app/routes/` directory
- * 4. SvelteKit — `svelte.config.*` + `src/routes/`
- * 5. Nuxt — `nuxt.config.*` + `pages/`
- *
- * @param projectDir - Root directory of the project
- * @returns Detected framework and its route directory, or null
+ * @param proj - Root directory of the project
+ * @returns Every folder with routes, and the rules for the names in it
  */
-function detectFramework(
-  proj: string
-): { framework: Framework; routeDir: string } | null {
-  const hasNextConfig = hasConfigFile(proj, 'next.config');
-
-  // Next.js App Router — check both app/ and src/app/
-  if (hasNextConfig) {
-    for (const candidate of ['src/app', 'app']) {
-      const appDir = join(proj, candidate);
-      if (existsSync(appDir)) {
-        // App Router requires a layout or page file at root
-        const hasLayout = px.has('.tsx') &&
-          [...px].some(
-            (ext) =>
-              existsSync(join(appDir, `layout${ext}`)) ||
-              existsSync(join(appDir, `page${ext}`))
-          );
-        if (hasLayout) {
-          logger.info(`Detected Next.js App Router (${candidate}/)`);
-          return { framework: 'nextjs-app', routeDir: appDir };
-        }
+function findRouteFolders(proj: string): RouteFolder[] {
+  switch (detectFramework(proj)) {
+    case 'Next.js': {
+      const extensions = nextExtensions(proj);
+      if (!extensions) {
+        logger.info('pageExtensions in the Next.js config is not a plain list, so file names do not tell which files are pages');
+        return [];
       }
+      // Next.js looks into `src/` only when neither folder is at the top.
+      const parent = ['', 'src'].find((dir) => ['app', 'pages'].some((name) => existsSync(join(proj, dir, name))));
+      if (parent === undefined) return [];
+      return (['app', 'pages'] as const).flatMap((name) => {
+        const dir = join(parent, name);
+        if (!existsSync(join(proj, dir))) return [];
+        logger.info(`Detected Next.js ${name === 'app' ? 'App' : 'Pages'} Router (${dir}/)`);
+        return [{ framework: `nextjs-${name}` as const, routeDir: join(proj, dir), extensions }];
+      });
     }
-
-    // Next.js Pages Router — check both pages/ and src/pages/
-    for (const candidate of ['src/pages', 'pages']) {
-      const pagesDir = join(proj, candidate);
-      if (existsSync(pagesDir)) {
-        logger.info(`Detected Next.js Pages Router (${candidate}/)`);
-        return { framework: 'nextjs-pages', routeDir: pagesDir };
+    case 'SvelteKit': {
+      const routeDir = join(proj, 'src', 'routes');
+      if (!existsSync(routeDir)) return [];
+      logger.info('Detected SvelteKit (src/routes/)');
+      return [{ framework: 'sveltekit', routeDir }];
+    }
+    case 'Nuxt': {
+      const folders = nuxtFolders(proj).map((dir) => join(dir, 'pages')).filter((dir) => existsSync(join(proj, dir)));
+      if (folders.length > 0) logger.info(`Detected Nuxt (${folders.join(', ')})`);
+      return folders.map((dir) => ({ framework: 'nuxt', routeDir: join(proj, dir) }));
+    }
+    default: {
+      if (routesFollowNames(proj) === false) {
+        logger.info('app/routes.ts lists the routes, so file names do not tell their addresses');
+        return [];
       }
-    }
-  }
-
-  // Remix — remix.config.* or app/routes/ directory
-  const hasRemixConfig = hasConfigFile(proj, 'remix.config');
-  const remixRoutesDir = join(proj, 'app', 'routes');
-  if (hasRemixConfig || existsSync(remixRoutesDir)) {
-    if (existsSync(remixRoutesDir)) {
+      const routeDir = join(proj, 'app', 'routes');
+      if (!existsSync(routeDir)) return [];
       logger.info('Detected Remix (app/routes/)');
-      return { framework: 'remix', routeDir: remixRoutesDir };
+      return [{ framework: 'remix', routeDir }];
     }
   }
-
-  // SvelteKit — svelte.config.* + src/routes/
-  const hasSvelteConfig = hasConfigFile(proj, 'svelte.config');
-  const svelteRoutesDir = join(proj, 'src', 'routes');
-  if (hasSvelteConfig && existsSync(svelteRoutesDir)) {
-    logger.info('Detected SvelteKit (src/routes/)');
-    return { framework: 'sveltekit', routeDir: svelteRoutesDir };
-  }
-
-  // Nuxt — nuxt.config.* + pages/
-  const hasNuxtConfig = hasConfigFile(proj, 'nuxt.config');
-  const nuxtPagesDir = join(proj, 'pages');
-  if (hasNuxtConfig && existsSync(nuxtPagesDir)) {
-    logger.info('Detected Nuxt (pages/)');
-    return { framework: 'nuxt', routeDir: nuxtPagesDir };
-  }
-
-  return null;
 }
 
 /**
@@ -154,14 +161,10 @@ function detectFramework(
  * - Next.js App Router: only `page.{tsx,jsx,ts,js}` files
  * - Next.js Pages Router: any page-extension file except internals
  * - Remix: any page-extension file except internals
- * - SvelteKit: only `+page.svelte` files
+ * - SvelteKit: only `+page.svelte` files, also with another layout (`+page@.svelte`)
  * - Nuxt: any `.vue` file except internals
  */
-function isRouteFile(fileName: string, framework: Framework): boolean {
-  const { name: stem, ext } = parsePath(fileName);
-
-  if (!px.has(ext.toLowerCase())) return false;
-
+function isRouteFile(stem: string, ext: string, framework: Framework): boolean {
   switch (framework) {
     case 'nextjs-app':
       return stem === 'page';
@@ -170,9 +173,9 @@ function isRouteFile(fileName: string, framework: Framework): boolean {
     case 'remix':
       return !SKIP_FILES.has(stem);
     case 'sveltekit':
-      return stem === '+page';
+      return /^\+page(?:@.*)?$/.test(stem);
     case 'nuxt':
-      return ext.toLowerCase() === '.vue' && !SKIP_FILES.has(stem);
+      return ext === '.vue' && !SKIP_FILES.has(stem);
     default:
       return false;
   }
@@ -220,7 +223,8 @@ export function filePathToRoute(relativePath: string, framework: Framework): str
       // Remix uses `.` as path separator in flat routes
       // e.g., `about.tsx` → `/about`, `checkout.step-1.tsx` → `/checkout/step-1`
       // `_index.tsx` → `/`, `dashboard._index.tsx` → `/dashboard`, `_auth.login.tsx` → `/login`
-      const rawSegments = rpath.split(/[./]/).filter(Boolean);
+      // `about/route.tsx` → `/about`, `concerts_.mine.tsx` → `/concerts/mine`
+      const rawSegments = remixRouteParts(rpath + ext).map((seg) => seg.replace(/_$/, ''));
       const hasIndex = rawSegments.some((seg) => seg === 'index' || seg === '_index');
       const filtered = rawSegments.filter(
         (seg) => seg !== 'index' && seg !== '_index' && !seg.startsWith('_'),
@@ -234,8 +238,7 @@ export function filePathToRoute(relativePath: string, framework: Framework): str
 
     case 'sveltekit':
       // src/routes/checkout/+page.svelte → /checkout
-      rpath = rpath.replace(/(?:\/|^)\+page$/, '');
-      if (rpath === '+page') rpath = '';
+      rpath = rpath.replace(/(?:\/|^)\+page(?:@.*)?$/, '');
       break;
 
     case 'nuxt':
@@ -268,6 +271,7 @@ export { filePathToRoute as fileToRoute };
  * @param framework - Detected framework (determines which files are routes)
  * @param routes - Accumulator for discovered routes
  * @param dynamicWarnings - Set of dynamic segments already warned about
+ * @param extensions - What the names of pages end in
  */
 function scanDirectory(
   dir: string,
@@ -275,6 +279,7 @@ function scanDirectory(
   framework: Framework,
   routes: Route[],
   dw: Set<string>,
+  extensions: readonly string[] = px,
   visitedDirs: Set<string> = new Set(),
 ): void {
   let realDir: string;
@@ -293,6 +298,12 @@ function scanDirectory(
     return;
   }
 
+  // In a Remix folder route only `route` is the page. The rest are its helpers.
+  const folderRoute =
+    framework === 'remix' &&
+    dir !== baseDir &&
+    entries.some((entry) => /^route\.[jt]sx?$/.test(entry));
+
   for (const entry of entries) {
     // Skip hidden files/dirs
     if (entry.startsWith('.')) continue;
@@ -307,10 +318,10 @@ function scanDirectory(
 
     if (stat.isDirectory()) {
       // Skip known non-route directories
-      if (SKIP_DIRS.has(entry)) continue;
+      if (folderRoute || isSkippedDir(entry, framework, dir === baseDir)) continue;
 
       // Skip dynamic segment directories with a warning
-      if (isDynamicSegment(entry)) {
+      if (isDynamicSegment(entry, framework)) {
         if (!dw.has(entry)) {
           dw.add(entry);
           logger.warn(
@@ -321,12 +332,16 @@ function scanDirectory(
         continue;
       }
 
-      scanDirectory(fullPath, baseDir, framework, routes, dw, visitedDirs);
+      scanDirectory(fullPath, baseDir, framework, routes, dw, extensions, visitedDirs);
     } else if (stat.isFile()) {
-      const { name: stem } = parsePath(entry);
+      // `about.page.tsx` ends in `page.tsx` when the config says so.
+      const ending = extensions.find((one) => entry.toLowerCase().endsWith(`.${one}`));
+      if (!ending) continue;
+      const stem = entry.slice(0, -ending.length - 1);
+      if (folderRoute && stem !== 'route') continue;
 
       // Skip dynamic segment files
-      if (isDynamicSegment(stem) || isDynamicSegment(entry)) {
+      if (isDynamicSegment(stem, framework)) {
         if (!dw.has(entry)) {
           dw.add(entry);
           logger.warn(
@@ -338,9 +353,10 @@ function scanDirectory(
       }
 
       // Check if this file is a route entry for the framework
-      if (!isRouteFile(entry, framework)) continue;
+      if (!folderRoute && !isRouteFile(stem, `.${ending}`, framework)) continue;
 
-      const relativePath = relative(baseDir, fullPath);
+      // The rules for names know one ending, whatever the config calls it.
+      const relativePath = join(relative(baseDir, dir), `${stem}.${ending.split('.').at(-1)}`);
       const rpath = filePathToRoute(relativePath, framework);
       if (rpath === null) continue;
 
@@ -375,9 +391,8 @@ function scanDirectory(
  * @returns Array of discovered routes with `discoveredVia: 'filesystem'`, or null if no framework detected
  */
 export function discoverRoutesFromFilesystem(proj: string): Route[] | null {
-  const detection = detectFramework(proj);
-
-  if (!detection) {
+  const found = findRouteFolders(proj);
+  if (found.length === 0) {
     logger.debug(
       'No supported framework detected for filesystem route discovery. ' +
         'Checked for: Next.js, Remix, SvelteKit, Nuxt.'
@@ -385,17 +400,13 @@ export function discoverRoutesFromFilesystem(proj: string): Route[] | null {
     return null;
   }
 
-  const { framework, routeDir } = detection;
-
-  if (!existsSync(routeDir)) {
-    logger.warn(`Route directory not found: ${routeDir}`);
-    return null;
-  }
-
   const routes: Route[] = [];
   const dw = new Set<string>();
-
-  scanDirectory(routeDir, routeDir, framework, routes, dw);
+  for (const { framework, routeDir, extensions } of found) {
+    scanDirectory(routeDir, routeDir, framework, routes, dw, extensions);
+  }
+  // A folder called `app` without a page in it is something else.
+  if (routes.length === 0 && dw.size === 0) return null;
 
   // Ensure root route exists (most apps have one)
   if (!routes.some((r) => r.path === '/')) {
@@ -407,11 +418,51 @@ export function discoverRoutesFromFilesystem(proj: string): Route[] | null {
   }
 
   logger.info(
-    `Filesystem discovery (${framework}): found ${routes.length} route(s)` +
+    `Filesystem discovery (${found.map(({ framework }) => framework).join(', ')}): found ${routes.length} route(s)` +
       (dw.size > 0
         ? ` (skipped ${dw.size} dynamic segment(s))`
         : '')
   );
 
   return routes;
+}
+
+/**
+ * Leaves out pages that the app does not have. A file can be one that this app does not serve, and
+ * a picture of "not found" would become its baseline. A page behind a login can say the same
+ * to somebody who is not signed in, so with `auth` all of them stay.
+ */
+export async function withoutMissing(routes: Route[], config: FrontguardConfig, found: Pick<Discovery, 'failing' | 'leftOut'>): Promise<Route[]> {
+  if (config.auth) return routes;
+  const missing = new Set<Route>();
+  const open = [...routes];
+  const ask = async (): Promise<void> => {
+    for (let route = open.shift(); route; route = open.shift()) {
+      try {
+        const response = await fetchFrom(pageUrl(config.baseUrl, route.path), {
+          signal: AbortSignal.timeout(config.pageTimeout ?? 30_000),
+        });
+        await response.body?.cancel();
+        if (response.status === 404) missing.add(route);
+        else if (response.status >= 400) found.failing.add(route.path);
+      } catch {
+        // The capture says what is wrong with it.
+        found.failing.add(route.path);
+      }
+    }
+  };
+  await Promise.all([ask(), ask(), ask(), ask()]);
+  if (missing.size === 0) return routes;
+  if (missing.size === routes.length) {
+    throw new SetupError(
+      `${config.baseUrl} answers 404 for every page that was found in the project's files.\n` +
+        'Check baseUrl, or list the pages to check under routes.',
+    );
+  }
+  for (const { path } of missing) found.leftOut.set(path, 'the app answered HTTP 404');
+  logger.warn(
+    `Left out ${plural(missing.size, 'page')} that the app answers with 404: ${[...missing].map(({ path }) => path).join(', ')}. ` +
+      'To check one anyway, list it under routes.',
+  );
+  return routes.filter((route) => !missing.has(route));
 }

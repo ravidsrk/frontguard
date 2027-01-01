@@ -8,6 +8,10 @@
  * IP (Daytona/infra change) — out of scope for cloud-api; track as OPS follow-up.
  */
 
+import { readableName, startPage } from '../cli/discovery/story-url.js';
+import { withoutSecretParams } from '../cli/utils/redact.js';
+import { cut, isolate } from '../page-text.js';
+
 const DOH_TIMEOUT_MS = 10_000;
 
 /** Hostnames allowed for Slack incoming webhook delivery. */
@@ -296,7 +300,8 @@ export type SafeRenderTargetErrorCode =
 export class SafeRenderTargetError extends Error {
   readonly code: SafeRenderTargetErrorCode;
 
-  constructor(code: SafeRenderTargetErrorCode, message: string) {
+  /** `isTemporary` when the address could not be looked up, which says nothing about it. */
+  constructor(code: SafeRenderTargetErrorCode, message: string, readonly isTemporary = false) {
     super(message);
     this.name = 'SafeRenderTargetError';
     this.code = code;
@@ -318,16 +323,10 @@ async function queryDoh(hostname: string, type: 'A' | 'AAAA'): Promise<string[]>
       signal: AbortSignal.timeout(DOH_TIMEOUT_MS),
     });
   } catch {
-    throw new SafeRenderTargetError(
-      'dns_resolution_failed',
-      `could not resolve host: ${hostname}`,
-    );
+    throw new SafeRenderTargetError('dns_resolution_failed', `could not resolve host: ${hostname}`, true);
   }
   if (!res.ok) {
-    throw new SafeRenderTargetError(
-      'dns_resolution_failed',
-      `could not resolve host: ${hostname}`,
-    );
+    throw new SafeRenderTargetError('dns_resolution_failed', `could not resolve host: ${hostname}`, true);
   }
   const body = (await res.json()) as { Answer?: DohAnswer[] };
   const addresses: string[] = [];
@@ -465,6 +464,32 @@ export async function assertSafeSlackWebhookUrl(
   await assertSafeRenderTarget(url, opts);
 }
 
+/** Longest path of a page, as it stands in its address. */
+export const MAX_PATH_LENGTH = 2048;
+
+/** The length of a path in an address, where most letters outside a to z take 6 or 9 characters. */
+function lengthInAddress(routePath: string, baseUrl = 'https://example.invalid'): number {
+  // A longer one is refused as it is, without reading it.
+  if (routePath.length > MAX_PATH_LENGTH || !URL.canParse(routePath, baseUrl)) return routePath.length;
+  const { pathname, search, hash } = new URL(routePath, baseUrl);
+  return Math.max(routePath.length, (pathname + search + hash).length);
+}
+
+/** A path for a message. It can hold a login, and a message goes to chats and build logs. */
+export const shownPath = (routePath: string): string => isolate(cut(readableName(withoutSecretParams(cut(routePath, 20_000))), 60));
+
+/** The page that the address itself leads to is named after the whole address, but opened as it stands. */
+function isStartPage(routePath: string, baseUrl?: string): boolean {
+  return baseUrl !== undefined && URL.canParse(baseUrl) && readableName(routePath) === readableName(startPage(baseUrl));
+}
+
+/** Says that a path is too long, and what the limit is. */
+export function pathTooLong(routePath: string, baseUrl?: string): string | undefined {
+  const length = lengthInAddress(routePath, baseUrl);
+  if (length <= MAX_PATH_LENGTH || isStartPage(routePath, baseUrl)) return undefined;
+  return `The path ${shownPath(routePath)} is too long. It takes ${length} characters in an address, and the limit is ${MAX_PATH_LENGTH}.`;
+}
+
 /**
  * Returns true when `routePath` is an origin-bound relative path:
  * - starts with `/`, never `//`
@@ -472,7 +497,7 @@ export async function assertSafeSlackWebhookUrl(
  * - resolves against `baseUrl` to the exact same origin and protocol
  */
 export function isSafeRelativeRoutePath(routePath: string, baseUrl?: string): boolean {
-  if (typeof routePath !== 'string' || routePath.length === 0 || routePath.length > 2048) {
+  if (typeof routePath !== 'string' || routePath.length === 0 || pathTooLong(routePath, baseUrl)) {
     return false;
   }
   if (!routePath.startsWith('/') || routePath.startsWith('//')) return false;
@@ -499,10 +524,12 @@ export function assertSafeRoutePaths(
 ): void {
   for (const entry of routes) {
     const routePath = typeof entry === 'string' ? entry : entry.path;
+    const tooLong = pathTooLong(routePath, baseUrl);
+    if (tooLong) throw new SafeRenderTargetError('invalid_url', tooLong);
     if (!isSafeRelativeRoutePath(routePath, baseUrl)) {
       throw new SafeRenderTargetError(
         'invalid_url',
-        `Route path must be an origin-bound relative path starting with '/': ${routePath}`,
+        `Route path must be an origin-bound relative path starting with '/': ${shownPath(routePath)}`,
       );
     }
   }

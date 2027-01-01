@@ -12,11 +12,11 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
+      "default": "./dist/index.js"
     },
     "./tools": {
       "types": "./dist/tools/index.d.ts",
-      "import": "./dist/tools/index.js"
+      "default": "./dist/tools/index.js"
     }
   },
   "scripts": {
@@ -62,15 +62,16 @@
     "node": ">=22"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@modelcontextprotocol/server": "^2.6.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@frontguard/cli": "*",
-    "@types/node": "^26.6.6",
+    "@modelcontextprotocol/client": "^2.6.0",
+    "@types/node": "^26.6.12",
     "tsup": "^9.0.0",
     "typescript": "^6.0.3",
-    "vitest": "^5.1.0"
+    "vitest": "^5.1.2"
   },
   "author": "Ravindra Kumar <ravidsrk@gmail.com>"
 }

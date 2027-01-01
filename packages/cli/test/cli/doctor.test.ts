@@ -6,12 +6,14 @@ import {
   checkBaselineBranch,
   checkBrowsersAvailable,
   checkConfig,
+  checkSandbox,
   formatReport,
   getRequiredBrowsers,
   runDoctor,
   type CheckResult,
 } from '../../src/cli/doctor.js';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { PROVIDER_ENV, resolveApiKey } from '../../src/diff/ai-provider.js';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -74,8 +76,8 @@ describe('doctor: checkBrowsersAvailable', () => {
   it('checks PLAYWRIGHT_BROWSERS_PATH first when set', async () => {
     const dir = makeTempDir();
     try {
-      const { mkdirSync } = await import('node:fs');
-      mkdirSync(join(dir, 'chromium-1140'));
+      const { chromium } = await import('playwright');
+      mkdirSync(join(dir, /chromium-\d+/.exec(chromium.executablePath())![0]));
       vi.stubEnv('PLAYWRIGHT_BROWSERS_PATH', dir);
 
       const passRes = await checkBrowsersAvailable(['chromium']);
@@ -84,6 +86,22 @@ describe('doctor: checkBrowsersAvailable', () => {
       const failRes = await checkBrowsersAvailable(['firefox']);
       expect(failRes.status).toBe('fail');
       expect(failRes.message).toContain('firefox');
+    } finally {
+      vi.unstubAllEnvs();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('doctor: browsers of another Playwright version', () => {
+  it('fails and names the revision that is there and the one that is needed', async () => {
+    const dir = makeTempDir();
+    try {
+      mkdirSync(join(dir, 'chromium-1'));
+      vi.stubEnv('PLAYWRIGHT_BROWSERS_PATH', dir);
+      const result = await checkBrowsersAvailable(['chromium']);
+      expect(result.status).toBe('fail');
+      expect(result.message).toMatch(/\(chromium-1 is there, Playwright needs chromium-\d{2,}\)/);
     } finally {
       vi.unstubAllEnvs();
       rmSync(dir, { recursive: true, force: true });
@@ -120,6 +138,13 @@ describe('doctor: getRequiredBrowsers', () => {
 });
 
 describe('doctor: checkAiKeys', () => {
+  it('asks for no key when the model runs on this computer', () => {
+    const none = {} as NodeJS.ProcessEnv;
+    expect(checkAiKeys(none, { provider: 'openai', baseUrl: 'http://localhost:11434/v1' })).toMatchObject({ status: 'pass', message: expect.stringContaining('not needed') });
+    expect(checkAiKeys({ FRONTGUARD_OPENAI_BASE_URL: 'http://127.0.0.1:8000' } as NodeJS.ProcessEnv, { provider: 'openai' })).toMatchObject({ status: 'pass' });
+    expect(checkAiKeys(none, { provider: 'openai' })).toMatchObject({ status: 'warn' });
+  });
+
   it('passes when FRONTGUARD_OPENAI_KEY is present', () => {
     const r = checkAiKeys({ FRONTGUARD_OPENAI_KEY: 'sk-test' } as NodeJS.ProcessEnv);
     expect(r.status).toBe('pass');
@@ -148,15 +173,17 @@ describe('doctor: checkAiKeys', () => {
     expect(r.critical).toBe(false);
   });
 
-  it('does NOT detect the unscoped OPENAI_API_KEY / ANTHROPIC_API_KEY vars', () => {
-    // The runtime (diff/ai-vision.ts) reads only FRONTGUARD_*_KEY — doctor must
-    // agree, otherwise it would falsely report "AI configured" for a run that
-    // will then start without AI.
-    const r = checkAiKeys({
-      OPENAI_API_KEY: 'sk-test',
-      ANTHROPIC_API_KEY: 'sk-test',
-    } as NodeJS.ProcessEnv);
-    expect(r.status).toBe('warn');
+  it.each(['openai', 'anthropic', 'gemini'] as const)('agrees with a run about every %s variable', (provider) => {
+    // A run accepts the usual OPENAI_API_KEY and its like as well, so doctor must not call AI disabled.
+    for (const name of [PROVIDER_ENV[provider].key, PROVIDER_ENV[provider].fallbackKey]) {
+      const env = { [name]: 'test-key' } as NodeJS.ProcessEnv;
+      expect(resolveApiKey(provider, env), name).toBe('test-key');
+      expect(checkAiKeys(env), name).toMatchObject({ status: 'pass' });
+    }
+  });
+
+  it('names the variables to set when there is none', () => {
+    const r = checkAiKeys({} as NodeJS.ProcessEnv);
     expect(r.fix).toContain('FRONTGUARD_OPENAI_KEY');
     expect(r.fix).toContain('FRONTGUARD_ANTHROPIC_KEY');
   });
@@ -255,6 +282,20 @@ describe('doctor: checkConfig', () => {
     }
   });
 
+  it('names the address that a run opens, which is not baseUrl when it compares stories', async () => {
+    const dir = makeTempDir();
+    const messageFor = async (settings: object) => {
+      writeFileSync(join(dir, 'frontguard.config.json'), JSON.stringify({ baseUrl: 'http://localhost:3000', ...settings }));
+      return (await checkConfig(dir)).message;
+    };
+    try {
+      expect(await messageFor({})).toBe('loaded config (baseUrl: http://localhost:3000)');
+      expect(await messageFor({ ladle: { url: 'http://localhost:61000' } })).toBe('loaded config (stories: http://localhost:61000)');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('fails critically when a config file exists but cannot be loaded', async () => {
     const dir = makeTempDir();
     try {
@@ -269,6 +310,12 @@ describe('doctor: checkConfig', () => {
 });
 
 describe('doctor: formatReport', () => {
+  it('keeps each line of an advice on its own line, in its order', () => {
+    const fix = 'Run the line below, and then save again:\ngit fetch origin';
+    const out = formatReport([{ name: 'Baseline branch', status: 'warn', message: 'old', fix, critical: false }]);
+    expect(out).toContain('   → Run the line below, and then save again:\n     git fetch origin\n');
+  });
+
   const passing: CheckResult[] = [
     { name: 'A', status: 'pass', message: 'ok', critical: true },
     { name: 'B', status: 'pass', message: 'ok', critical: false },
@@ -276,7 +323,7 @@ describe('doctor: formatReport', () => {
 
   it('reports success when all critical checks pass', () => {
     const out = formatReport(passing);
-    expect(out).toContain('✅');
+    expect(out).toContain('✓');
     expect(out).toContain('All checks passed');
   });
 
@@ -292,7 +339,7 @@ describe('doctor: formatReport', () => {
     const out = formatReport([
       { name: 'X', status: 'fail', message: 'broken', fix: 'fix it', critical: true },
     ]);
-    expect(out).toContain('❌');
+    expect(out).toContain('✘');
     expect(out).toContain('critical check(s) failed');
     expect(out).toContain('fix it');
   });
@@ -321,5 +368,13 @@ describe('doctor: runDoctor failure path (CF-02)', () => {
       write.mockRestore();
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('doctor: checkSandbox', () => {
+  it('says that the sandbox is off, and why', async () => {
+    vi.stubEnv('FRONTGUARD_CHROMIUM_NO_SANDBOX', '1');
+    expect(await checkSandbox()).toMatchObject({ status: 'warn', critical: false, message: 'off, because FRONTGUARD_CHROMIUM_NO_SANDBOX=1 is set' });
+    vi.unstubAllEnvs();
   });
 });

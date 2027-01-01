@@ -13,6 +13,20 @@ describe('text snapshot diff', () => {
     expect(diffTextSnapshot('a', 'b')).toBe('mismatch');
   });
 
+  it('saves no secret, and compares with an old text that has one', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'fg-pw-text-'));
+    try {
+      const storage = new BaselineStorage(dir);
+      const items = [{ kind: 'aria' as const, ext: '.aria.txt', body: '- /url: http://me:pw@host.dev/invite?token=abc123' }];
+      storage.writeText('old', '.aria.txt', items[0]!.body);
+      expect(recordTextSnapshots(storage, 'old', items, false)[0]?.status).toBe('match');
+      recordTextSnapshots(storage, 'new', items, true);
+      expect(storage.readText('new', '.aria.txt')).toBe('- /url: http://[REDACTED]@host.dev/invite?token=[REDACTED]');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('writes only the allowed sibling suffixes', () => {
     const dir = mkdtempSync(join(tmpdir(), 'fg-pw-text-'));
     try {
@@ -35,6 +49,9 @@ describe('text snapshot diff', () => {
       expect(compared[0]?.status).toBe('mismatch');
       expect(compared[0]?.excerpt).toBe('was {"ok":true} now {"ok":false}');
       expect(storage.readText('home', '.json')).toBe('{"ok":true}');
+      const update = (body: string) => recordTextSnapshots(storage, 'home', [{ kind: 'json', ext: '.json', body }], true)[0]?.status;
+      expect(update('{"ok":true}')).toBe('match');
+      expect(update('{"ok":false}')).toBe('replaced');
       recordTextSnapshots(storage, 'blank', [{ kind: 'json', ext: '.json', body: 'a\n\n' }], true);
       expect(storage.readText('blank', '.json')).toBe('a\n');
       const shifted = recordTextSnapshots(
@@ -52,6 +69,16 @@ describe('text snapshot diff', () => {
       );
       expect(same[0]?.status).toBe('match');
       expect(same[0]?.excerpt).toBeUndefined();
+
+      // Git on Windows can check the stored text out with CRLF.
+      storage.writeText('crlf', '.aria.txt', '- main:\r\n  - button "Pay"');
+      const crlf = recordTextSnapshots(
+        storage,
+        'crlf',
+        [{ kind: 'aria', ext: '.aria.txt', body: '- main:\n  - button "Pay"' }],
+        false,
+      );
+      expect(crlf[0]?.status).toBe('match');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

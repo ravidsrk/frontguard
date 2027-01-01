@@ -28,7 +28,7 @@ function collectWranglerConfigs(dir: string): Array<{ path: string; content: str
     }
   }
 
-  walk(repoRoot);
+  walk(dir);
   return found;
 }
 

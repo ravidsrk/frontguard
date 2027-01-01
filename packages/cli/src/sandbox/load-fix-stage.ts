@@ -1,6 +1,6 @@
 /**
- * Loads the optional Stage 5.5 fix-generation + sandbox-verification bundle
- * from a sibling file so `dist/index.js` stays lean when `generateFixes` is off.
+ * Loads the bundle of the optional stages (AI analysis and fixes, image upload, judge mode, Storybook) from a sibling
+ * file so `dist/index.js` stays lean when they are off.
  */
 import type * as FixStage from './fix-stage.js';
 

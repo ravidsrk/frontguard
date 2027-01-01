@@ -6,7 +6,7 @@
  */
 
 import type { Route, FrontguardConfig } from '../../src/core/types.js';
-import { smartFilter, type SmartFilterResult } from '../../src/graph/filter.js';
+import { smartFilter } from '../../src/graph/filter.js';
 import { logger } from '../../src/utils/logger.js';
 
 // ---------------------------------------------------------------------------
@@ -30,6 +30,9 @@ vi.mock('../../src/graph/resolver.js', () => ({
   ) => Route[]>(),
   incompleteAnalysisReason: vi.fn(() => null),
 }));
+
+vi.mock('../../src/graph/app.js', () => ({ readApp: vi.fn(() => ({ framework: 'next' })) }));
+vi.mock('../../src/graph/shared-files.js', () => ({ completeGraph: vi.fn(), sharedCodeReason: vi.fn(() => null) }));
 
 vi.mock('../../src/utils/logger.js', () => ({
   logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
@@ -58,6 +61,7 @@ function makeConfig(overrides?: Partial<FrontguardConfig>): FrontguardConfig {
     threshold: 0.1,
     ignore: [],
     smartRender: true,
+    onlyChanged: true,
     workers: 4,
     pageTimeout: 30_000,
     maxHeight: 5_000,
@@ -122,7 +126,7 @@ describe('smartFilter', () => {
     expect(result.reason).toContain('no changes');
   });
 
-  it('renders every route when --all-routes is set and leaves smartRender on', async () => {
+  it('renders every route when --all-routes is set, also with onlyChanged', async () => {
     const routes = [route('/'), route('/about')];
     const result = await smartFilter(routes, makeConfig({ includeAllRoutes: true }));
 
@@ -149,13 +153,18 @@ describe('smartFilter', () => {
     expect(mockedMapRoutesToFiles).not.toHaveBeenCalled();
   });
 
-  it('returns all routes when smartRender is disabled', async () => {
+  it('returns all routes unless onlyChanged is on', async () => {
     const routes = [route('/'), route('/about')];
-    const result = await smartFilter(routes, makeConfig({ smartRender: false }));
+    const result = await smartFilter(routes, makeConfig({ onlyChanged: false }));
 
     expect(result.filtered).toHaveLength(2);
     expect(result.skipped).toHaveLength(0);
-    expect(result.reason).toContain('disabled');
+    expect(result.reason).toContain('onlyChanged is off');
+    expect(mockedGetChangedPaths).not.toHaveBeenCalled();
+
+    // `init` wrote `smartRender: true` into every config, so it is not a wish to skip pages.
+    const old = await smartFilter(routes, makeConfig({ smartRender: true, onlyChanged: undefined }));
+    expect(old.filtered).toHaveLength(2);
   });
 
   // -----------------------------------------------------------------------
@@ -402,16 +411,16 @@ describe('smartFilter', () => {
     expect(mockedGetChangedPaths).not.toHaveBeenCalled();
   });
 
-  it('reports a renderer bypass before the smart-render disabled gate', async () => {
+  it('reports a renderer bypass also when onlyChanged is off', async () => {
     const reason =
       'the baselines came from a different setup (pixelmatch.version "7.1.0" → "7.2.0"); rendering all routes';
 
-    const result = await smartFilter([route('/')], makeConfig({ smartRender: false }), {
+    const result = await smartFilter([route('/')], makeConfig({ onlyChanged: false }), {
       bypassReason: reason,
     });
 
     expect(result.filtered).toHaveLength(1);
     expect(result.reason).toBe(reason);
-    expect(result.reason).not.toContain('disabled');
+    expect(result.reason).not.toContain('onlyChanged');
   });
 });

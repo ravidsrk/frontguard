@@ -135,8 +135,7 @@ describe('DaytonaSandbox.create — configuration errors', () => {
       // The wording is verbatim what verify-fix surfaces, and what the docs
       // page on sandboxes calls out. Don't loosen this assertion without
       // updating apps/web/src/lib/docs-content.ts (guides/sandbox article).
-      await expect(sb.create()).rejects.toThrow(/Daytona fix verification unconfigured/i);
-      await expect(sb.create()).rejects.toThrow(/Falling back to local sandbox/i);
+      await expect(sb.create()).rejects.toThrow('DAYTONA_API_KEY is not set.');
       await expect(sb.create()).rejects.toThrow(/DAYTONA_API_KEY/);
     } finally {
       if (prev !== undefined) process.env.DAYTONA_API_KEY = prev;

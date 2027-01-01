@@ -1,6 +1,3 @@
-const GOOGLE_FONTS_STYLE_ORIGIN = 'https://fonts.googleapis.com'
-const GOOGLE_FONTS_FONT_ORIGIN = 'https://fonts.gstatic.com'
-
 export const BASE_SECURITY_HEADERS: Readonly<Record<string, string>> = {
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'DENY',
@@ -33,10 +30,10 @@ export function buildCspHeader(nonce?: string): string {
   return [
     "default-src 'self'",
     scriptSrc,
-    `style-src 'self' 'unsafe-inline' ${GOOGLE_FONTS_STYLE_ORIGIN}`,
-    `font-src 'self' ${GOOGLE_FONTS_FONT_ORIGIN} data:`,
-    "img-src 'self' data: https:",
-    "connect-src 'self' https://frontguard.dev",
+    "style-src 'self' 'unsafe-inline'",
+    "font-src 'self'",
+    "img-src 'self' data:",
+    "connect-src 'self'",
     "object-src 'none'",
     "frame-ancestors 'none'",
     "base-uri 'self'",

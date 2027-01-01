@@ -33,8 +33,8 @@ services:
       # actually use to reach this server. Defaults assume a local-only
       # install on the loopback interface.
       # ----------------------------------------------------------------
-      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:8787}
-      API_BASE_URL: ${API_BASE_URL:-http://localhost:8787}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:${FRONTGUARD_PORT:-8787}}
+      API_BASE_URL: ${API_BASE_URL:-http://localhost:${FRONTGUARD_PORT:-8787}}
 
       # ----------------------------------------------------------------
       # OAuth & Dashboard session signing — REQUIRED.
@@ -54,8 +54,9 @@ services:
 
       # ----------------------------------------------------------------
       # Browser execution — Daytona sandboxes are how the cloud version
-      # spins up isolated browsers. Self-host can leave this blank and
-      # rely on the CLI running locally instead.
+      # spins up isolated browsers. Without a key no screenshots are taken
+      # here: every run and every monitor check fails and says so. The
+      # dashboard, teams and API keys still work.
       # ----------------------------------------------------------------
       DAYTONA_API_KEY: ${DAYTONA_API_KEY:-}
 
@@ -65,6 +66,9 @@ services:
       # ----------------------------------------------------------------
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      # Used when the two above are not set. The CLI reads the same names.
+      FRONTGUARD_OPENAI_KEY: ${FRONTGUARD_OPENAI_KEY:-}
+      FRONTGUARD_ANTHROPIC_KEY: ${FRONTGUARD_ANTHROPIC_KEY:-}
 
       # ----------------------------------------------------------------
       # Email alerts — Resend; optional.
@@ -80,6 +84,22 @@ services:
       STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
       STRIPE_PRICE_PRO: ${STRIPE_PRICE_PRO:-}
       STRIPE_PRICE_BUSINESS: ${STRIPE_PRICE_BUSINESS:-}
+      # Where Stripe sends people after they paid or went back. Empty: the dashboard at PUBLIC_BASE_URL.
+      BILLING_SUCCESS_URL: ${BILLING_SUCCESS_URL:-}
+      BILLING_CANCEL_URL: ${BILLING_CANCEL_URL:-}
+
+      # ----------------------------------------------------------------
+      # Seconds between two rounds of scheduled work: monitors, and runs
+      # that never finished.
+      # ----------------------------------------------------------------
+      SCHEDULE_SECONDS: ${SCHEDULE_SECONDS:-900}
+
+      # ----------------------------------------------------------------
+      # 1 compares each monitored page with the screenshot somebody last
+      # accepted, or else with its oldest one, so that small changes add up
+      # to an alert. Empty: with the last check that passed.
+      # ----------------------------------------------------------------
+      FRONTGUARD_MONITOR_FIXED_BASELINE: ${FRONTGUARD_MONITOR_FIXED_BASELINE:-}
 
       # ----------------------------------------------------------------
       # OpenTelemetry — point at any OTLP/HTTP collector (e.g. Honeycomb,

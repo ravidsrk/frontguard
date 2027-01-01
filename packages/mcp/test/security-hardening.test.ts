@@ -186,6 +186,18 @@ describe('#410 local-report explicit opt-in, directory support, lstat, size cap,
     }
   });
 
+  // R-993
+  it('says which command writes the report when there is none, in the file or the folder', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'fg-mcp-none-'));
+    try {
+      for (const where of ['report.json', '.']) {
+        expect(() => resolveLocalReportPath({ FRONTGUARD_LOCAL_REPORT: where }, dir)).toThrow('frontguard run --output json > frontguard-report/report.json');
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('resolves explicit FRONTGUARD_LOCAL_REPORT directories to report.json / results.json and refuses symlinks', () => {
     const dir = mkdtempSync(join(tmpdir(), 'fg-mcp-dir-'));
     try {
@@ -283,6 +295,16 @@ describe('#410 local-report explicit opt-in, directory support, lstat, size cap,
     });
     const res2 = await promoteBaseline(explicitFalseClient, { run_id: 'run_promo', confirm_reviewed: true });
     expect(res2.screenshotsPromoted).toBe(false);
+  });
+
+  it('names the pictures that an approval left out', async () => {
+    const notSaved = [{ route: '/b', viewport: 1280, browser: 'chromium' }];
+    const client = makeClientWithRun(
+      { id: 'run_left', status: 'completed', url: 'https://shop.example.com', createdAt: '2026-06-10T10:00:00.000Z', reportUrl: null, results: [] },
+      { approved: true, runId: 'run_left', notSaved },
+    );
+    expect(await promoteBaseline(client, { run_id: 'run_left', confirm_reviewed: true })).toMatchObject({ notSaved });
+    expect(await acceptBaseline(client, { run_id: 'run_left', confirm_all_regressions_reviewed: true })).toMatchObject({ notSaved });
   });
 });
 
@@ -430,5 +452,23 @@ describe('#410 verify_css_patch hardened CSS parser & AST security checks', () =
     expect(detectDangerousCss(parseCssPatch('@\\69 mport url("https://evil.example/x.css");'))).toEqual(
       expect.arrayContaining(['@import', 'url()']),
     );
+  });
+});
+
+describe('redacting the login of an address', () => {
+  it.each([
+    ['{"url":"https://acme.com","price":"49","email":"hi@acme.com"}', '{"url":"https://acme.com","price":"49","email":"hi@acme.com"}'],
+    ['https://acme.com:8080,hi@acme.com', 'https://acme.com:8080,hi@acme.com'],
+    ['https://me:p@w,x@host.test/a', 'https://REDACTED@host.test/a'],
+    ['https://token@host.test/a', 'https://REDACTED@host.test/a'],
+  ])('reads %s', (text, clean) => {
+    expect(redactSecrets(text)).toBe(clean);
+  });
+
+  it('uses the same rule as the CLI', () => {
+    const rule = (path: string): string[] =>
+      readFileSync(join(import.meta.dirname, path), 'utf8').match(/const (?:HOST|withAt|URL_USERINFO_RE) = [\s\S]*?;\n(?=\n|const)/g)!;
+    expect(rule('../src/client/cloud.ts')).toEqual(rule('../../cli/src/utils/redact.ts'));
+    expect(rule('../src/client/cloud.ts')).toHaveLength(3);
   });
 });

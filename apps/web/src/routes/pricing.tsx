@@ -105,7 +105,7 @@ function Pricing() {
             <Link to="/docs/$" params={{ _splat: 'quick-start' }} className="fg-btn fg-btn-main">
               Get started
             </Link>
-            <a href="/sample-report/index.html" className="fg-btn">
+            <a href="/sample-report/" className="fg-btn">
               See a real report
             </a>
           </div>
@@ -149,7 +149,7 @@ function Pricing() {
         </section>
       </div>
 
-      <section className="fg-section">
+      <section className="fg-section fg-section-sheet">
         <div className="fg-shell">
           <h2>What hosting would change</h2>
           <div className="fg-table fg-compared">
@@ -175,7 +175,7 @@ function Pricing() {
         </div>
       </section>
 
-      <section className="fg-section fg-section-ruled">
+      <section className="fg-section">
         <div className="fg-shell">
           <h2>Questions</h2>
           <dl className="fg-questions">
@@ -185,7 +185,7 @@ function Pricing() {
                 <dd>
                   {faq.a}
                   {faq.more && (
-                    <Link to="/docs/$" params={{ _splat: faq.more.doc }} className="fg-link">
+                    <Link to="/docs/$" params={{ _splat: faq.more.doc }} className="fg-link fg-link-alone">
                       {faq.more.label}
                     </Link>
                   )}

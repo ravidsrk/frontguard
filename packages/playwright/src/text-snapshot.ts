@@ -1,18 +1,15 @@
+import { redact } from '../../cli/src/utils/redact.js';
+import { textChange } from '../../cli/src/utils/text-change.js';
 import type { TextSnapshotDiff, TextSnapshotKind } from './types.js';
 
-/** One trailing newline and CRLF do not count as a text change. */
+/** The text goes into git, so it has no secret, such as one in the address of a link. One newline at the end and CRLF do not count. */
 export function normalizeTextSnapshot(text: string): string {
-  return text.replace(/\r\n/g, '\n').replace(/\n$/, '');
+  return redact(text).replace(/\r\n/g, '\n').replace(/\n$/, '');
 }
 
 export function diffTextSnapshot(baseline: string | null, current: string): TextSnapshotDiff['status'] {
   if (baseline === null) return 'new';
   return normalizeTextSnapshot(baseline) === normalizeTextSnapshot(current) ? 'match' : 'mismatch';
-}
-
-function clipText(text: string): string {
-  const flat = text.replace(/\s+/g, ' ').trim();
-  return flat.length > 80 ? `${flat.slice(0, 77)}...` : flat;
 }
 
 export function recordTextSnapshots(
@@ -22,24 +19,30 @@ export function recordTextSnapshots(
     writeText(key: string, ext: string, text: string): void;
   },
   key: string,
-  items: Array<{ kind: TextSnapshotKind; ext: string; body: string }>,
+  items: Array<{ kind: TextSnapshotKind; ext: string; body: string; missing?: string }>,
   write: boolean,
 ): TextSnapshotDiff[] {
-  return items.map((item) => {
+  return items.flatMap((item): TextSnapshotDiff[] => {
     const path = storage.textPath(key, item.ext);
     const body = normalizeTextSnapshot(item.body);
+    const saved = storage.readText(key, item.ext);
+    // The page does not have the element, and it had none before.
+    if (item.missing && saved === null) return [];
     if (write) {
       storage.writeText(key, item.ext, body);
-      return { kind: item.kind, status: 'new', path };
+      const status = diffTextSnapshot(saved, body);
+      return [{ kind: item.kind, status: status === 'mismatch' ? 'replaced' : status, path }];
     }
-    const previous = storage.readText(key, item.ext);
-    if (previous === null) return { kind: item.kind, status: 'new', path };
-    if (previous === body) return { kind: item.kind, status: 'match', path };
-    return {
+    if (saved === null) return [{ kind: item.kind, status: 'new', path }];
+    // One of an older version can still have a secret.
+    const previous = redact(saved);
+    // A checkout on Windows can store the text with CRLF.
+    if (previous.replace(/\r\n/g, '\n') === body) return [{ kind: item.kind, status: 'match', path }];
+    return [{
       kind: item.kind,
       status: 'mismatch',
       path,
-      excerpt: `was ${clipText(previous)} now ${clipText(body)}`,
-    };
+      excerpt: textChange(previous, body) + (item.missing ? `, because the page has no ${item.missing}` : ''),
+    }];
   });
 }

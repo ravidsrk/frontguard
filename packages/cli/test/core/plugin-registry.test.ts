@@ -72,6 +72,10 @@ describe('installArgs / uninstallArgs', () => {
     expect(installArgs('pnpm', 'p')).toEqual(['add', '-D', '--', 'p']);
     expect(uninstallArgs('pnpm', 'p')).toEqual(['remove', '--', 'p']);
   });
+  it('builds bun args', () => {
+    expect(installArgs('bun', 'p')).toEqual(['add', '-d', 'p']);
+    expect(uninstallArgs('bun', 'p')).toEqual(['remove', 'p']);
+  });
   it('builds yarn args', () => {
     expect(installArgs('yarn', 'p')).toEqual(['add', '-D', '--', 'p']);
     expect(uninstallArgs('yarn', 'p')).toEqual(['remove', '--', 'p']);
@@ -95,6 +99,19 @@ describe('filesystem-backed', () => {
     it('detects yarn', () => {
       writeFileSync(join(dir, 'yarn.lock'), '');
       expect(detectPackageManager(dir)).toBe('yarn');
+    });
+    it.each(['bun.lock', 'bun.lockb'])('detects bun from %s', (name) => {
+      writeFileSync(join(dir, name), '');
+      expect(detectPackageManager(dir)).toBe('bun');
+    });
+    it('finds the lockfile of the workspace, but not one outside of the repository', () => {
+      const app = join(dir, 'repo', 'apps', 'web');
+      mkdirSync(app, { recursive: true });
+      mkdirSync(join(dir, 'repo', '.git'));
+      writeFileSync(join(dir, 'yarn.lock'), '');
+      expect(detectPackageManager(app)).toBe('npm');
+      writeFileSync(join(dir, 'repo', 'pnpm-lock.yaml'), '');
+      expect(detectPackageManager(app)).toBe('pnpm');
     });
     it('defaults to npm', () => {
       expect(detectPackageManager(dir)).toBe('npm');
@@ -149,8 +166,43 @@ describe('filesystem-backed', () => {
 
     it('uninstall calls remove/uninstall', async () => {
       const exec = vi.fn(async () => ({ stdout: '', stderr: '' }));
+      writeFileSync(join(dir, 'package.json'), JSON.stringify({ devDependencies: { 'frontguard-plugin-slack': '1.0.0' } }));
       await uninstallPlugin('frontguard-plugin-slack', { cwd: dir, pm: 'pnpm', exec: exec as never });
       expect(exec).toHaveBeenCalledWith('pnpm', ['remove', '--', 'frontguard-plugin-slack'], { cwd: dir });
+    });
+
+    it('uninstall finds a scoped plugin by its short name, and says when there is none', async () => {
+      const exec = vi.fn(async () => ({ stdout: '', stderr: '' }));
+      const uninstall = (name: string) => uninstallPlugin(name, { cwd: dir, pm: 'npm', exec: exec as never });
+      const has = (...names: string[]) =>
+        writeFileSync(join(dir, 'package.json'), JSON.stringify({ dependencies: Object.fromEntries(names.map((name) => [name, '1.0.0'])) }));
+      await expect(uninstall('slack')).rejects.toThrow('frontguard-plugin-slack is not installed here.');
+      has('@acme/frontguard-plugin-slack', 'lodash');
+      expect(await uninstall('slack')).toEqual({ packageName: '@acme/frontguard-plugin-slack' });
+      expect(await uninstall('@acme/slack')).toEqual({ packageName: '@acme/frontguard-plugin-slack' });
+      await expect(uninstall('lodash')).rejects.toThrow('is not installed here');
+      has('@acme/frontguard-plugin-slack', '@other/frontguard-plugin-slack');
+      await expect(uninstall('slack')).rejects.toThrow('@acme/frontguard-plugin-slack or @other/frontguard-plugin-slack');
+      expect(exec).toHaveBeenCalledTimes(2);
+    });
+
+    it('says why the install failed when only the normal output has the reason', async () => {
+      const failed = Object.assign(new Error('Command failed: pnpm add'), { stdout: 'ERR_PNPM_FETCH_404  not in the npm registry\n', stderr: '' });
+      const exec = vi.fn(async () => { throw failed; });
+      await expect(installPlugin('nothere', { cwd: dir, pm: 'pnpm', exec: exec as never })).rejects.toThrow('ERR_PNPM_FETCH_404');
+    });
+
+    it('says why the install failed when there is a warning beside the reason', async () => {
+      const warning = ' WARN  The "pnpm" field in package.json is no longer read';
+      const stdout = `Progress: resolved 1\n ERR_PNPM_FETCH_404  not in the npm registry\n${'This error happened while installing\n'.repeat(12)}`;
+      const failWith = (out: string) => {
+        const failed = Object.assign(new Error(`Command failed: pnpm add\n${warning}`), { stdout: out, stderr: warning });
+        const exec = vi.fn(async () => { throw failed; });
+        return installPlugin('nothere', { cwd: dir, pm: 'pnpm', exec: exec as never });
+      };
+      await expect(failWith(stdout)).rejects.toThrow(/WARN .*\n ?ERR_PNPM_FETCH_404/);
+      // Without a reason in it, the normal output only adds noise.
+      await expect(failWith('Progress: resolved 1')).rejects.not.toThrow('Progress');
     });
   });
 });

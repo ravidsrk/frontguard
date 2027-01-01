@@ -14,7 +14,7 @@ const runDate = new Date(VALIDATION.runDate).toLocaleDateString('en-US', {
 
 export function WhatWeTested() {
   return (
-    <section className="fg-section fg-section-panel">
+    <section className="fg-section">
       <div className="fg-shell">
         <h2>What we tested, and what we haven’t</h2>
         <p className="fg-lead">
@@ -65,7 +65,7 @@ export function WhatWeTested() {
               <li>The packaged GitHub Action in a project that is not ours.</li>
             </ul>
             <p>
-              <Link to="/docs/$" params={{ _splat: 'results' }} className="fg-link">
+              <Link to="/docs/$" params={{ _splat: 'results' }} className="fg-link fg-link-alone">
                 Read the full results
               </Link>
             </p>

@@ -11,6 +11,7 @@
 import type { Reporter, PipelineStage, RunResult, DiffResult, DiffCluster } from '../core/types.js';
 import { DEFAULT_AI_MODELS } from '../core/config.js';
 import { redactDeep } from '../utils/redact.js';
+import { QuietProgress, STAGE_LABELS } from './progress.js';
 
 // ---------------------------------------------------------------------------
 // JSON Reporter
@@ -19,13 +20,16 @@ import { redactDeep } from '../utils/redact.js';
 export class JSONReporter implements Reporter {
   readonly needsResult = true;
 
-  /** Silently track stages — no console output during pipeline */
+  constructor(private readonly print = (text: string): void => console.log(text)) {}
+
+  private quiet = new QuietProgress();
+
   onStageStart(_stage: PipelineStage, _detail?: string): void {
-    // No-op: JSON reporter is silent during execution
+    this.quiet.start();
   }
 
-  onStageProgress(_stage: PipelineStage, _current: number, _total: number, _detail?: string): void {
-    // No-op
+  onStageProgress(stage: PipelineStage, current: number, total: number, _detail?: string): void {
+    this.quiet.show(STAGE_LABELS[stage] ?? stage, current, total);
   }
 
   onStageComplete(_stage: PipelineStage, _detail?: string): void {
@@ -38,12 +42,12 @@ export class JSONReporter implements Reporter {
       message: error.message,
       stack: error.stack,
     });
-    console.log(JSON.stringify(output, null, 2));
+    this.print(JSON.stringify(output, null, 2));
   }
 
   onComplete(result: RunResult): void {
     const output = redactDeep(serializeRunResult(result));
-    console.log(JSON.stringify(output, null, 2));
+    this.print(JSON.stringify(output, null, 2));
   }
 }
 
@@ -58,6 +62,8 @@ interface SerializedDiff {
   browser: string;
   mode?: string;
   status: string;
+  /** Compared with a design and not with a baseline. `tolerance` is the limit, from 0 to 1. */
+  design?: { tolerance: number };
   diffPercentage: number;
   windowMax?: number;
   hasBaselineImage: boolean;
@@ -69,6 +75,10 @@ interface SerializedDiff {
   clusters?: DiffCluster[];
   stability?: DiffResult['stability'];
   redactedCount?: number;
+  /** Height of the whole page, when only its first `config.maxHeight` px were captured. */
+  truncatedHeight?: number;
+  /** Pixels below what shows of a part of the page that scrolls for itself. They are not in the screenshot. */
+  hiddenBelow?: number;
   aiAnalysis?: {
     classification: string;
     explanation: string;
@@ -95,6 +105,8 @@ interface SerializedDiff {
   };
   aiError?: string;
   dimensionNote?: string;
+  /** Another site that a page without a baseline led to, such as a login. */
+  landed?: string;
   error?: string;
 }
 
@@ -106,17 +118,34 @@ interface SerializedRunResult {
   diffs: SerializedDiff[];
   judgements?: RunResult['judgements'];
   accessibility?: RunResult['accessibility'];
+  accessibilityIncomplete?: RunResult['accessibilityIncomplete'];
+  /** Why the accessibility plugin fails the run. Exit code 2. */
+  accessibilityFailure?: RunResult['accessibilityFailure'];
   textSnapshots?: RunResult['textSnapshots'];
   horizontalOverflow?: RunResult['horizontalOverflow'];
   perf?: RunResult['perf'];
+  /** True when a page is over a budget and the plugin was told to fail the run for it. Exit code 1. */
+  perfBudgetFailed?: RunResult['perfBudgetFailed'];
+  /** How this setup differs from the one that made the baselines. `strictFailure` means exit code 2. */
+  fingerprintCheck?: RunResult['fingerprintCheck'];
+  /** Pages in whose place the app showed another one, such as its login, in words. */
+  otherPages?: RunResult['otherPages'];
   thirdPartyScripts?: RunResult['thirdPartyScripts'];
   /** Model-call accounting: one record per call, totals, and budget skips. */
   aiUsage?: RunResult['aiUsage'];
+  /** Pages that were not checked. Without a reason in `notCheckedReasons`, `onlyChanged` left them out. */
+  notChecked?: string[];
+  notCheckedReasons?: Record<string, string>;
+  /** What a baseline update did: shots without a baseline before, with another picture now, and as before. */
+  savedBaselines?: RunResult['savedBaselines'];
+  savedTexts?: RunResult['savedTexts'];
   config: {
+    project?: string;
     baseUrl: string;
     viewports: number[];
     browsers: string[];
     threshold: number;
+    maxHeight: number;
     outputDir: string;
     ai?: { provider: string; model: string };
   };
@@ -130,21 +159,33 @@ function serializeRunResult(result: RunResult): SerializedRunResult {
   return {
     baselineUpdate: result.baselineUpdate,
     baselineRefusal: result.baselineRefusal,
-    summary: result.baselineUpdate ? result.summary : result.summary,
+    summary: result.summary,
     timing: result.timing,
     diffs: result.diffs.map(serializeDiff),
     judgements: result.judgements,
     accessibility: result.accessibility,
-    textSnapshots: result.textSnapshots,
+    accessibilityIncomplete: result.accessibilityIncomplete,
+    accessibilityFailure: result.accessibilityFailure,
+    // The whole text is only for `review.json`.
+    textSnapshots: result.textSnapshots?.map(({ body: _body, before: _before, ...row }) => row),
     ...(result.horizontalOverflow ? { horizontalOverflow: result.horizontalOverflow } : {}),
     perf: result.perf,
+    perfBudgetFailed: result.perfBudgetFailed,
+    fingerprintCheck: result.fingerprintCheck,
+    ...(result.otherPages ? { otherPages: result.otherPages } : {}),
     thirdPartyScripts: result.thirdPartyScripts,
     ...(result.aiUsage ? { aiUsage: result.aiUsage } : {}),
+    ...(result.notChecked ? { notChecked: result.notChecked } : {}),
+    ...(result.notCheckedReasons ? { notCheckedReasons: result.notCheckedReasons } : {}),
+    ...(result.savedBaselines ? { savedBaselines: result.savedBaselines } : {}),
+    ...(result.savedTexts ? { savedTexts: result.savedTexts } : {}),
     config: {
+      ...(result.config.project ? { project: result.config.project } : {}),
       baseUrl: result.config.baseUrl,
       viewports: result.config.viewports,
       browsers: [...result.config.browsers],
       threshold: result.config.threshold,
+      maxHeight: result.config.maxHeight,
       outputDir: result.config.outputDir,
       ai: result.config.ai
         ? {
@@ -164,12 +205,14 @@ function serializeDiff(diff: DiffResult): SerializedDiff {
     browser: diff.browser,
     ...(diff.mode ? { mode: diff.mode } : {}),
     status: diff.status,
+    ...(diff.design ? { design: diff.design } : {}),
     diffPercentage: diff.diffPercentage,
     ...(diff.windowMax !== undefined ? { windowMax: diff.windowMax } : {}),
     hasBaselineImage: diff.comparedAgainstBaseline ?? !!diff.baselineImage,
     hasCurrentImage: !!diff.currentImage,
     hasDiffImage: !!diff.diffImage,
     comparisonMethod: diff.comparisonMethod,
+    ...(diff.landed ? { landed: diff.landed.split(/[?#]/)[0] } : {}),
   };
 
   if (diff.ssim !== undefined) {
@@ -188,6 +231,8 @@ function serializeDiff(diff: DiffResult): SerializedDiff {
     serialized.stability = diff.stability;
   }
 
+  if (diff.truncatedHeight !== undefined) serialized.truncatedHeight = diff.truncatedHeight;
+  if (diff.hiddenBelow !== undefined) serialized.hiddenBelow = diff.hiddenBelow;
   if (diff.redactedCount !== undefined) {
     serialized.redactedCount = diff.redactedCount;
   }

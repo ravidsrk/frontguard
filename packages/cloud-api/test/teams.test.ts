@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { createHash } from 'node:crypto';
 import { InMemoryStore } from '../src/db/store.js';
 import { can, roleAtLeast } from '../src/db/teams.js';
+import { finishWithScreenshot } from './helpers/finished-run.js';
 import { app } from '../src/index.js';
 import { resetMemoryStore, getMemoryStore } from '../src/db/factory.js';
 import { sendInviteEmail, buildAcceptUrl, buildInviteHtml } from '../src/teams/invite-email.js';
@@ -121,6 +122,19 @@ describe('/v1/teams routes (dev mode)', () => {
     expect((await res.json()).role).toBe('owner');
     const list = await app.request('/v1/teams', { headers: auth('alice') });
     expect((await list.json()).total).toBe(1);
+  });
+
+  it('shows members nothing that only the server needs', async () => {
+    const id = await createTeam('alice');
+    await getMemoryStore().updateTeam(id, { stripeLastEventCreated: 5 } as never);
+    for (const path of ['', `/${id}`]) {
+      const body = await (await app.request(`/v1/teams${path}`, { headers: auth('alice') })).text();
+      expect(body).toContain(id);
+      expect(body).not.toContain('stripeLastEventCreated');
+    }
+    const renamed = await app.request(`/v1/teams/${id}`, { method: 'PATCH', headers: auth('alice'), body: JSON.stringify({ name: 'New' }) });
+    expect(await renamed.json()).toMatchObject({ name: 'New' });
+    expect(await (await app.request(`/v1/teams/${id}`, { method: 'PATCH', headers: auth('alice'), body: JSON.stringify({ name: 'New' }) })).text()).not.toContain('stripeLastEventCreated');
   });
 
   it('non-members cannot view a team', async () => {
@@ -379,6 +393,18 @@ describe('GitHub-handle invitations', () => {
     expect((await accept.json()).role).toBe('member');
   });
 
+  // R-1171: such an invitation was made, held a seat, and nobody could use it.
+  it('understands @octocat and refuses what cannot be a GitHub login', async () => {
+    const id = await createTeam('inviter');
+    const invite = async (githubLogin: string) => {
+      const res = await app.request(`/v1/teams/${id}/invitations`, { method: 'POST', headers: auth('inviter'), body: JSON.stringify({ githubLogin }) });
+      return [res.status, (await res.json()).githubLogin];
+    };
+    expect(await invite('@octocat')).toEqual([201, 'octocat']);
+    expect(await invite('mona_acme')).toEqual([201, 'mona_acme']);
+    for (const login of ['', '@', 'https://github.com/octocat', 'octo cat', ' octocat', 'a'.repeat(40)]) expect([login, ...(await invite(login))]).toEqual([login, 400, undefined]);
+  });
+
   it('rejects an invite with neither email nor githubLogin (400)', async () => {
     const id = await createTeam('alice');
     const res = await app.request(`/v1/teams/${id}/invitations`, {
@@ -411,8 +437,10 @@ describe('sendInviteEmail', () => {
 
   it('builds an accept URL and HTML containing the token + team name', () => {
     const url = buildAcceptUrl({ PUBLIC_BASE_URL: 'https://app.frontguard.dev' }, 'tok123');
-    expect(url).toBe('https://app.frontguard.dev/dashboard?invite=tok123');
+    expect(url).toBe('https://app.frontguard.dev/dashboard/invite/tok123');
     const html = buildInviteHtml(url, 'Acme Corp', 'member');
+    // R-1194: it said "as a admin".
+    expect(html).toContain('<p>Your role will be <strong>member</strong>.</p>');
     expect(html).toContain('Acme Corp');
     expect(html).toContain(url);
   });
@@ -561,6 +589,7 @@ describe('baseline review workflow', () => {
       method: 'POST', headers: auth('bob'), body: JSON.stringify({ url: 'https://example.com', projectId }),
     });
     const runId = (await runRes.json()).id;
+    await finishWithScreenshot(runId);
     return { teamId, projectId, runId, bobId: demoId('bob') };
   }
 
@@ -694,6 +723,9 @@ describe('team usage aggregation', () => {
     expect(body.memberCount).toBe(2);
     expect(body.runsCount).toBe(3);
     expect(body.perMember.length).toBe(2);
+    // R-1143: a mistyped month looked like a month without runs.
+    const months = ['2027-1', 'x', '2027-13', '2026-06'].map((month) => app.request(`/v1/teams/${teamId}/usage?month=${month}`, { headers: auth('alice') }));
+    expect((await Promise.all(months)).map((answer) => answer.status)).toEqual([400, 400, 400, 200]);
   });
 
   it('non-members cannot read usage (404)', async () => {
@@ -701,6 +733,9 @@ describe('team usage aggregation', () => {
     const teamId = (await teamRes.json()).id;
     const res = await app.request(`/v1/teams/${teamId}/usage`, { headers: auth('bob') });
     expect(res.status).toBe(404);
+    // R-1146: it said Forbidden.
+    const gone = await app.request('/v1/teams/none', { method: 'DELETE', headers: auth('bob') });
+    expect([gone.status, await gone.json()]).toEqual([404, { error: 'Team not found' }]);
   });
 });
 

@@ -4,17 +4,48 @@ import { createFileRoute, Link, notFound, useRouter, type NotFoundRouteProps } f
 import { CopyButton } from '../../components/CopyButton'
 import { OnThisPage } from '../../components/docs/OnThisPage'
 import { copyableCode } from '../../lib/code'
-import { articles, FIRST_DOC_SLUG, type Article } from '../../lib/docs-content'
+import { articles, type Article } from '../../lib/docs-content'
 import { buildSeoHead, canonicalUrl } from '../../lib/seo'
 import {
+  FRONTGUARD_ORGANIZATION,
   FRONTGUARD_ORGANIZATION_REF,
   FRONTGUARD_WEBSITE_REF,
   breadcrumbListJsonLd,
   jsonLdScript,
 } from '../../lib/schema-org'
-import { REPO_URL } from '../../lib/site'
+import { FIRST_DOC_SLUG, REPO_URL } from '../../lib/site'
+
+/**
+ * The loader and the head are in the script of every page of the site, so they ask for the articles when a
+ * docs page needs them. The components have a script of their own and can import them.
+ */
+const loadArticles = async () => (await import('../../lib/docs-content')).articles
 
 const docArticlePath = (slug: string) => `/docs/${slug}`
+const DOCS_PATH = docArticlePath(FIRST_DOC_SLUG)
+const DOCS_COLLECTION_ID = `${canonicalUrl(DOCS_PATH)}#collection`
+
+/** The list of all articles, for the first docs page. */
+const docsCollectionJsonLd = (articles: Article[]) => ({
+  '@context': 'https://schema.org',
+  '@type': 'CollectionPage',
+  '@id': DOCS_COLLECTION_ID,
+  name: 'Frontguard documentation',
+  url: canonicalUrl(DOCS_PATH),
+  isPartOf: FRONTGUARD_WEBSITE_REF,
+  author: FRONTGUARD_ORGANIZATION_REF,
+  publisher: FRONTGUARD_ORGANIZATION_REF,
+  hasPart: articles.map((article) => ({
+    '@type': 'TechArticle',
+    '@id': `${canonicalUrl(docArticlePath(article.id))}#techarticle`,
+    name: article.label,
+    headline: article.label,
+    description: article.summary,
+    articleSection: article.section,
+    url: canonicalUrl(docArticlePath(article.id)),
+    isPartOf: { '@type': 'CollectionPage', '@id': DOCS_COLLECTION_ID },
+  })),
+})
 
 function docArticleJsonLd(article: Article) {
   const canonical = canonicalUrl(docArticlePath(article.id))
@@ -38,22 +69,23 @@ function docArticleJsonLd(article: Article) {
 function docArticleBreadcrumbJsonLd(article: Article) {
   return breadcrumbListJsonLd([
     { name: 'Home', path: '/' },
-    { name: 'Documentation', path: '/docs' },
-    { name: article.label, path: docArticlePath(article.id) },
+    { name: 'Documentation', path: DOCS_PATH },
+    ...(article.id === FIRST_DOC_SLUG ? [] : [{ name: article.label, path: docArticlePath(article.id) }]),
   ])
 }
 
 export const Route = createFileRoute('/docs/$')({
-  loader: ({ params }) => {
+  loader: async ({ params }) => {
     const slug = params._splat ?? ''
-    const idx = articles.findIndex((a) => a.id === slug)
+    const idx = (await loadArticles()).findIndex((a) => a.id === slug)
     if (idx === -1) {
       throw notFound({ data: { slug } })
     }
     return { idx }
   },
-  head: ({ params }) => {
+  head: async ({ params }) => {
     const slug = params._splat
+    const articles = await loadArticles()
     const article = articles.find((a) => a.id === slug)
     if (!article) {
       return buildSeoHead({
@@ -64,13 +96,19 @@ export const Route = createFileRoute('/docs/$')({
       })
     }
     return buildSeoHead({
-      title: `${article.label} — Frontguard Docs`,
+      title:
+        article.id === FIRST_DOC_SLUG
+          ? 'Frontguard docs: visual regression testing'
+          : `${article.label} — Frontguard Docs`,
       description: article.summary,
       path: docArticlePath(article.id),
       ogType: 'article',
       scripts: [
         jsonLdScript(docArticleJsonLd(article)),
         jsonLdScript(docArticleBreadcrumbJsonLd(article)),
+        ...(article.id === FIRST_DOC_SLUG
+          ? [jsonLdScript(docsCollectionJsonLd(articles)), jsonLdScript(FRONTGUARD_ORGANIZATION)]
+          : []),
       ],
     })
   },
@@ -136,7 +174,10 @@ function readArticle(article: HTMLElement | null): string {
   if (!article) return ''
   const buttons = article.querySelectorAll('button')
   for (const button of buttons) button.hidden = true
+  // The text has a line break around everything that is a block or out of the line. Code has its own.
+  article.classList.add('is-read')
   const text = article.innerText ?? article.textContent
+  article.classList.remove('is-read')
   for (const button of buttons) button.hidden = false
   return text
 }

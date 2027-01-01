@@ -1,7 +1,7 @@
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { uploadImages } from '../../src/storage/upload-stage.js';
 import type { DiffResult, FrontguardConfig } from '../../src/core/types.js';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -39,6 +39,56 @@ describe('uploadImages', () => {
   let dir: string;
   afterEach(() => {
     if (dir) rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('gives pages whose names look alike in a key their own images', async () => {
+    dir = mkdtempSync(join(tmpdir(), 'fg-upload-'));
+    const config = baseConfig({ outputDir: dir, imageUpload: { provider: 'local' } });
+    const diffs = ['/a/b', '/a_b', '/日本', '/中国'].map((path) => ({
+      ...diff('regression'),
+      route: { path },
+      currentImage: Buffer.from(path),
+    }));
+    expect(await uploadImages(diffs, config, 'run1')).toBe(12);
+    expect(diffs.map((d) => readFileSync(new URL(d.currentImageUrl!), 'utf8'))).toEqual(['/a/b', '/a_b', '/日本', '/中国']);
+    // The first of them keeps its short name.
+    expect(diffs[0]!.currentImageUrl).toMatch(/\/a_b-1440-chromium-current\.png$/);
+  });
+
+  it('gives pages of two jobs of a workflow different addresses', async () => {
+    dir = mkdtempSync(join(tmpdir(), 'fg-upload-'));
+    const urls: unknown[] = [];
+    // Each job knows only its own page.
+    for (const path of ['/製品', '/会社', '/root', '/', '/a/b', '/a_b']) {
+      const only = { ...diff('new'), route: { path } };
+      await uploadImages([only], baseConfig({ outputDir: dir, imageUpload: { provider: 'local' } }), 'run1');
+      urls.push(only.currentImageUrl);
+    }
+    expect(new Set(urls).size).toBe(6);
+  });
+
+  it('keeps the pictures of two apps of one workflow apart', async () => {
+    dir = mkdtempSync(join(tmpdir(), 'fg-upload-'));
+    const urlOf = async (project?: string, key?: string) => {
+      vi.stubEnv('FRONTGUARD_COMMENT_KEY', key);
+      const shot = diff('regression');
+      await uploadImages([shot], baseConfig({ outputDir: dir, imageUpload: { provider: 'local' }, project }), '5');
+      vi.unstubAllEnvs();
+      return shot.currentImageUrl;
+    };
+    const urls = [await urlOf(), await urlOf('shop'), await urlOf('admin'), await urlOf(undefined, 'a job'), await urlOf(undefined, 'other')];
+    expect(new Set(urls).size).toBe(5);
+    expect(urls[0]).toContain('/frontguard/5/');
+    expect(urls[1]).toContain('/shop/5/');
+    expect(urls[3]).toContain('/5-a-job/');
+  });
+
+  it('keeps the pictures of a page apart from those of its design', async () => {
+    dir = mkdtempSync(join(tmpdir(), 'fg-upload-'));
+    const page = { ...diff('regression'), mode: 'dark' };
+    const design = { ...page, design: { tolerance: 0.05 }, baselineImage: Buffer.from('design') };
+    await uploadImages([page, design], baseConfig({ outputDir: dir, imageUpload: { provider: 'local' } }), 'run1');
+    expect([page, design].map((d) => readFileSync(new URL((d as DiffResult).baselineImageUrl!), 'utf8'))).toEqual(['base', 'design']);
   });
 
   it('returns 0 when no imageUpload config', async () => {

@@ -7,6 +7,7 @@ import {
   mergeConfigs,
 } from '../../src/core/config.js';
 import { baselineStoragePath } from '../../src/storage/git-orphan.js';
+import { defaultWorkers } from '../../src/core/default-workers.js';
 import { createTempDir, writeFiles } from '../fixtures/helpers.js';
 import { ZodError } from 'zod';
 
@@ -17,8 +18,10 @@ describe('configSchema', () => {
     expect(result.viewports).toEqual([375, 768, 1440]);
     expect(result.browsers).toEqual(['chromium']);
     expect(result.threshold).toBe(0.1);
-    expect(result.workers).toBe(4);
+    expect(result.workers).toBe(defaultWorkers());
     expect(result.smartRender).toBe(true);
+    // Checking every page is what a visual test is for, so leaving some out is a choice.
+    expect(result.onlyChanged).toBe(false);
     expect(result.pageTimeout).toBe(30000);
     expect(result.maxHeight).toBe(5000);
     expect(result.outputDir).toBe('./frontguard-report');
@@ -36,6 +39,26 @@ describe('configSchema', () => {
     expect(() =>
       configSchema.parse({ baseUrl: 'http://localhost:3000', fingerprint: 'off' }),
     ).toThrow(ZodError);
+  });
+
+  // R-1054
+  it('refuses a mode of a route that is not in the config', () => {
+    const problem = (route: object, modes?: object) => {
+      const result = configSchema.safeParse({ baseUrl: 'http://localhost:3000', modes, routes: [{ path: '/', ...route }] });
+      return result.success ? undefined : configError(result.error).message;
+    };
+    const modes = { day: { colorScheme: 'light' }, night: { colorScheme: 'dark' } };
+    expect(problem({ modes: ['day', 'nigth'] }, modes)).toContain('routes.0.modes: / asks for the mode "nigth", which is not under modes in the config. Did you mean "night"?');
+    expect(problem({ mode: 'nigth' }, modes)).toContain('Did you mean "night"?');
+    expect(problem({ modes: ['compact'] })).toContain('It has light, dark.');
+    for (const mode of ['nigt', 'Night', 'Dark']) expect(problem({ mode }, modes)).toContain('Did you mean');
+    // R-1096
+    for (const mode of ['darkk', 'lightt']) expect(problem({ mode })).toContain('Did you mean');
+    for (const mode of ['high-contrasr', 'high-contraste', 'high-contrst']) expect(problem({ mode }, { 'high-contrast': {} })).toContain('Did you mean "high-contrast"');
+    expect(problem({ mode: 'high-contrast2' }, { 'high-contrast': {} })).toBeUndefined();
+    // R-1071
+    for (const mode of ['cart', 'card', 'park', 'right', 'flight', 'light2']) expect(problem({ mode })).toBeUndefined();
+    for (const route of [{ modes: ['day', 'dark'] }, { modes: false }, { modes: [] }, { modes: { nigth: {} } }, { mode: 'night' }, { mode: 'menu-open' }, { mode: 'dark2' }]) expect(problem(route, modes)).toBeUndefined();
   });
 
   it('throws ZodError when threshold is a string', () => {
@@ -195,7 +218,10 @@ describe('detectFramework', () => {
     { dependency: 'next', framework: 'Next.js' },
     { dependency: '@remix-run/react', framework: 'Remix' },
     { dependency: '@remix-run/node', framework: 'Remix' },
+    { dependency: '@remix-run/dev', framework: 'Remix' },
+    { dependency: '@react-router/dev', framework: 'React Router' },
     { dependency: 'nuxt', framework: 'Nuxt' },
+    { dependency: 'nuxt3', framework: 'Nuxt' },
     { dependency: '@sveltejs/kit', framework: 'SvelteKit' },
     { dependency: 'gatsby', framework: 'Gatsby' },
     { dependency: 'astro', framework: 'Astro' },
@@ -226,6 +252,23 @@ describe('detectFramework', () => {
     });
 
     expect(detectFramework(tempDir)).toBe('Astro');
+  });
+
+  it.each([
+    ['next.config.mjs', 'Next.js'],
+    ['nuxt.config.ts', 'Nuxt'],
+    ['astro.config.mjs', 'Astro'],
+    ['react-router.config.ts', 'React Router'],
+  ])('knows the framework by %s when package.json does not name it', (file, framework) => {
+    ({ dir: tempDir, cleanup } = createTempDir());
+    writeFiles(tempDir, { 'package.json': JSON.stringify({ devDependencies: { vite: '^7.0.0' } }), [file]: '' });
+    expect(detectFramework(tempDir)).toBe(framework);
+  });
+
+  it('does not take Svelte without SvelteKit for SvelteKit', () => {
+    ({ dir: tempDir, cleanup } = createTempDir());
+    writeFiles(tempDir, { 'package.json': JSON.stringify({ devDependencies: { vite: '^7.0.0', svelte: '^5.0.0' } }), 'svelte.config.js': '' });
+    expect(detectFramework(tempDir)).toBe('Vite');
   });
 
   it.each(['react', 'vue'])('does not return an unsupported %s label', (dependency) => {
@@ -406,6 +449,19 @@ describe('baseline keys', () => {
 });
 
 describe('configError', () => {
+  // R-918
+  it.each([
+    [{ path: '/', actions: [{ type: 'tap', selector: '#m' }] }, 'routes.0.actions.0.type: must be "click", "hover", "fill", "press", "waitForSelector" or "wait"'],
+    [{ path: '/', actions: [{ type: 'click' }] }, 'routes.0.actions.0.selector: Invalid input: expected string, received undefined'],
+    [{ path: '/', viewport: ['wide'] }, 'routes.0.viewport.0: Invalid input: expected number, received string'],
+    [{ path: 'about' }, "routes.0.path: route.path must start with '/' and stay within baseUrl origin"],
+    ['about', "routes.0: route.path must start with '/' and stay within baseUrl origin"],
+    [7, 'routes.0: must be a path such as "/pricing", or an object with a path'],
+  ])('says what is wrong inside a route: %j', (route, line) => {
+    const { error } = configSchema.safeParse({ baseUrl: 'http://localhost:3000', routes: [route] });
+    expect(configError(error!).message).toBe(`Invalid Frontguard config:\n  ${line}`);
+  });
+
   it('gives one line per setting, without repeating its name', () => {
     const { error } = configSchema.safeParse({ baseUrl: 'localhost:3000', viewports: [] });
     expect(configError(error!).message).toBe(

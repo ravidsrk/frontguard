@@ -9,11 +9,11 @@
 
 import { z } from 'zod';
 import type { CloudClient, CloudRun } from '../client/cloud.js';
-import { isRegressionResult } from './_regression.js';
+import { countGroups } from './_regression.js';
 import { matchesRepo } from './_runs.js';
 import { capSingleLine, MAX_LABEL_LENGTH, MAX_URL_LENGTH } from './_sanitize.js';
 
-export const recentRunsInputSchema = {
+export const recentRunsInputSchema = z.object({
   repo: z
     .string()
     .min(1)
@@ -35,7 +35,7 @@ export const recentRunsInputSchema = {
     .max(50)
     .optional()
     .describe('Maximum number of runs to return. Default 10, max 50.'),
-} as const;
+});
 
 export type RecentRunsInput = {
   repo?: string;
@@ -51,7 +51,14 @@ export interface RecentRunSummary {
   completedAt?: string;
   durationMs?: number;
   routesCount: number;
+  /** Over the limit. These fail the run. */
   regressionsCount: number;
+  /** Differences under the limit. These pass. */
+  changedCount: number;
+  /** Shots that could not be compared. These fail the run. */
+  errorsCount: number;
+  /** Pages that the run left out, because `onlyChanged` is on. */
+  notCheckedCount?: number;
   baselinesApproved: boolean;
   reportUrl: string | null;
   repo?: string;
@@ -73,6 +80,9 @@ const recentRunSummaryOutputSchema = z.object({
   durationMs: z.number().optional(),
   routesCount: z.number().int().nonnegative(),
   regressionsCount: z.number().int().nonnegative(),
+  changedCount: z.number().int().nonnegative(),
+  errorsCount: z.number().int().nonnegative(),
+  notCheckedCount: z.number().int().positive().optional(),
   baselinesApproved: z.boolean(),
   reportUrl: z.string().nullable(),
   repo: z.string().optional(),
@@ -85,8 +95,9 @@ export const recentRunsOutputSchema = z.object({
   runs: z.array(recentRunSummaryOutputSchema),
 });
 
-function regressionsCount(run: CloudRun): number {
-  return (run.results ?? []).filter(isRegressionResult).length;
+/** A local report has no list of routes, only the pages it compared. */
+function routesCount(run: CloudRun): number {
+  return run.routes?.length ?? new Set(run.results?.map((result) => result.route)).size;
 }
 
 function matchesBranch(run: CloudRun, branch: string): boolean {
@@ -116,8 +127,9 @@ export async function recentRuns(
       createdAt: r.createdAt,
       completedAt: r.completedAt,
       durationMs: r.duration,
-      routesCount: r.routes?.length ?? 0,
-      regressionsCount: regressionsCount(r),
+      routesCount: routesCount(r),
+      ...countGroups(r.results),
+      ...(r.notChecked?.length ? { notCheckedCount: r.notChecked.length } : {}),
       baselinesApproved: Boolean(r.baselinesApproved),
       reportUrl: r.reportUrl ? capSingleLine(r.reportUrl, MAX_URL_LENGTH) : null,
       repo: r.github ? capSingleLine(`${r.github.owner}/${r.github.repo}`, MAX_LABEL_LENGTH) : undefined,

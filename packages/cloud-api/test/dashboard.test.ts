@@ -64,9 +64,9 @@ describe('renderDashboard', () => {
       [],
       now,
     );
-    expect(html).toContain('Frontguard Monitoring');
+    expect(html).toContain('<title>Monitors · Frontguard</title>');
     expect(html).toContain('Home');
-    expect(html).toContain('✓ Passing');
+    expect(html).toContain('<span class="badge ok">Passed</span>');
     expect(html).toContain('30m ago');
   });
 
@@ -86,7 +86,7 @@ describe('renderDashboard', () => {
       reportUrl: null,
     };
     const html = renderDashboard([], [run], now);
-    expect(html).toContain('1 regression(s)');
+    expect(html).toContain('>1 regression<');
   });
 
   it('escapes HTML in monitor names', () => {
@@ -106,7 +106,7 @@ describe('GET /v1/dashboard route', () => {
     expect(res.status).toBe(200);
     expect(res.headers.get('Content-Type')).toContain('text/html');
     const html = await res.text();
-    expect(html).toContain('Frontguard Monitoring');
+    expect(html).toContain('<title>Monitors · Frontguard</title>');
   });
 
   it('requires auth', async () => {
@@ -133,12 +133,12 @@ describe('renderMonitorDetail', () => {
     const runs: MonitorRun[] = [
       {
         id: 'run-a', monitorId: 'm1', userId: 'u1', status: 'regression',
-        regressionsCount: 2, attempts: 1, createdAt: '2026-01-01T11:00:00Z',
+        regressionsCount: 2, attempts: 1, createdAt: '2026-01-01T11:00:00Z', runId: 'run-a',
       },
     ];
     const html = renderMonitorDetail(monitor, runs, now);
     expect(html).toContain('Run timeline');
-    expect(html).toContain('✘ regression');
+    expect(html).toContain('<span class="badge err">Regression</span>');
     expect(html).toContain('/dashboard/runs/run-a');
     // Alert config form pre-fills the slack webhook.
     expect(html).toContain('https://hooks.slack.com/x');
@@ -164,9 +164,59 @@ describe('renderScreenshotComparison', () => {
     expect(html).toContain('/dashboard/screenshots/r1/s1/raw');
     expect(html).toContain('/dashboard/screenshots/r1/s2/raw');
     expect(html).toContain('/dashboard/screenshots/r1/s3/raw');
-    expect(html).toContain('baseline');
-    expect(html).toContain('current');
-    expect(html).toContain('diff');
+    expect(html).toContain('Baseline');
+    expect(html).toContain('Current');
+    expect(html).toContain('Difference');
+  });
+
+  describe('of a run without a difference', () => {
+    const run = (statuses: string[], over: Partial<Run> = {}): Run => ({
+      id: 'r1', status: 'completed', url: 'https://example.com', routes: [], viewports: [1440], browsers: ['chromium'],
+      threshold: 0.01, ai: null, createdAt: '2026-01-01T00:00:00Z', reportUrl: null,
+      results: statuses.map((status, i) => ({ route: `/${i}`, viewport: 1440, status, diffPercentage: status === 'pass' ? 0 : 2, timestamp: '' })),
+      ...over,
+    });
+    const diff: ScreenshotRecord = { id: 's3', runId: 'r1', route: '/0', viewport: 1440, browser: 'chromium', type: 'diff', r2Key: 'k3', createdAt: 'now' };
+    const show = (r: Run, shots: ScreenshotRecord[] = []) => renderScreenshotComparison('r1', shots, { sessioned: true, run: r });
+    const why = 'Pages without a difference keep no screenshots';
+
+    it('says that everything looks the same, and has nothing to take back', () => {
+      for (const over of [{}, { baselinesApproved: true }]) {
+        const html = show(run(['pass', 'pass'], over));
+        expect(html).toContain('Everything looks the same');
+        expect(html).toContain(why);
+        expect(html).not.toMatch(/No screenshots|Start a new run|Take back|Save as baselines/);
+      }
+    });
+
+    it('counts the pages that look the same next to those that differ', () => {
+      const html = show(run(['changed', 'pass', 'pass']), [diff, { ...diff, id: 's2', type: 'current' }]);
+      expect(html).toContain('1 change to look at');
+      expect(html).toContain('2 pages look the same');
+      expect(html).toContain(why);
+      expect(show(run(['changed']), [diff])).not.toContain(why);
+    });
+
+    it('names the pages that were not compared', () => {
+      const html = show(run(['pass', 'error']));
+      expect(html).toContain('1 not compared');
+      expect(html).toContain('1 page looks the same');
+      expect(html).not.toContain('Start a new run');
+    });
+
+    it('still says when screenshots are missing', () => {
+      const html = show(run(['changed', 'pass']));
+      expect(html).toContain('No screenshots');
+      expect(html).toContain('Start a new run');
+    });
+  });
+
+  it('calls a check without screenshots a run', () => {
+    const check = (id: string, screenshots?: string[]): MonitorRun =>
+      ({ id, monitorId: 'm1', userId: 'u1', runId: id, status: 'passed', regressionsCount: 0, attempts: 1, screenshots, createdAt: '2026-01-01T00:00:00Z' });
+    const html = renderMonitorDetail(makeMonitor(), [check('without'), check('with', ['a.png'])]);
+    expect(html).toContain('<a href="/dashboard/runs/without">View the run</a>');
+    expect(html).toContain('<a href="/dashboard/runs/with">View screenshots</a>');
   });
 
   it('shows empty state with no screenshots', () => {
@@ -239,7 +289,7 @@ describe('dashboard monitor CRUD via forms', () => {
       }).toString(),
     });
     expect(res.status).toBe(302);
-    expect(res.headers.get('location')).toBe('/dashboard');
+    expect(res.headers.get('location')).toBe('/dashboard?done=monitor-added#title');
     const monitors = await getMemoryStore().listMonitors('bob');
     expect(monitors).toHaveLength(1);
     expect(monitors[0].name).toBe('My Site');
@@ -260,7 +310,7 @@ describe('dashboard monitor CRUD via forms', () => {
     expect(await getMemoryStore().listMonitors('bob')).toHaveLength(0);
   });
 
-  it('falls back to the default for an out-of-range alert threshold', async () => {
+  it('refuses an alert threshold out of range instead of saving another one', async () => {
     const res = await app.request('/dashboard/monitors', {
       method: 'POST',
       headers: {
@@ -270,8 +320,9 @@ describe('dashboard monitor CRUD via forms', () => {
       body: 'name=x&url=https://x.com&alertThreshold=2',
     });
 
-    expect(res.status).toBe(302);
-    expect((await getMemoryStore().listMonitors('bob'))[0].alertThreshold).toBe(0.05);
+    expect(res.status).toBe(400);
+    expect(await res.text()).toContain('from 0 to 1');
+    expect(await getMemoryStore().listMonitors('bob')).toHaveLength(0);
   });
 
   it('toggles enabled state', async () => {
@@ -283,6 +334,18 @@ describe('dashboard monitor CRUD via forms', () => {
     });
     expect(res.status).toBe(302);
     expect((await store.getMonitor('t1'))!.enabled).toBe(false);
+  });
+
+  // R-1135: the next press of a button makes the browser leave the first request.
+  it('tells the Worker to finish a change that the browser no longer waits for', async () => {
+    const store = getMemoryStore();
+    await store.createMonitor(makeMonitor({ id: 'left', userId: 'carol', enabled: true }));
+    const kept: Promise<unknown>[] = [];
+    const ctx = { waitUntil: (work: Promise<unknown>) => void kept.push(work), passThroughOnException() {}, props: {} };
+    void app.request('/dashboard/monitors/left/toggle', { method: 'POST', headers: await sessionHeader('carol') }, {}, ctx);
+    await vi.waitFor(() => expect(kept.length).toBeGreaterThan(0));
+    await Promise.all(kept);
+    expect((await store.getMonitor('left'))!.enabled).toBe(false);
   });
 
   it('deletes a monitor', async () => {
@@ -324,7 +387,7 @@ describe('per-monitor detail page', () => {
     const html = await res.text();
     expect(html).toContain('EveSite');
     expect(html).toContain('Run timeline');
-    expect(html).toContain('✓ passed');
+    expect(html).toContain('<span class="badge ok">Passed</span>');
   });
 
   it('rejects cross-user access with 404', async () => {
@@ -474,5 +537,22 @@ describe('screenshot comparison view', () => {
   it('rejects raw screenshot access without a session with 401', async () => {
     const res = await app.request('/dashboard/screenshots/run4/sc4/raw');
     expect(res.status).toBe(401);
+  });
+});
+
+describe('recent activity', () => {
+  const run = (over: Partial<Run>): Run => ({
+    id: 'r', status: 'completed', url: 'https://example.com', routes: [{ path: '/' }], viewports: [1440],
+    browsers: ['chromium'], threshold: 0.01, ai: null, createdAt: '2026-01-01T00:00:00Z', results: [], reportUrl: null,
+    ...over,
+  });
+  const row = (status: string) => ({ route: '/', viewport: 1440, status, diffPercentage: 0, timestamp: 'now' });
+
+  it('shows how a run ended, not "clean" for every run', () => {
+    expect(renderDashboard([], [run({ status: 'failed', results: null })])).not.toContain('No regressions');
+    expect(renderDashboard([], [run({ status: 'queued', results: null })])).not.toContain('No regressions');
+    expect(renderDashboard([], [run({ results: [row('regression')] })])).toContain('>1 regression<');
+    expect(renderDashboard([], [run({ results: [row('error')] })])).toContain('1 not compared');
+    expect(renderDashboard([], [run({ results: [row('pass')] })])).toContain('No regressions');
   });
 });

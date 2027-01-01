@@ -23,6 +23,7 @@ import type {
   CaptureModeConfig,
 } from '../core/types.js';
 import { resolveRouteModes } from '../core/config.js';
+import { defaultWorkers } from '../core/default-workers.js';
 import {
   isDeadHostError,
   isMissingBrowserError,
@@ -31,24 +32,36 @@ import {
   UnreachableBaseUrlError,
 } from '../core/pipeline-errors.js';
 import { executeRouteActions } from './route-actions.js';
+import { certificateOptions } from '../utils/local-https.js';
 import { logger } from '../utils/logger.js';
-import { oneLineError } from '../utils/text.js';
-import { cropToMaxHeight } from './crop.js';
-import { pageUrl } from '../discovery/story-url.js';
+import { oneLineError, plural, withoutColors } from '../utils/text.js';
+import { cropToMaxHeight, pngHeight, hiddenInside, tallerThanAPng } from './crop.js';
+import { canonicalize } from '../discovery/canonical.js';
+import { routeUrl } from '../discovery/story-url.js';
 import { STORYBOOK_READY_SCRIPT } from '../discovery/storybook.js';
 import { captureStableScreenshot } from './stability.js';
 import {
-  chromiumLaunchArgs,
   matchesBlockedUrl,
   resolveFreezeTimestamp,
 } from './chromium-args.js';
+import { launchBrowser } from './launch.js';
+import {
+  addCss,
+  coverRectsInPage,
+  freezeTimeBeforeLoad,
+  hideIgnored,
+  loadLazyPictures,
+  seedRandomBeforeLoad,
+} from './page-scripts.js';
 export { matchesBlockedUrl, resolveFreezeTimestamp };
 import {
-  applySensitiveRedactionInPage,
+  coverPage,
   redactSensitiveDomHtml,
   resolveRedactSelectors,
-  scrubRedactedDomInPage,
+  scrubPage,
 } from './redaction.js';
+import { loadSibling } from '../cli/load-sibling.js';
+import type * as HiddenParts from './hidden-parts.js';
 import { extractDomElementBoxes } from './dom-elements.js';
 import { measureHorizontalOverflow } from './horizontal-overflow.js';
 import {
@@ -64,6 +77,7 @@ export interface CaptureEnvironmentProbe {
   devicePixelRatio?: number;
   language?: string;
   timeZone?: string;
+  timeZoneMatches?: boolean;
 }
 
 export class CaptureEnvironmentMismatchError extends Error {
@@ -87,7 +101,7 @@ export async function probeCaptureEnvironment(
   if (typeof page.evaluate !== 'function') return null;
   let probe: unknown;
   try {
-    probe = await page.evaluate(() => ({
+    probe = await page.evaluate((zone) => ({
       colorScheme: window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light',
       reducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches
         ? 'reduce'
@@ -101,7 +115,15 @@ export async function probeCaptureEnvironment(
       devicePixelRatio: window.devicePixelRatio,
       language: navigator.language,
       timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-    }));
+      // A zone can have several names: the browser says Asia/Calcutta for Asia/Kolkata. Clocks tell.
+      ...(zone
+        ? {
+            timeZoneMatches: Array.from({ length: 12 }, (_, month) => new Date(Date.UTC(2026, month, 15))).every(
+              (date) => date.toLocaleString('en-US') === date.toLocaleString('en-US', { timeZone: zone }),
+            ),
+          }
+        : {}),
+    }), expected.timezoneId);
   } catch {
     return null;
   }
@@ -158,7 +180,7 @@ export async function probeCaptureEnvironment(
   if (
     expected.timezoneId &&
     typeof actual.timeZone === 'string' &&
-    actual.timeZone !== expected.timezoneId
+    !(actual.timeZoneMatches ?? actual.timeZone === expected.timezoneId)
   ) {
     mismatches.push(`timezoneId expected ${expected.timezoneId}, got ${actual.timeZone}`);
   }
@@ -272,7 +294,7 @@ export function projectedCaptureCount(
 
 /** Freezes animations and transitions. */
 const FREEZE_ANIMATIONS_CSS =
-  '*,*::before,*::after{animation-duration:0s!important;animation-delay:0s!important;transition-duration:0s!important;transition-delay:0s!important;}';
+  '*,*::before,*::after,*::placeholder{animation-duration:0s!important;animation-delay:0s!important;transition-duration:0s!important;transition-delay:0s!important;}';
 
 /**
  * Runs before the page's own scripts, because browsers report these two only to an observer.
@@ -280,6 +302,7 @@ const FREEZE_ANIMATIONS_CSS =
  * without a shift, and after five seconds at the latest: https://web.dev/articles/cls
  */
 const OBSERVE_WEB_VITALS = `{
+  window.__fg_entries = performance.getEntriesByType.bind(performance);
   try {
     window.__fg_cls = 0;
     new PerformanceObserver((list) => {
@@ -308,8 +331,8 @@ const OBSERVE_WEB_VITALS = `{
  * Render screenshots for every route × viewport × browser combination.
  *
  * Browsers are launched once and shared across all tasks for the same engine.
- * Tasks are processed in batches of `config.workers` (default 4) using
- * `Promise.allSettled` so a single page failure never kills the run.
+ * `config.workers` tasks run at a time, and a slow page holds up only its own
+ * worker. A single page failure never kills the run.
  *
  * @param routes  - Routes to capture
  * @param config  - Frontguard configuration
@@ -321,7 +344,7 @@ export async function renderPages(
   config: FrontguardConfig,
   onProgress?: CaptureProgress,
 ): Promise<ScreenshotResult[]> {
-  const workers = config.workers ?? 4;
+  const workers = config.workers ?? defaultWorkers();
 
   // --- Build the full task list ------------------------------------------------
   const tasks = projectCaptureTasks(routes, config);
@@ -340,9 +363,7 @@ export async function renderPages(
     try {
       logger.debug(`Launching ${engine}…`);
       const launcher = engines[engine];
-      const browser = await launcher.launch({
-        args: engine === 'chromium' ? chromiumLaunchArgs() : undefined,
-      });
+      const browser = await launchBrowser(launcher, engine);
       browserMap.set(engine, browser);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
@@ -374,58 +395,70 @@ export async function renderPages(
     }
   };
 
-  // --- Process tasks in batches ------------------------------------------------
+  // --- Process the tasks: each worker takes the next one as soon as it is free ---
+  const outcomes: PromiseSettledResult<ScreenshotResult>[] = [];
   const results: ScreenshotResult[] = [];
+  let next = 0;
   let done = 0;
+  let stopped: Error | undefined;
 
-  for (let i = 0; i < tasks.length; i += workers) {
-    const batch = tasks.slice(i, i + workers);
-    const batchResults = await Promise.allSettled(
-      batch.map((task) =>
-        executeTaskWithRetry(task, config, browserMap).finally(() =>
-          onProgress?.(++done, tasks.length, task),
-        ),
-      ),
-    );
-
-    // Nothing answered, so every other page would fail the same way. Monitored
-    // pages can be on different hosts, and a dead one has to reach the alerts.
-    const unreachable = batchResults.every(
-      (outcome, j) =>
-        outcome.status === 'rejected' &&
-        isDeadHostError(String(outcome.reason)) &&
-        batch[j].route.discoveredVia !== 'monitor',
-    );
-    if (i === 0 && unreachable) {
-      await closeBrowsers();
-      throw new UnreachableBaseUrlError(config.baseUrl);
-    }
-
-    for (let j = 0; j < batchResults.length; j++) {
-      const outcome = batchResults[j];
+  // Results and errors come out in the order of the tasks, whichever page is ready first.
+  const report = (): void => {
+    for (let outcome = outcomes[results.length]; outcome; outcome = outcomes[results.length]) {
       if (outcome.status === 'fulfilled') {
         results.push(outcome.value);
-      } else {
-        if (outcome.reason instanceof CaptureEnvironmentMismatchError) {
-          await closeBrowsers();
-          throw outcome.reason;
-        }
-        // Produce an error-state ScreenshotResult so downstream stages can report it
-        const task = batch[j];
-        const errMsg = outcome.reason instanceof Error
-          ? outcome.reason.message
-          : String(outcome.reason);
-
-        logger.error(`${task.route.path} @ ${task.viewport}px in ${task.browser}: ${oneLineError(errMsg)}`);
-
-        results.push(failedCapture(task, `Render error: ${errMsg}`));
+        continue;
       }
+      // Produce an error-state ScreenshotResult so downstream stages can report it
+      const task = tasks[results.length];
+      const errMsg = outcome.reason instanceof Error ? outcome.reason.message : String(outcome.reason);
+      logger.error(`${task.route.path} @ ${task.viewport}px in ${task.browser}: ${oneLineError(errMsg)}`);
+      results.push(failedCapture(task, `Render error: ${withoutColors(errMsg)}`));
     }
+  };
 
-    logger.debug(`Batch complete: ${Math.min(i + workers, tasks.length)}/${tasks.length}`);
-  }
+  const capture = async (index: number): Promise<void> => {
+    const task = tasks[index];
+    const [outcome] = await Promise.allSettled([
+      executeTaskWithRetry(task, config, browserMap).finally(() => onProgress?.(++done, tasks.length, task)),
+    ]);
+    outcomes[index] = outcome;
+    if (outcome.status === 'rejected' && outcome.reason instanceof CaptureEnvironmentMismatchError) {
+      stopped ??= outcome.reason;
+    }
+  };
+
+  // Nothing answered, so every other page would fail the same way. Monitored
+  // pages can be on different hosts, and a dead one has to reach the alerts.
+  const isDead = (index: number): boolean => {
+    const outcome = outcomes[index];
+    return (
+      outcome?.status === 'rejected' &&
+      isDeadHostError(String(outcome.reason)) &&
+      tasks[index].route.discoveredVia !== 'monitor'
+    );
+  };
+
+  const first: Promise<void>[] = [];
+  const work = async (): Promise<void> => {
+    const index = next++;
+    first[index] = capture(index);
+    await first[index];
+    if (isDead(index)) {
+      await Promise.all(first);
+      if (first.every((_, i) => isDead(i))) stopped ??= new UnreachableBaseUrlError(config.baseUrl);
+    }
+    if (!stopped) report();
+    while (!stopped && next < tasks.length) {
+      await capture(next++);
+      if (!stopped) report();
+    }
+  };
+
+  await Promise.all(Array.from({ length: Math.min(workers, tasks.length) }, work));
 
   await closeBrowsers();
+  if (stopped) throw stopped;
 
   logger.info(`Rendering complete — ${results.filter((r) => r.buffer.length > 0).length}/${tasks.length} succeeded`);
   return results;
@@ -459,6 +492,39 @@ function failedCapture(task: RenderTask, error: string): ScreenshotResult {
   };
 }
 
+/** Changes to a capture that fix verification needs. */
+export interface CaptureExtras {
+  /** Runs on the new context, before its page opens. */
+  prepareContext?: (context: BrowserContext) => Promise<unknown>;
+  /** Stylesheets added after the page has loaded. */
+  css?: string[];
+}
+
+const TIMES = /\b\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?|\b\d{10,}\b/g;
+
+/**
+ * Whether the app answers `url` with its start page, and `other`, the same address with or without a last slash,
+ * with a page. Some servers, such as Vite's, answer so for an address that they do not have.
+ * What differs between two answers for the start page, such as a nonce or a token, does not count, and no time does: a clock
+ * can stand still for two answers and go on before the third.
+ */
+async function isFallback(page: Page, url: string, other: string, config: FrontguardConfig): Promise<boolean> {
+  const read = async (address: string): Promise<string | null> => {
+    const answer = await page.context().request.get(address, { timeout: config.pageTimeout ?? 30_000 });
+    return answer.ok() ? await answer.text() : null;
+  };
+  try {
+    const home = routeUrl(config.baseUrl, { path: '/' });
+    const [start, again, own, moved] = (await Promise.all([home, home, url, other].map(read))).map((html) => html?.replace(TIMES, '0').split(/(["'<>\s])/));
+    if (!start || !again || !own || !moved) return false;
+    const isStart = (html: string[]): boolean =>
+      html.length === start.length && html.every((part, i) => part === start[i] || start[i] !== again[i]);
+    return isStart(own) && !isStart(moved);
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Execute a single render task: open page, navigate, screenshot, close.
  */
@@ -466,6 +532,7 @@ export async function executeTask(
   task: RenderTask,
   config: FrontguardConfig,
   browserMap: Map<BrowserEngine, Browser>,
+  extras: CaptureExtras = {},
 ): Promise<ScreenshotResult> {
   const startTime = Date.now();
   const consoleErrors: string[] = [];
@@ -482,6 +549,7 @@ export async function executeTask(
   try {
     const contextOptions: Record<string, unknown> = {
       viewport: { width: task.viewport, height: config.viewportHeight ?? 720 },
+      ...certificateOptions(config.baseUrl),
     };
 
     if (config.auth?.storageState) {
@@ -542,6 +610,14 @@ export async function executeTask(
       });
     }
 
+    await extras.prepareContext?.(context);
+
+    // --- Observe LCP & CLS when the perf plugin is active ---------------------
+    const hasPerfScript = typeof (config as { _perfScript?: string })._perfScript === 'string';
+    // On the context and before the clock, which replaces `performance` with one that lists no requests.
+    if (hasPerfScript && typeof (context as { addInitScript?: unknown }).addInitScript === 'function') {
+      await context.addInitScript(OBSERVE_WEB_VITALS);
+    }
     page = await context.newPage();
 
     // --- Collect console errors ------------------------------------------------
@@ -551,56 +627,52 @@ export async function executeTask(
       }
     });
 
-    // --- Freeze Date/time if configured (must be before navigation) -----------
-    const effectiveFreezeTime = task.route.freezeTime ?? config.freezeTime;
-    const frozenTimestamp = resolveFreezeTimestamp(effectiveFreezeTime);
-    if (frozenTimestamp !== null) {
-      const pageWithClock = page as {
-        clock?: { setFixedTime?: (time: number) => Promise<void> };
-      };
-      if (typeof pageWithClock.clock?.setFixedTime === 'function') {
-        await pageWithClock.clock.setFixedTime(frozenTimestamp).catch(() => {});
-      }
-      if (typeof (page as { addInitScript?: unknown }).addInitScript === 'function') {
-        await page.addInitScript(`{const __fg_frozen=${frozenTimestamp};const __fg_OrigDate=Date;Date=class extends __fg_OrigDate{constructor(...args){if(args.length===0)return new __fg_OrigDate(__fg_frozen);return new __fg_OrigDate(...args);}static now(){return __fg_frozen;}};Date.prototype=__fg_OrigDate.prototype;}`);
-      }
-    }
-
-    // --- Seed Math.random if configured (must be before navigation) -----------
-    const effectiveSeedRandom = task.route.seedRandom ?? config.seedRandom;
-    if (effectiveSeedRandom !== undefined && effectiveSeedRandom !== false) {
-      const seedVal = effectiveSeedRandom === true ? 42 : effectiveSeedRandom;
-      if (typeof (page as { addInitScript?: unknown }).addInitScript === 'function') {
-        await page.addInitScript(`{let __fg_seed=(${Number(seedVal)}>>>0)||42;Math.random=function(){let t=(__fg_seed+=0x6D2B79F5);t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);return((t^(t>>>14))>>>0)/4294967296;};}`);
-      }
-    }
-
-    // --- Observe LCP & CLS before navigation when perf plugin is active -------
-    const hasPerfScript = typeof (config as { _perfScript?: string })._perfScript === 'string';
-    if (hasPerfScript && typeof (page as { addInitScript?: unknown }).addInitScript === 'function') {
-      await page.addInitScript(OBSERVE_WEB_VITALS);
-    }
+    // --- Fixed clock and seeded random numbers (must be before navigation) ----
+    await freezeTimeBeforeLoad(page, task.route.freezeTime ?? config.freezeTime);
+    await seedRandomBeforeLoad(page, task.route.seedRandom ?? config.seedRandom);
 
     // --- Navigate --------------------------------------------------------------
-    const url = pageUrl(config.baseUrl, task.route.path, task.route.discoveredVia);
+    let url = routeUrl(config.baseUrl, task.route);
     logger.debug(`Navigating to ${url} [${task.browser} ${task.viewport}px]`);
 
-    const response = await page.goto(url, {
-      waitUntil: 'networkidle',
-      timeout: config.pageTimeout ?? 30_000,
-    });
-    if (response && response.status() >= 400) {
-      logger.warn(`Route ${task.route.path} returned HTTP ${response.status()}`);
+    const open = async (address: string): Promise<number> =>
+      (await page!.goto(address, { waitUntil: 'networkidle', timeout: config.pageTimeout ?? 30_000 }))?.status() ?? 200;
+    let status = await open(url);
+    if (task.route.eitherSlash) {
+      const route = { ...task.route, eitherSlash: undefined, lastSlash: !new URL(url).pathname.endsWith('/') };
+      const other = routeUrl(config.baseUrl, route);
+      const isGone = [404, 410].includes(status);
+      const answer = isGone || (status < 400 && (await isFallback(page, url, other, config))) ? await open(other) : 404;
+      if (![404, 410].includes(answer)) {
+        // Plugins, `review` and the next run open the page at this address too.
+        [url, status, task] = [other, answer, { ...task, route }];
+        consoleErrors.length = 0;
+      } else if (isGone) {
+        // Neither is there. The page of the run is the one that is listed, and a host can draw it and still say 404.
+        consoleErrors.length = 0;
+        status = await open(url);
+      }
     }
+    const expected = task.route.status;
+    let openedByActions = false;
+    let httpStatus = (expected === undefined ? status >= 400 : status !== expected) ? status : undefined;
+    const sayStatus = (): void => logger.warn(`Route ${task.route.path} returned HTTP ${status}`);
+    // The status in the settings can be the one of the page that the actions lead to.
+    const canStillFit = status < 400 && (task.route.actions?.length ?? 0) > 0;
+    if (httpStatus !== undefined && !canStillFit) sayStatus();
 
     // --- Smart render: freeze animations, wait for fonts -----------------------
     if (config.smartRender !== false) {
-      // Inject animation-freezing CSS
-      await page.addStyleTag({ content: FREEZE_ANIMATIONS_CSS });
+      await addCss(page, FREEZE_ANIMATIONS_CSS);
 
       // Wait for web fonts, but do not let a stuck document.fonts.ready hang the run.
       await waitForDocumentFonts(page, task.route.path);
     }
+
+    // An action can lead to another page on purpose, so this looks before them.
+    let landed: string | undefined = page.url?.();
+
+    for (const content of extras.css ?? []) await addCss(page, content);
 
     // --- Optional per-route waitForSelector & pre-capture interaction steps ----
     if (task.route.waitForSelector) {
@@ -611,7 +683,28 @@ export async function executeTask(
     }
 
     if (task.route.actions && task.route.actions.length > 0) {
-      await executeRouteActions(page, task.route.actions, config.pageTimeout ?? 30_000);
+      const { opened, loading } = await executeRouteActions(page, task.route.actions, config.pageTimeout ?? 30_000);
+      if (loading.length > 0) {
+        logger.warn(`${task.route.path} @ ${task.viewport}px: still loads ${loading.join(', ')} after its actions, so the picture can show too little. End the actions with a \`waitForSelector\` step, or put the address in \`blockUrls\``);
+      }
+      if (opened !== undefined) {
+        // A login can answer 401 first.
+        if (opened === expected || (expected === undefined && opened < 400)) httpStatus = undefined;
+        else if (opened >= 400) {
+          httpStatus = opened;
+          openedByActions = true;
+          logger.warn(`The actions of ${task.route.path} led to a page that returned HTTP ${opened}`);
+        }
+        // Another document has none of what was added to the first one.
+        if (config.smartRender !== false) {
+          await addCss(page, FREEZE_ANIMATIONS_CSS);
+          await waitForDocumentFonts(page, task.route.path);
+        }
+        for (const content of extras.css ?? []) await addCss(page, content);
+      }
+      if (canStillFit && httpStatus === status) sayStatus();
+      // They can log in, and the app then goes back to the page.
+      if (landed && canonicalize(page.url()) === canonicalize(url)) landed = undefined;
     }
 
     // --- Storybook integration: wait for play() to complete --------------------
@@ -628,7 +721,13 @@ export async function executeTask(
           ready: boolean;
           reason: string;
           elapsedMs: number;
+          error?: string;
         };
+        if (result.error) {
+          logger.warn(
+            `The story ${task.route.label ?? task.route.path} @ ${task.viewport}px is broken in Storybook: ${oneLineError(result.error)}. Look at its picture before you save it`,
+          );
+        }
         logger.debug(
           `Storybook ready (${result.reason}) for ${task.route.path} in ${result.elapsedMs}ms`,
         );
@@ -643,39 +742,46 @@ export async function executeTask(
       }
     }
 
+    // --- Evaluate performance collection script if injected by plugin ----------
+    // Before the pictures further down load: a visitor who does not scroll never gets them.
+    let perfMetrics: ScreenshotResult['perfMetrics'];
+    const perfScript = (config as { _perfScript?: string })._perfScript;
+    if (typeof perfScript === 'string' && perfScript.trim().length > 0) {
+      const rawPerf = await page.evaluate(perfScript).catch(() => undefined);
+      if (
+        rawPerf &&
+        typeof rawPerf === 'object' &&
+        typeof (rawPerf as { pageWeight?: unknown }).pageWeight === 'number'
+      ) {
+        perfMetrics = rawPerf as ScreenshotResult['perfMetrics'];
+      }
+    }
+
+    // --- Load what is further down the page ------------------------------------
+    const { showHiddenParts } = await loadSibling<typeof HiddenParts>('hidden-parts', 'render/hidden-parts');
+    await showHiddenParts(page);
+    const late = await loadLazyPictures(page, { maxHeight: config.maxHeight, timeout: config.pageTimeout });
+    if (late > 0) {
+      logger.warn(
+        `${task.route.path} @ ${task.viewport}px: ${plural(late, 'picture')} further down the page did not load in time`,
+      );
+    }
+
     // --- Apply ignore rules (hide matching elements) ---------------------------
     // Merge global ignore rules with any per-route ignore rules. Per-route
     // rules ADD to the global set, they do not replace it.
     const mergedIgnore = [...(config.ignore ?? []), ...(task.route.ignore ?? [])];
-    const selectorRules = mergedIgnore.filter(r => r.selector);
-    if (selectorRules.length > 0) {
-      await page.evaluate((rules: { selector: string }[]) => {
-        for (const rule of rules) {
-          const elements = document.querySelectorAll(rule.selector);
-          for (const el of elements) {
-            (el as HTMLElement).style.visibility = 'hidden';
-          }
-        }
-      }, selectorRules.map(r => ({ selector: r.selector! })));
-    }
+    await hideIgnored(page, mergedIgnore);
 
-    // --- Apply rect-based ignore rules (overlay fixed-position masks) --------
-    if (mergedIgnore.some(r => r.rect)) {
-      const rects = mergedIgnore.filter(r => r.rect).map(r => r.rect!);
-      await page.evaluate((rects) => {
-        for (const rect of rects) {
-          const overlay = document.createElement('div');
-          overlay.style.cssText = `position:fixed;left:${rect.x}px;top:${rect.y}px;width:${rect.width}px;height:${rect.height}px;background:#808080;z-index:999999;pointer-events:none;`;
-          document.body.appendChild(overlay);
-        }
-      }, rects);
-    }
+    // --- Apply rect-based ignore rules (cover boxes at page coordinates) ------
+    const ignoredRects = mergedIgnore.flatMap((r) => (r.rect ? [r.rect] : []));
+    if (ignoredRects.length > 0) await page.evaluate(coverRectsInPage, { rects: ignoredRects });
 
     // --- Apply sensitive input redaction if configured -------------------------
     const redactSelectors = resolveRedactSelectors(config.redactSensitive);
     let redactedCount: number | undefined;
     if (redactSelectors.length > 0) {
-      redactedCount = await page.evaluate(applySensitiveRedactionInPage, redactSelectors);
+      redactedCount = await coverPage(page, redactSelectors);
     }
 
     // --- Probe matchMedia, devicePixelRatio, language, timeZone before capture -
@@ -698,11 +804,14 @@ export async function executeTask(
     let stabilityMetadata: ScreenshotResult['stability'];
     const antiFlakeRenders = config.antiFlakeRenders ?? 1;
 
+    const tall = await tallerThanAPng(page, config.maxHeight);
+    const options = tall ? { ...CAPTURE_SCREENSHOT_OPTIONS, clip: tall.clip } : CAPTURE_SCREENSHOT_OPTIONS;
+
     if (config.waitForStability) {
       const stabilityOpts =
         typeof config.waitForStability === 'object' ? config.waitForStability : {};
       const stability = await captureStableScreenshot(
-        async () => Buffer.from(await page!.screenshot(CAPTURE_SCREENSHOT_OPTIONS)),
+        async () => Buffer.from(await page!.screenshot(options)),
         async (ms) => {
           if (typeof page!.waitForTimeout === 'function') {
             await page!.waitForTimeout(ms);
@@ -734,50 +843,36 @@ export async function executeTask(
       const buffers: Buffer[] = [];
       for (let i = 0; i < antiFlakeRenders; i++) {
         if (i > 0) await page.waitForTimeout(100);
-        buffers.push(Buffer.from(await page.screenshot(CAPTURE_SCREENSHOT_OPTIONS)));
+        buffers.push(Buffer.from(await page.screenshot(options)));
       }
       screenshotBuffer = findConsensusScreenshot(buffers);
       logger.debug(`Anti-flake: took ${antiFlakeRenders} renders for ${task.route.path}`);
     } else {
-      screenshotBuffer = Buffer.from(
-        await page.screenshot(CAPTURE_SCREENSHOT_OPTIONS),
-      );
+      screenshotBuffer = Buffer.from(await page.screenshot(options));
     }
 
     // --- Crop to maxHeight if configured ---------------------------------------
+    let truncatedHeight: number | undefined;
+    const hiddenBelow = await hiddenInside(page);
     if (config.maxHeight && config.maxHeight > 0) {
+      const pageHeight = tall?.height ?? pngHeight(screenshotBuffer);
+      if (pageHeight > config.maxHeight) truncatedHeight = pageHeight;
       screenshotBuffer = Buffer.from(await cropToMaxHeight(screenshotBuffer, config.maxHeight));
     }
 
-    // --- Evaluate performance collection script if injected by plugin ----------
-    let perfMetrics: ScreenshotResult['perfMetrics'];
-    const perfScript = (config as { _perfScript?: string })._perfScript;
-    if (typeof perfScript === 'string' && perfScript.trim().length > 0) {
-      const rawPerf = await page.evaluate(perfScript).catch(() => undefined);
-      if (
-        rawPerf &&
-        typeof rawPerf === 'object' &&
-        typeof (rawPerf as { pageWeight?: unknown }).pageWeight === 'number'
-      ) {
-        perfMetrics = rawPerf as ScreenshotResult['perfMetrics'];
-      }
-    }
+    // Same settled page as the screenshot, before other words change its width. A measurement failure stays unreported.
+    const hx = await measureHorizontalOverflow(page);
+
+    // --- Extract spatial DOM element bounding boxes for diff attribution ------
+    const domElements = await extractDomElementBoxes(page);
 
     // --- Scrub sensitive DOM nodes BEFORE capturing HTML or element previews ---
-    if (redactSelectors.length > 0) {
-      await page.evaluate(scrubRedactedDomInPage, redactSelectors).catch(() => {});
-    }
+    await scrubPage(page, redactSelectors);
 
     // --- Capture DOM snapshot (with optional sensitive attribute scrubbing) ----
     const rawDomSnapshot = await page.content();
     const domSnapshot =
       redactSelectors.length > 0 ? redactSensitiveDomHtml(rawDomSnapshot) : rawDomSnapshot;
-
-    // Same settled page as the screenshot. A measurement failure stays unreported.
-    const hx = await measureHorizontalOverflow(page);
-
-    // --- Extract spatial DOM element bounding boxes for diff attribution ------
-    const domElements = await extractDomElementBoxes(page);
 
     const duration = Date.now() - startTime;
     logger.debug(`Captured ${task.route.path} [${task.browser} ${task.viewport}px] in ${duration}ms`);
@@ -798,10 +893,14 @@ export async function executeTask(
       timestamp: Date.now(),
       duration,
       ...(redactedCount !== undefined ? { redactedCount } : {}),
+      ...(truncatedHeight !== undefined ? { truncatedHeight } : {}),
+      ...(hiddenBelow > 0 ? { hiddenBelow } : {}),
       ...(stabilityMetadata !== undefined ? { stability: stabilityMetadata } : {}),
       ...(domElements.length > 0 ? { domElements } : {}),
       ...(hx ? { horizontalOverflow: hx } : {}),
       ...(perfMetrics ? { perfMetrics } : {}),
+      ...(httpStatus !== undefined ? { httpStatus, ...(openedByActions ? { openedByActions } : {}) } : {}),
+      ...(landed && canonicalize(landed) !== canonicalize(url) ? { landed } : {}),
       ...(blockUrls.length > 0 || blockedRequestsCount > 0 ? { blockedRequestsCount } : {}),
     };
   } catch (err) {
@@ -832,7 +931,9 @@ async function executeTaskWithRetry(
   const renderRetries = config.renderRetries ?? 0;
   for (let attempt = 0; attempt <= renderRetries; attempt++) {
     try {
-      return await executeTask(task, config, browserMap);
+      const shot = await executeTask(task, config, browserMap);
+      if ((shot.httpStatus ?? 0) < 500 || attempt === renderRetries) return shot;
+      logger.warn(`Render retry ${attempt + 1}/${renderRetries} for ${task.route.path}: it answered HTTP ${shot.httpStatus}`);
     } catch (err) {
       if (err instanceof CaptureEnvironmentMismatchError || attempt === renderRetries) throw err;
       const message = err instanceof Error ? err.message : String(err);

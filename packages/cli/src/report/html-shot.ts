@@ -9,6 +9,7 @@ import type { DiffCluster, DiffResult, RunResult } from '../core/types.js';
 import {
   MARK_SVG,
   badge,
+  breakable,
   escapeHtml,
   formatPercent,
   plural,
@@ -16,7 +17,9 @@ import {
   safeCssToken,
   statusIcon,
 } from './html-util.js';
-import { errorText } from '../utils/text.js';
+import { findShift, type Shift } from './shift.js';
+import { limitOf } from './verdict.js';
+import { CLI_COMMAND, errorText, oneLineError, shortId } from '../utils/text.js';
 
 /** Resolves an image buffer to a `src` value. `name` is a unique filename stem. */
 export type ImageResolver = (buf: Buffer | undefined, name: string) => string;
@@ -29,19 +32,19 @@ export interface Shot {
 
 const STATUS_WORD: Record<string, string> = {
   pass: 'Passed',
-  changed: 'Small change',
+  changed: 'Changed, but not enough to fail',
   regression: 'Regression',
   new: 'New page',
   error: 'Error',
   flaky: 'Flaky',
 };
 
-type CaptureOf = Pick<DiffResult, 'viewport' | 'mode'> & { browser?: DiffResult['browser'] };
+type CaptureOf = Pick<DiffResult, 'viewport' | 'mode'> & Partial<Pick<DiffResult, 'design'>> & { browser?: DiffResult['browser'] };
 
-/** What tells screenshots of one page and size apart: the browser, if the run used several, and the mode. */
-export function captureVariant({ browser, mode }: Omit<CaptureOf, 'viewport'>, result: RunResult): string[] {
+/** What tells screenshots of one page and size apart: the browser, if the run used several, the mode, and a design. */
+export function captureVariant({ browser, mode, design }: Omit<CaptureOf, 'viewport'>, result: RunResult): string[] {
   const severalBrowsers = new Set(result.diffs.map((d) => d.browser)).size > 1;
-  return [severalBrowsers ? browser : undefined, mode].filter((part): part is string => Boolean(part));
+  return [severalBrowsers ? browser : undefined, mode, design && 'design'].filter((part): part is string => Boolean(part));
 }
 
 /** `390 px`, plus the browser and mode only when the run used more than one. */
@@ -54,7 +57,7 @@ export function shotSummary(diff: DiffResult, result: RunResult): string {
   switch (diff.status) {
     case 'regression':
     case 'changed':
-      return `${formatPercent(diff.diffPercentage)} changed`;
+      return `${formatPercent(diff.diffPercentage)} ${diff.design ? 'differ' : 'changed'}`;
     case 'new':
       return result.baselineUpdate ? 'saved' : 'new';
     case 'error':
@@ -66,57 +69,74 @@ export function shotSummary(diff: DiffResult, result: RunResult): string {
   }
 }
 
+/** What moved the rest of the page, if this shot is one that says so. */
+export const shiftOf = (diff: DiffResult): Shift | null =>
+  !diff.design && (diff.status === 'regression' || diff.status === 'changed') ? findShift(diff.baselineImage, diff.currentImage) : null;
+
 export function renderShot(
   shot: Shot,
   siblings: readonly Shot[],
   result: RunResult,
   resolveImage: ImageResolver,
+  /** The report opens on this one, so its pictures must not wait. */
+  first = false,
 ): string {
   const { diff, id } = shot;
+  const before = diff.design ? 'Design' : 'Baseline';
   const path = escapeHtml(diff.route.path);
   const name = captureName(diff, result);
   const label = escapeHtml(`${diff.route.path} at ${name}`);
-  const baseline = image(diff.baselineImage, `${id}_baseline`, `Baseline of ${diff.route.path} at ${name}`, resolveImage);
-  const current = image(diff.currentImage, `${id}_current`, `Current ${diff.route.path} at ${name}`, resolveImage);
+  const baseline = image(diff.baselineImage, `${id}_baseline`, `${before} of ${diff.route.path} at ${name}`, resolveImage, first);
+  const current = image(diff.currentImage, `${id}_current`, `Current ${diff.route.path} at ${name}`, resolveImage, first);
   const diffImg = image(diff.diffImage, `${id}_diff`, `Changed pixels of ${diff.route.path} at ${name}`, resolveImage);
   const canCompare = Boolean(baseline && current);
+  const both = [diff.baselineImage, diff.currentImage].map(pngSize);
+  const widest = Math.max(...both.map((size) => size?.width ?? 0));
+  // Of the box that holds both versions. A sheet of paper limits its height.
+  const slim = Number((widest / Math.max(1, ...both.map((size) => size?.height ?? 0))).toFixed(5));
   const clusters = diff.clusters ?? [];
+  const shift = shiftOf(diff);
   const details = renderDetails(shot, result);
   // A model's explanation or a suggested fix is worth showing without a click.
   const openDetails = Boolean(diff.aiAnalysis ?? diff.suggestedFix ?? diff.aiError) || diff.stability?.settled === false;
 
   const sizes = siblings.length > 1
     ? `<div class="sizes" role="group" aria-label="Sizes of this page">${siblings
-        .map((s) => `<a href="#${s.id}">${statusIcon(s.diff.status)}${escapeHtml(captureName(s.diff, result))}</a>`)
+        .map((s) => `<a href="#${s.id}"${s.id === id ? ' aria-current="true"' : ''}>${statusIcon(s.diff.status)}${escapeHtml(captureName(s.diff, result))}</a>`)
         .join('')}</div>`
     : `<div class="sizes"><span>${escapeHtml(name)}</span></div>`;
 
-  return `<article class="shot${openDetails ? ' show-details' : ''}" id="${id}" data-status="${safeCssToken(diff.status)}" data-route="${path}" data-label="${label}" data-summary="${escapeHtml(shotSummary(diff, result))}" data-view-mode="side-by-side" aria-labelledby="${id}-title">
+  return `<article class="shot${openDetails ? ' show-details' : ''}" id="${id}" data-status="${safeCssToken(diff.status)}" data-route="${path}" data-label="${label}" data-summary="${escapeHtml(shotSummary(diff, result))}" data-change="${escapeHtml(changeKey(diff))}" data-before="${before}" data-view-mode="side-by-side" aria-labelledby="${id}-title">
   <header class="shot-head">
     <div class="shot-title">
-      <h2 id="${id}-title">${path}</h2>
+      <h2 id="${id}-title" style="--letters:${diff.route.path.length}">${breakable(diff.route.path)}</h2>
       ${sizes}
     </div>
-    <p class="finding">${statusIcon(diff.status)} <span class="sr-only">${STATUS_WORD[diff.status] ?? ''}.</span> ${renderFinding(diff, result)}</p>
-    ${renderToolbar({ canCompare, hasDiff: Boolean(diffImg), hasImage: Boolean(current), areas: clusters.length, details: details !== '', openDetails })}
+    <p class="finding">${statusIcon(diff.status)} <span class="sr-only">${diff.design && diff.status === 'changed' ? 'Differs from the design' : (STATUS_WORD[diff.status] ?? '')}.</span> ${renderFinding(diff, result)}${shift ? ` ${renderShift(shift)}` : ''}</p>
+    ${renderToolbar({ canCompare, hasDiff: Boolean(diffImg), hasImage: Boolean(current), areas: clusters.length, details: details !== '', openDetails, before: before.toLowerCase() })}
   </header>
   <div class="shot-body">
     <div class="stage" tabindex="0" role="region" aria-label="Screenshots of ${label}">
-      ${current || baseline ? `<div class="panes">
-        ${baseline ? pane('baseline', 'Baseline', baseline, areaLayer(diff, diff.baselineImage)) : ''}
-        ${current ? pane('current', canCompare ? 'Current' : 'This run', current, areaLayer(diff, diff.currentImage) + (canCompare ? `<div class="seam" aria-hidden="true">${MARK_SVG}</div>` : '')) : ''}
-        ${diffImg ? pane('diff', 'Changed pixels', diffImg, areaLayer(diff, diff.diffImage)) : ''}
+      ${current || baseline ? `<div class="panes"${widest > 0 ? ` style="--widest:${widest}px;--slim:${slim}"` : ''}>
+        ${baseline ? pane('baseline', before, baseline, areaLayer(diff, diff.baselineImage, shift && shift.by < 0 ? shift : null), diff.baselineImage, widest) : ''}
+        ${current ? pane('current', canCompare ? 'Current' : 'This run', current, areaLayer(diff, diff.currentImage, shift && shift.by > 0 ? shift : null) + (canCompare ? `<div class="seam" aria-hidden="true">${MARK_SVG}</div>` : ''), diff.currentImage, widest) : ''}
+        ${diffImg ? pane('diff', 'Changed pixels', diffImg, areaLayer(diff, diff.diffImage), diff.diffImage, widest) : ''}
       </div>` : renderBlank(diff)}
     </div>
-    ${details ? `<aside class="details" aria-label="Details of ${label}">${details}</aside>` : ''}
+    ${details ? `<aside class="details" tabindex="0" aria-label="Details of ${label}">${details}</aside>` : ''}
   </div>
 </article>`;
 }
 
 /** One or two plain sentences: what happened, and why it does or doesn't count. */
 function renderFinding(diff: DiffResult, result: RunResult): string {
-  const limit = (diff.route.threshold ?? result.config.threshold) * 100;
+  const limit = limitOf(diff, result) * 100;
   const limitText = `${Number(limit.toFixed(4))}%`;
+  if (diff.design) {
+    return diff.status === 'pass'
+      ? '<strong>Matches the design.</strong>'
+      : `<strong>${formatPercent(diff.diffPercentage)} of pixels differ from the design.</strong> The tolerance is ${limitText}. This does not fail the run.`;
+  }
   const changed = `<strong>${formatPercent(diff.diffPercentage)} of pixels changed</strong>`;
 
   switch (diff.status) {
@@ -129,22 +149,35 @@ function renderFinding(diff: DiffResult, result: RunResult): string {
       }`;
     }
     case 'changed':
+      if (diff.ssimOverride) {
+        return `${changed}${renderAreaNames(diff.clusters ?? [])}. That is over the ${limitText} limit, but the shapes are the same and no color changed clearly, so it does not fail the run.`;
+      }
       return `${changed}${renderAreaNames(diff.clusters ?? [])}. That is within the ${limitText} limit, so it does not fail the run.`;
     case 'new':
       if (result.baselineUpdate) return '<strong>Saved as the baseline.</strong> Later runs compare against this image.';
       return '<strong>There is no baseline for this page yet</strong>, so nothing was compared.';
     case 'error':
-      return `<strong>This shot could not be compared.</strong>${diff.error ? ` ${escapeHtml(errorText(diff.error))}` : ''}`;
+      return `<strong>This shot could not be compared.</strong>${diff.error ? ` ${escapeHtml(errorText(diff.error)).replace(/`([^`\n]+)`/g, '<code>$1</code>')}` : ''}`;
     case 'flaky':
       return `<strong>Repeated captures did not agree</strong>, so this shot is not a reliable signal. ${changed}.`;
     default:
-      if (diff.ssimOverride) {
-        return `<strong>Looks the same as its baseline.</strong> A few pixels differ, but not in a way people can see (SSIM ${((diff.ssim ?? 1) * 100).toFixed(1)}%).`;
-      }
       return diff.comparisonMethod === 'byte-identical'
         ? '<strong>Identical to its baseline</strong>, byte for byte.'
         : '<strong>Matches its baseline.</strong>';
   }
+}
+
+function renderShift({ at, by }: Shift): string {
+  return `Everything below ${at.toLocaleString('en-US')} px moved ${by > 0 ? 'down' : 'up'} by ${Math.abs(by)} px.`;
+}
+
+/** The same for shots in which the same elements changed, so that one answer can do for all of them. */
+function changeKey(diff: DiffResult): string {
+  const clusters = diff.clusters ?? [];
+  const names = clusters.map((c) => c.targetSelector);
+  return diff.status === 'regression' && names.length > 0 && names.every(Boolean)
+    ? [...new Set(names)].sort().join(' | ')
+    : '';
 }
 
 function renderAreaNames(clusters: readonly DiffCluster[]): string {
@@ -162,31 +195,34 @@ function renderToolbar(has: {
   areas: number;
   details: boolean;
   openDetails: boolean;
+  /** What the left picture is. */
+  before: string;
 }): string {
   if (!has.hasImage && !has.details) return '<div class="toolbar"></div>';
   const mode = (value: string, text: string): string =>
     `<button type="button" class="view-mode-btn" data-view-mode="${value}" aria-pressed="${value === 'side-by-side'}">${text}</button>`;
   const modes = has.canCompare
     ? `<div class="seg" role="group" aria-label="How to compare">
-        ${mode('side-by-side', 'Side by side')}${mode('swipe', 'Swipe')}${mode('onion', 'Fade')}${has.hasDiff ? mode('diff', 'Changed pixels') : ''}
+        ${mode('side-by-side', 'Side by side')}${mode('swipe', 'Swipe')}${mode('flip', 'Flip')}${mode('onion', 'Fade')}${has.hasDiff ? mode('diff', '<span class="long">Changed pixels</span><span class="short">Pixels</span>') : ''}
       </div>
-      <label class="slider slider-swipe">Baseline <input type="range" class="swipe-slider" min="0" max="100" step="0.5" value="50" aria-label="Where baseline ends and current begins"> Current</label>
-      <label class="slider slider-onion">Baseline <input type="range" class="onion-slider" min="0" max="100" value="50" aria-label="How much of the current screenshot shows"> Current</label>`
+      <label class="slider slider-swipe"><input type="range" class="swipe-slider" min="0" max="100" step="0.5" value="50" aria-label="Where ${has.before} ends and current begins"></label>
+      <label class="slider slider-onion"><input type="range" class="onion-slider" min="0" max="100" value="50" aria-label="How much of the current screenshot shows"></label>
+      <button type="button" class="tool flip-btn" data-action="flip">Show ${has.before}</button>`
     : '';
   const jump = has.areas > 0 && has.hasImage
     ? `<div class="jump${has.areas > 1 ? '' : ' jump-one'} push" role="group" aria-label="Changes on this page">${
         has.areas > 1
           ? `<button type="button" class="tool" data-action="prev" aria-label="Previous change">‹</button>
-        <span>Change 1 of ${has.areas}</span>
+        <span>Change 1 of ${has.areas}</span><code class="jump-name"></code>
         <button type="button" class="tool" data-action="next" aria-label="Next change">›</button>`
           : '<button type="button" class="tool" data-action="next">Show change</button>'
       }</div>
-      <button type="button" class="tool toggle-bboxes-btn wide-only" data-action="outlines" aria-pressed="true">Outlines</button>`
+      <button type="button" class="tool toggle-bboxes-btn" data-action="outlines" aria-pressed="true">Outlines</button>`
     : '<span class="push"></span>';
   return `<div class="toolbar view-mode-toolbar js-only" role="toolbar" aria-label="View">
       ${modes}
       ${jump}
-      ${has.hasImage ? '<button type="button" class="tool wide-only" data-action="zoom" aria-pressed="false">Actual size</button>' : ''}
+      ${has.hasImage ? '<button type="button" class="tool wide-only" data-action="zoom" aria-pressed="false" aria-label="1:1, actual size"><span class="long">Actual size</span><span class="short">1:1</span></button>' : ''}
       ${has.details ? `<button type="button" class="tool" data-action="details" aria-pressed="${has.openDetails}">Details</button>` : ''}
     </div>`;
 }
@@ -196,29 +232,36 @@ function image(
   name: string,
   alt: string,
   resolveImage: ImageResolver,
+  first = false,
 ): string {
   const src = escapeHtml(resolveImage(buffer, name));
   if (!src) return '';
   const size = pngSize(buffer);
   const dims = size ? ` width="${size.width}" height="${size.height}"` : '';
-  return `<img src="${src}" alt="${escapeHtml(alt)}"${dims} loading="lazy" draggable="false">`;
+  return `<img src="${src}" alt="${escapeHtml(alt)}"${dims} ${first ? 'fetchpriority="high"' : 'loading="lazy"'} draggable="false">`;
 }
 
-function pane(kind: string, caption: string, img: string, layers: string): string {
-  return `<figure class="pane pane-${kind}"><figcaption>${caption}</figcaption><div class="frame">${img}${layers}</div></figure>`;
+/** `widest` is the width of the wider version. The views that put one over the other show both at the same scale. */
+function pane(kind: string, caption: string, img: string, layers: string, buffer: Buffer | undefined, widest: number): string {
+  const size = pngSize(buffer);
+  const style = size ? ` style="--share:${Number((size.width / Math.max(size.width, widest)).toFixed(5))};--ratio:${size.width}/${size.height}"` : '';
+  return `<figure class="pane pane-${kind}"${style}><figcaption>${caption}</figcaption><div class="frame">${img}${layers}</div></figure>`;
 }
 
 /** Outlines sit just outside each change and never tint it, so the colors stay judgeable. */
-function areaLayer(diff: DiffResult, buffer: Buffer | undefined): string {
+function areaLayer(diff: DiffResult, buffer: Buffer | undefined, shift: Shift | null = null): string {
   const clusters = diff.clusters ?? [];
   const size = pngSize(buffer);
   if (clusters.length === 0 || !size) return '';
   const pct = (value: number, of: number): string => `${((value / of) * 100).toFixed(3)}%`;
   const boxes = clusters.map((c, i) => {
     const { x, y, width, height } = c.bbox;
-    const text = c.targetSelector ?? `Change ${i + 1}`;
-    return `<div class="area${y < 24 ? ' at-top' : ''}${i === 0 ? ' is-current' : ''}" data-area="${c.id}" data-selector="${escapeHtml(c.targetSelector ?? '')}" data-size="${width}×${height}" data-at="${x},${y}" style="left:${pct(x, size.width)};top:${pct(y, size.height)};width:${pct(width, size.width)};height:${pct(height, size.height)}"><b>${escapeHtml(text)}</b></div>`;
+    return `<div class="area${i === 0 ? ' is-current' : ''}" data-area="${c.id}" data-selector="${escapeHtml(c.targetSelector ?? '')}" data-size="${width}×${height}" data-at="${x},${y}" style="left:${pct(x, size.width)};top:${pct(y, size.height)};width:${pct(width, size.width)};height:${pct(height, size.height)}"></div>`;
   });
+  if (shift) {
+    const room = Math.abs(shift.by);
+    boxes.push(`<i class="shift" style="top:${pct(shift.at, size.height)};height:${pct(room, size.height)}"><b>${room} px ${shift.by > 0 ? 'added' : 'taken away'}</b></i>`);
+  }
   return `<div class="areas-layer" aria-hidden="true">${boxes.join('')}</div>`;
 }
 
@@ -251,7 +294,7 @@ function renderAnalysis(diff: DiffResult): string {
     </section>`;
   }
   if (diff.aiError) {
-    return `<section><h3>AI analysis</h3><p>${escapeHtml(diff.aiError)}</p></section>`;
+    return `<section><h3>The AI analysis did not run</h3><p>${escapeHtml(diff.aiError)}</p><p>The result above comes from pixels, so it still counts.</p></section>`;
   }
   return '';
 }
@@ -267,9 +310,11 @@ function renderFix(shot: Shot): string {
   return `<section class="fix-panel fix-${state}">
       <h3>Suggested fix <span>${text}</span></h3>
       <p>${escapeHtml(fix.explanation)}</p>
+      ${diff.fixVerification?.error ? `<p>${escapeHtml(oneLineError(diff.fixVerification.error))}</p>` : ''}
       ${fix.target ? `<p>Applies to <code>${escapeHtml(fix.target)}</code></p>` : ''}
-      <pre class="fix-code"><code id="${patchId}">${escapeHtml(fix.patch)}</code></pre>
+      <pre class="fix-code" tabindex="0"><code id="${patchId}">${escapeHtml(fix.patch)}</code></pre>
       <p>${Math.round(fix.confidence * 100)}% confident${fix.category === 'other' ? '' : ` (${escapeHtml(fix.category)})`}.</p>
+      ${fix.patternId ? `<p>Good or bad? Record it with <code>${CLI_COMMAND} accept-fix ${escapeHtml(shortId(fix.patternId))}</code> or <code>reject-fix</code>.</p>` : ''}
       <button class="btn copy-fix-btn js-only" data-copy-from="${patchId}" type="button">Copy fix</button>
     </section>`;
 }

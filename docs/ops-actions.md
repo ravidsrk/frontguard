@@ -49,6 +49,7 @@ is unavailable. After the reviewed commit lands, ensure npm OIDC Trusted
 Publishing (preferred, Node 24 / npm 11.5.1+) or a valid `NPM_TOKEN` secret is
 configured for all 5 packages (`@frontguard/cli`, `@frontguard/playwright`,
 `@frontguard/mcp`, `create-frontguard-plugin`, `@frontguard/netlify-plugin`),
+turn on release immutability in the repository settings, wait until CI is green on `main` for that commit,
 tag and push `v$(cat VERSION)` to publish the exact version from `VERSION`,
 then advance `v0` to that commit. From a separate public fixture
 repository, run both required controls without `continue-on-error`:
@@ -117,7 +118,7 @@ npm run deploy --workspace=packages/cloud-api
 
 ```bash
 # /health and the report footer track package.json (cloud-9)
-curl -s https://your-frontguard-api.example.com/health   # expect {"status":"ok","version":"<VERSION>"}
+curl -s https://your-frontguard-api.example.com/health   # expect {"status":"ok","version":"<version in packages/cloud-api/package.json>"}
 ```
 
 No D1 migration is required for C7: `run.github` (mcp-1) and `suggestedFix`
@@ -138,9 +139,8 @@ seeding are unit-tested, but the sandbox git flow cannot run in CI)
 **Context:** The runner now restores a project's prior approved baselines from
 R2 into the sandbox and seeds them into the `frontguard-baselines` git orphan
 branch before `frontguard run`, so regressions are detectable instead of every
-screenshot being a new baseline. The restore is best-effort: if the git seeding
-fails in a real sandbox it degrades to the prior new-baseline behaviour rather
-than breaking the run. This needs one live confirmation.
+screenshot being a new baseline. If the git seeding fails in a real sandbox, the run
+fails, and a single baseline that cannot be restored makes its page an error. This needs one live confirmation.
 
 **Action:**
 

@@ -5,17 +5,56 @@
  * @module render/route-actions
  */
 
-import type { Page } from 'playwright';
+import type { Page, Request } from 'playwright';
 import type { RouteAction } from '../core/types.js';
+import { settling, withoutQuery } from './settling.js';
+
+/** How long a page has to be quiet after the last action, like Playwright's `networkidle`. */
+const QUIET_MS = 500;
+/** An element can be there before its picture is. */
+const QUIET_PICTURES_MS = 100;
+
+/** What the actions of a route led to. */
+export interface ActionsOutcome {
+  /** The HTTP status of the last page they opened. Not set when they stayed on the page. */
+  opened?: number;
+  /** Addresses that still loaded when the time was up. */
+  loading: string[];
+}
 
 /**
- * Executes declarative pre-capture interaction steps on a Playwright page.
+ * Does the actions of a route, then waits until what they started has loaded. Actions that end with a step that waits say
+ * themselves which data to wait for, so only pictures and frames are waited for then.
  */
 export async function executeRouteActions(
   page: Page,
   actions: RouteAction[],
   timeoutMs: number,
-): Promise<void> {
+): Promise<ActionsOutcome> {
+  const last = actions.at(-1)?.type;
+  const saysWhat = last === 'wait' || last === 'waitForSelector';
+  const settled = settling(page, new Map(), saysWhat ? 'pictures' : 'screenshot');
+  const outcome: ActionsOutcome = { loading: [] };
+  let failure: string | undefined;
+  if (typeof page.on === 'function') {
+    const isPage = (request: Request): boolean => {
+      try {
+        return request.isNavigationRequest() && request.frame() === page.mainFrame();
+      } catch {
+        return false; // Of a service worker, which has no frame.
+      }
+    };
+    page.on('response', (response) => {
+      const status = response.status();
+      if (!isPage(response.request()) || (status >= 300 && status < 400)) return;
+      [outcome.opened, failure] = [status, undefined];
+    });
+    page.on('requestfailed', (request) => {
+      const why = request.failure()?.errorText ?? 'failed';
+      // Stopped by a download or by the next page.
+      if (isPage(request) && !/ABORTED|NS_BINDING|interrupted/i.test(why)) failure = `${withoutQuery(request.url())}: ${why}`;
+    });
+  }
   for (const action of actions) {
     switch (action.type) {
       case 'click':
@@ -51,4 +90,7 @@ export async function executeRouteActions(
       }
     }
   }
+  outcome.loading = await settled(saysWhat ? QUIET_PICTURES_MS : QUIET_MS, timeoutMs);
+  if (failure) throw new Error(`The actions led to a page that could not be opened: ${failure}`);
+  return outcome;
 }

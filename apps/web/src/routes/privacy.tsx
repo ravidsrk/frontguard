@@ -1,4 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router'
+import { Unsplit } from '../components/Code'
 import { InfoPage, InfoSection } from '../components/InfoPage'
 import { buildSeoHead } from '../lib/seo'
 
@@ -6,7 +7,7 @@ export const Route = createFileRoute('/privacy')({
   head: () =>
     buildSeoHead({
       title: 'Privacy — Frontguard',
-      description: 'How the Frontguard CLI and website handle project data and optional telemetry.',
+      description: 'What the Frontguard CLI and this website do with your data: screenshots stay on your machine unless you add a model, and we receive no usage events.',
       path: '/privacy',
     }),
   component: PrivacyPage,
@@ -27,24 +28,25 @@ function PrivacyPage() {
         </p>
         <p>
           Enable <code>redactSensitive: true</code> in <code>frontguard.config.ts</code> (or pass{' '}
-          <code>--redact-sensitive</code> on the CLI) to mask password, credit-card (<code>autocomplete=&quot;cc-*&quot;</code>),
-          one-time-code, and <code>[data-frontguard-redact]</code> / <code>[data-sensitive]</code> inputs and scrub{' '}
-          <code>domSnapshot</code> input <code>value</code> attributes locally before screenshots are captured or sent
-          to an AI provider.
+          <code><Unsplit text="--redact-sensitive" /></code> on the CLI) to mask password, credit-card (<code>autocomplete=&quot;cc-*&quot;</code>),
+          one-time-code, and <code><Unsplit text="[data-frontguard-redact]" /></code> / <code><Unsplit text="[data-sensitive]" /></code> elements with everything in them,
+          and to write over their values, texts, labels and link addresses. That happens on your machine, before
+          anything is saved or sent to an AI provider.
         </p>
       </InfoSection>
       <InfoSection title="Telemetry">
         <p>
-          CLI usage telemetry is disabled by default (<code>telemetry: false</code>). If you explicitly opt in (via{' '}
-          <code>FRONTGUARD_TELEMETRY=1</code> or <code>telemetry: true</code> in <code>frontguard.config.ts</code>),
-          Frontguard sends at most one bounded, anonymous event per command containing only sanitized operational
+          CLI usage telemetry is disabled by default (<code>telemetry: false</code>). We run no collector and receive no
+          events. If you explicitly opt in (via <code>FRONTGUARD_TELEMETRY=1</code> or <code>telemetry: true</code> in{' '}
+          <code>frontguard.config.ts</code>) and name a collector of your own in{' '}
+          <code>FRONTGUARD_TELEMETRY_ENDPOINT</code>, Frontguard sends it at most one bounded, anonymous event for a command, containing only sanitized operational
           fields: <code>command</code>, <code>version</code>, <code>routes</code>, <code>regressions</code>,{' '}
           <code>aiProvider</code>, <code>antiFlake</code>, <code>ci</code>, <code>durationMs</code>,{' '}
           <code>errorType</code>, and <code>ts</code>. It never includes screenshots, source code, URLs, file paths,
           repository names, config contents, or provider API keys.
         </p>
         <p>
-          You can disable or override telemetry at any time via <code>--no-telemetry</code>,{' '}
+          You can disable or override telemetry at any time via <code><Unsplit text="--no-telemetry" /></code>,{' '}
           <code>FRONTGUARD_TELEMETRY=0</code>, <code>DO_NOT_TRACK=1</code>, or <code>telemetry: false</code> in{' '}
           <code>frontguard.config.ts</code>.
         </p>
@@ -55,27 +57,25 @@ function PrivacyPage() {
           request logs (such as IP address, requested path, and user agent) to serve and protect the site.
         </p>
         <p>
-          Pages load the <code>IBM Plex Sans</code> and <code>JetBrains Mono</code> web fonts from Google Fonts (
-          <code>fonts.googleapis.com</code> and <code>fonts.gstatic.com</code>). When your browser fetches those
-          stylesheets and font files, Google receives standard HTTP request headers including your IP address and user
-          agent under Google&apos;s privacy terms. This site does not load third-party analytics trackers or advertising
-          scripts.
+          Fonts, images and scripts all come from this website itself. It does not load third-party analytics
+          trackers or advertising scripts, and no fonts from Google or anyone else. If you pick a theme in the footer, your browser remembers it on
+          your device and does not send it to us.
         </p>
       </InfoSection>
       <InfoSection title="Data retention and erasure">
         <p>
-          For the local CLI, accepted baselines stay in your repository&apos;s <code>frontguard-baselines</code> git
-          orphan branch, reports stay in <code>frontguard-report/</code>, and monitoring history stays in{' '}
+          For the local CLI, accepted baselines stay in your repository&apos;s <code><Unsplit text="frontguard-baselines" /></code> git
+          orphan branch, reports stay in <code><Unsplit text="frontguard-report/" /></code>, and monitoring history stays in{' '}
           <code>.frontguard/</code>. You can delete local artifacts directly from disk and remove the baseline branch
-          with <code>git branch -D frontguard-baselines</code> (and{' '}
-          <code>git push origin --delete frontguard-baselines</code> if pushed).
+          with <code><Unsplit text="git branch -D frontguard-baselines" /></code> (and{' '}
+          <code><Unsplit text="git push origin --delete frontguard-baselines" /></code> if pushed).
         </p>
         <p>
           There is no generally available hosted Frontguard cloud endpoint today. In self-operated deployments of the
-          pre-release <code>packages/cloud-api</code> service, authenticated accounts can erase their account record
+          pre-release <code><Unsplit text="packages/cloud-api" /></code> service, authenticated accounts can erase their account record
           along with owned baselines, runs, and reports via <code>DELETE /v1/account</code> (and remove individual runs
           via <code>DELETE /v1/runs/:id</code> or teams via <code>DELETE /v1/teams/:id</code>). General run images do
-          not yet enforce automated time-based retention windows, and object-store cleanup runs on a best-effort basis;
+          not yet enforce automated time-based retention windows. A deleted team or project is out of reach at once, and its images and records go within a few hours. Images are deleted before their records;
           see <a href="https://github.com/ravidsrk/frontguard/blob/main/docs/retention.md">docs/retention.md</a> for
           implemented retention details.
         </p>

@@ -1,14 +1,20 @@
 {
   "name": "@frontguard/playwright",
   "version": "0.3.0",
-  "description": "AI-powered visual regression testing for Playwright. 3 lines to visual test any page.",
+  "description": "Visual regression testing inside Playwright tests, with PNG baselines you commit and optional AI notes.",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
-      "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
     }
   },
   "files": [
@@ -51,11 +57,11 @@
     "pngjs": "^7.0.0"
   },
   "devDependencies": {
-    "@playwright/test": "^1.65.0",
-    "@types/node": "^26.6.6",
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^26.6.12",
     "tsup": "^9.0.0",
     "typescript": "^6.0.3",
-    "vitest": "^5.1.0"
+    "vitest": "^5.1.2"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

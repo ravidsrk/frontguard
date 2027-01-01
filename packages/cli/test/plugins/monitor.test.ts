@@ -12,13 +12,13 @@ import {
   formatHistoryTable,
   createPollingController,
   runPollingLoop,
+  resolveMonitorRoutes,
   resolveMonitorUrls,
-  type MonitorConfig,
   type AlertPayload,
   type HistoryEntry,
 } from '../../src/plugins/monitor.js';
 import type { PluginContext } from '../../src/core/plugins.js';
-import type { FrontguardConfig, DiffResult, Route, RunResult, RunTiming } from '../../src/core/types.js';
+import type { DiffResult, RunResult, RunTiming } from '../../src/core/types.js';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -219,15 +219,74 @@ describe('createMonitorPlugin', () => {
     const diffs = [
       makeDiff({ status: 'regression', diffPercentage: 3.8, windowMax: 256 }),
       makeDiff({ status: 'changed', diffPercentage: 5 }),
-      makeDiff({ status: 'pass', diffPercentage: 6, ssimOverride: true }),
+      makeDiff({ status: 'changed', diffPercentage: 6 }),
+      makeDiff({ status: 'changed', diffPercentage: 6, looksSame: true }),
       makeDiff({ status: 'pass', diffPercentage: 0 }),
       makeDiff({ status: 'new', diffPercentage: 0 }),
       makeDiff({ status: 'error', diffPercentage: 0, error: 'Nothing answers' }),
     ];
     applyAlertThreshold(diffs, 0.05);
-    expect(diffs.map((diff) => diff.status)).toEqual(['changed', 'changed', 'regression', 'pass', 'new', 'error']);
+    expect(diffs.map((diff) => diff.status)).toEqual(['changed', 'changed', 'regression', 'changed', 'pass', 'new', 'error']);
     // The note about a small spot explains a failure, and this is none.
     expect(diffs[0]).not.toHaveProperty('windowMax');
+  });
+
+  it('keeps the settings that the config gives a route', () => {
+    const ignore = [{ selector: '#clock', reason: 'It ticks' }];
+    const urls = resolveMonitorRoutes(
+      ['/', { path: '/a', ignore, viewport: [600], modes: ['dark'], threshold: 0.2 }],
+      'https://example.com',
+    );
+    const plugin = createMonitorPlugin({ urls });
+    const context = makeContext();
+    plugin.setup!(context);
+
+    expect(context.metadata.get('monitor:urls')).toEqual(['https://example.com/', 'https://example.com/a']);
+    expect(plugin.afterDiscover!([], context.config)).toEqual([
+      { path: 'https://example.com/', label: 'https://example.com/', discoveredVia: 'monitor' },
+      {
+        path: 'https://example.com/a',
+        label: 'https://example.com/a',
+        discoveredVia: 'monitor',
+        ignore,
+        viewport: [600],
+        modes: ['dark'],
+        threshold: 0.2,
+      },
+    ]);
+  });
+
+  it('goes by the threshold of a route that has its own', () => {
+    const route = { path: 'https://example.com', threshold: 0.2 };
+    const diffs = [
+      makeDiff({ route, diffPercentage: 10, status: 'regression' }),
+      makeDiff({ route, diffPercentage: 30, status: 'regression' }),
+    ];
+    const context = makeContext();
+    createMonitorPlugin({ urls: [route], alertThreshold: 0.05 }).afterCompare!(diffs, context);
+    expect(context.metadata.get('monitor:alerts')).toEqual([
+      { url: route.path, diffPercentage: 30, threshold: 0.2, status: 'warning', error: undefined },
+    ]);
+    applyAlertThreshold(diffs, 0.05);
+    expect(diffs.map((diff) => diff.status)).toEqual(['changed', 'regression']);
+  });
+
+  it('does not count a page without a baseline as passed', async () => {
+    const historyDir = join(tempDir, 'history');
+    const plugin = createMonitorPlugin({ urls: ['https://example.com'], historyDir });
+    const context = makeContext();
+    plugin.setup!(context);
+    const diffs = [makeDiff({ status: 'new', diffPercentage: 0 }), makeDiff({ status: 'pass', diffPercentage: 0 })];
+    plugin.afterCompare!(diffs, context);
+    await plugin.afterRun!(makeRunResult(diffs), context);
+
+    expect(readRecentHistory(historyDir).map((entry) => entry.status).sort()).toEqual(['new', 'pass']);
+    expect(JSON.parse(readFileSync(join(historyDir, 'last-run.json'), 'utf-8'))).toMatchObject({
+      total: 2,
+      passed: 1,
+      alerted: 0,
+      newPages: 1,
+    });
   });
 
   it('treats exact percentage equality as within threshold', () => {
@@ -311,6 +370,27 @@ describe('createMonitorPlugin', () => {
     expect(summary.alerts[0].status).toBe('error');
   });
 
+  it('alerts for every page when the run captured nothing', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200 });
+    vi.stubGlobal('fetch', fetchMock);
+    const plugin = createMonitorPlugin({
+      urls: ['https://example.com', { path: 'https://example.com/pricing', threshold: 0.2 }],
+      alerts: { webhook: 'https://hooks.example.com/frontguard' },
+    });
+    const context = makeContext();
+    plugin.setup!(context);
+    // The alerts of an earlier check in the same process are not news.
+    plugin.afterCompare!([makeDiff({ diffPercentage: 90 })], context);
+    await plugin.afterRun!(makeRunResult([]), context);
+
+    const payload = JSON.parse(fetchMock.mock.calls[0][1].body as string) as AlertPayload;
+    expect(payload.alerts).toEqual([
+      { url: 'https://example.com', diffPercentage: 0, threshold: 0.05, status: 'error', error: 'No screenshot was captured' },
+      { url: 'https://example.com/pricing', diffPercentage: 0, threshold: 0.2, status: 'error', error: 'No screenshot was captured' },
+    ]);
+    expect(payload.summary).toEqual({ total: 2, passed: 0, alerted: 2 });
+  });
+
   it('afterRun saves run summary to historyDir', async () => {
     const historyDir = join(tempDir, 'history');
     const plugin = createMonitorPlugin({
@@ -344,7 +424,7 @@ describe('resolveMonitorUrls', () => {
         'https://example.com/app/',
       ),
     ).toEqual([
-      'https://example.com/pricing',
+      'https://example.com/app/pricing',
       'https://example.com/app/account',
       'https://example.com/app/settings',
     ]);
@@ -571,5 +651,119 @@ describe('runPollingLoop / createPollingController', () => {
     });
     // Only one sleep between the two iterations (none after the last).
     expect(sleeps).toEqual([5000]);
+  });
+
+  // R-917
+  it('reports a webhook that redirects, and does not follow it without the alert', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const fetchMock = vi.fn().mockResolvedValue({ ok: false, status: 301 });
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      await sendWebhookAlert('http://hooks.example.com/T0/secret', { tool: 'frontguard-monitor', timestamp: '2026-01-01T00:00:00.000Z', alerts: [], summary: { total: 1, passed: 0, alerted: 1 } });
+      expect(fetchMock.mock.calls[0]![1].redirect).toBe('manual');
+      expect(warn.mock.calls).toEqual([['[frontguard-monitor] hooks.example.com answered the webhook alert with a redirect (301), so it is not certain that the alert arrived. Look there. If the webhook has moved, use its new address']]);
+      // R-943: "done, see the result there".
+      fetchMock.mockResolvedValue({ ok: false, status: 303 });
+      await sendWebhookAlert('http://hooks.example.com/T0/secret', { tool: 'frontguard-monitor', timestamp: '2026-01-01T00:00:00.000Z', alerts: [], summary: { total: 1, passed: 0, alerted: 1 } });
+      expect(warn).toHaveBeenCalledOnce();
+    } finally {
+      vi.unstubAllGlobals();
+      warn.mockRestore();
+    }
+  });
+
+  // R-933
+  it('sends the alert again to where a 307 or 308 leads', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(null, { status: 308, headers: { location: '/hook/' } }))
+      .mockResolvedValueOnce(new Response('ok'));
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      await sendWebhookAlert('https://hooks.example.com/hook', { tool: 'frontguard-monitor', timestamp: '2026-01-01T00:00:00.000Z', alerts: [], summary: { total: 1, passed: 0, alerted: 1 } });
+      expect(fetchMock.mock.calls.map(([address, init]) => [String(address), init.method, init.body.length > 50])).toEqual([
+        ['https://hooks.example.com/hook', 'POST', true], ['https://hooks.example.com/hook/', 'POST', true],
+      ]);
+      expect(warn).not.toHaveBeenCalled();
+      fetchMock.mockReset().mockImplementation(async () => new Response(null, { status: 307, headers: { location: '/again' } }));
+      await sendWebhookAlert('https://hooks.example.com/hook', { tool: 'frontguard-monitor', timestamp: '2026-01-01T00:00:00.000Z', alerts: [], summary: { total: 1, passed: 0, alerted: 1 } });
+      expect(fetchMock).toHaveBeenCalledTimes(4);
+      expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('with a redirect (307)'));
+    } finally {
+      vi.unstubAllGlobals();
+      warn.mockRestore();
+    }
+  });
+
+  // R-1072
+  it('sends the login of a webhook address as a header, and never prints it', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(null, { status: 307, headers: { location: '/new' } }))
+      .mockRejectedValue(new TypeError('fetch failed'));
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      await sendWebhookAlert('https://us%40er:p%3Aw@hooks.example.com/x?token=sek', { tool: 'frontguard-monitor', timestamp: '', alerts: [], summary: { total: 1, passed: 0, alerted: 1 } });
+      expect(fetchMock.mock.calls.map(([url, init]) => [url, init.headers.Authorization])).toEqual(
+        ['https://hooks.example.com/x?token=sek', 'https://hooks.example.com/new'].map((url) => [url, `Basic ${Buffer.from('us@er:p:w').toString('base64')}`]));
+      expect(warn.mock.calls.flat().join()).toMatch(/hooks\.example\.com failed: fetch failed$/);
+      expect(() => createMonitorPlugin({ urls: ['https://a.test'], alerts: { webhook: 'ftp://user:pw@a.test' } }).setup!(makeContext())).toThrow(/^(?!.*pw@)/);
+    } finally {
+      vi.unstubAllGlobals();
+      warn.mockRestore();
+    }
+  });
+
+  // R-1093
+  it('takes a plain % in the password of a webhook as it is', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response('ok'));
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      await sendWebhookAlert('http://me:50%off@127.0.0.1:9/x', { tool: 'frontguard-monitor', timestamp: '', alerts: [], summary: { total: 1, passed: 0, alerted: 1 } });
+      expect(fetchMock.mock.calls[0]![1].headers.Authorization).toBe(`Basic ${Buffer.from('me:50%off').toString('base64')}`);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('goes on with a warning when the webhook cannot be reached', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const fetchMock = vi.fn().mockRejectedValue(new TypeError('fetch failed', { cause: new Error('ECONNREFUSED') }));
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      await sendWebhookAlert('https://hooks.example.com/services/T0/secret', {
+        tool: 'frontguard-monitor',
+        timestamp: '2026-01-01T00:00:00.000Z',
+        alerts: [],
+        summary: { total: 1, passed: 0, alerted: 1 },
+      });
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('hooks.example.com failed: fetch failed (ECONNREFUSED)'));
+      expect(warn.mock.calls.flat().join()).not.toContain('secret');
+      expect(fetchMock.mock.calls[0]![1].signal).toBeInstanceOf(AbortSignal);
+    } finally {
+      vi.unstubAllGlobals();
+      warn.mockRestore();
+    }
+  });
+});
+
+describe('a monitored address with a secret in it', () => {
+  it('is opened with it, and named without it in the history, the alert and the baseline', async () => {
+    const historyDir = mkdtempSync(join(tmpdir(), 'frontguard-monitor-secret-'));
+    try {
+      const plugin = createMonitorPlugin({ urls: ['https://example.com/?plan=pro&token=abc123'], historyDir });
+      const ctx = makeContext();
+      await plugin.setup!(ctx);
+      const [route] = (await plugin.afterDiscover!([], ctx.config))!;
+      const name = 'https://example.com/?plan=pro';
+      expect(route).toMatchObject({ path: name, label: name, address: 'https://example.com/?plan=pro&token=abc123' });
+      await plugin.afterCompare!([makeDiff({ route: route!, status: 'regression', diffPercentage: 50 })], ctx);
+      expect(ctx.metadata.get('monitor:alerts')).toMatchObject([{ url: name }]);
+      const { token, ...metadata } = { token: 'abc123', ...Object.fromEntries(ctx.metadata) };
+      expect(JSON.stringify(metadata)).not.toContain(token);
+      expect(readdirSync(historyDir)).toEqual(['example-com-plan-pro']);
+    } finally {
+      rmSync(historyDir, { recursive: true, force: true });
+    }
   });
 });

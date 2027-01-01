@@ -1,28 +1,27 @@
+import { createHash } from 'node:crypto';
 import * as path from 'node:path';
-import { test as playwrightTest, type Page, type TestInfo } from '@playwright/test';
+import { test as playwrightTest, type Page, type Route, type TestInfo } from '@playwright/test';
 import type { VisualTestOptions, VisualTestResult } from './types.js';
-import { compareImages } from './diff.js';
+import { assertComparable, compareImages } from './diff.js';
 import { analyzeWithAI, warnOnce } from './ai.js';
 import { BaselineStorage } from './storage.js';
+import { coverPage, resolveRedactSelectors, scrubPage, uncoverPage } from '../../cli/src/render/redaction.js';
+export { DEFAULT_SENSITIVE_SELECTORS } from '../../cli/src/render/redaction.js';
+import { elementText, firstLine } from '../../cli/src/plugins/page-text.js';
 import { recordTextSnapshots } from './text-snapshot.js';
 import type { TextSnapshotKind } from './types.js';
+import {
+  coverRectsInPage,
+  freezeDateInPage,
+  freezeDateScript,
+  holdTransitionsInPage,
+  inPage,
+  loadLazyPictures,
+} from '../../cli/src/render/page-scripts.js';
+import { hideShownParts, showHiddenParts } from '../../cli/src/render/hidden-parts.js';
 
 /** Default frozen timestamp when `freezeTime: true` (`2024-01-01T00:00:00.000Z`, matching CLI). */
 export const DEFAULT_FREEZE_TIMESTAMP = 1704067200000;
-
-/** Default CSS selectors redacted when `redactSensitive` is enabled (parity with CLI + card/cvv/cvc). */
-export const DEFAULT_SENSITIVE_SELECTORS: readonly string[] = [
-  'input[type="password"]',
-  'input[autocomplete="current-password"]',
-  'input[autocomplete="new-password"]',
-  'input[autocomplete="one-time-code"]',
-  'input[autocomplete^="cc-"]',
-  'input[name*="card" i]',
-  'input[name*="cvv" i]',
-  'input[name*="cvc" i]',
-  '[data-frontguard-redact]',
-  '[data-sensitive]',
-] as const;
 
 /** True when running in a CI environment (`CI` env var set and not `'0'` / `'false'`). */
 export function isCIEnv(env: NodeJS.ProcessEnv = process.env): boolean {
@@ -92,20 +91,56 @@ function readablePart(value: string, maxLength: number): string {
   return value.slice(0, maxLength);
 }
 
-function getBaselineKey(page: Page, name: string): string {
+/**
+ * The id of the first of the runs that `--repeat-each` makes of one test. Each has an id of its own,
+ * and would get a baseline of its own, so the page would never be compared. An id that was not made
+ * the way we know stays as it is.
+ */
+function firstRunId(testInfo: TestInfo): string {
+  if (!testInfo.repeatEachIndex) return testInfo.testId;
+  const [file = '', ...titles] = testInfo.titlePath;
+  const test = `[project=${testInfo.project.name}]${file.replaceAll('\\', '/')}\x1e${titles.join('\x1e')}`;
+  const idOf = (text: string): string =>
+    testInfo.testId.replace(/-.*/, `-${createHash('sha1').update(text).digest('hex').slice(0, 20)}`);
+  return idOf(`${test} (repeat:${testInfo.repeatEachIndex})`) === testInfo.testId ? idOf(test) : testInfo.testId;
+}
+
+/** The three pictures, under the names that Playwright's own report shows as one comparison. A test that is over takes none. */
+async function attachPictures(name: string, { baselinePath, currentPath, diffPath }: VisualTestResult): Promise<void> {
+  const testInfo = currentTestInfo();
+  if (typeof testInfo?.attach !== 'function') return;
+  // The name becomes the name of a file, and those have a limit of 255 bytes.
+  const short = Buffer.byteLength(name) <= 150 ? name : `${Buffer.from(name).subarray(0, 140).toString().replace(/\uFFFD+$/, '')}-${createHash('sha1').update(name).digest('hex').slice(0, 8)}`;
+  for (const [part, file] of [['expected', baselinePath], ['actual', currentPath], ['diff', diffPath]] as const) {
+    if (file) await testInfo.attach(`${short}-${part}.png`, { path: file, contentType: 'image/png' }).catch(() => {});
+  }
+}
+
+/** The operating systems that Playwright runs on, as people call them. */
+const SYSTEMS: Partial<Record<NodeJS.Platform, string>> = { linux: 'Linux', darwin: 'macOS', win32: 'Windows' };
+
+function getBaselineKey(page: Page, name: string, platform: NodeJS.Platform = process.platform): string {
   const testInfo = currentTestInfo();
   const viewport = page.viewportSize();
   const browser = page.context().browser()?.browserType().name()
     ?? testInfo?.project.use.browserName
     ?? null;
-  const testFile = testInfo ? path.relative(testInfo.project.testDir, testInfo.file) : null;
+  const ownPath = (file: string): string =>
+    platform === process.platform ? file : file.replace(/[\\/]/g, platform === 'win32' ? '\\' : '/');
+  const testFile = testInfo ? ownPath(path.relative(testInfo.project.testDir, testInfo.file)) : null;
   const testName = testInfo ? testInfo.titlePath.slice(1).join(' ') : 'standalone';
   const viewportName = viewport ? `${viewport.width}x${viewport.height}` : 'default';
   const identity = {
-    test: testInfo ? { id: testInfo.testId, file: testFile, titlePath: testInfo.titlePath } : null,
+    test: testInfo
+      ? {
+          id: firstRunId(testInfo),
+          file: testFile,
+          titlePath: testInfo.titlePath.map((part, i) => (i === 0 ? ownPath(part) : part)),
+        }
+      : null,
     project: testInfo?.project.name ?? null,
     browser,
-    platform: process.platform,
+    platform,
     caller: name,
     viewport,
   };
@@ -122,7 +157,37 @@ function getBaselineKey(page: Page, name: string): string {
   return `${readable}__identity-${JSON.stringify(identity)}`;
 }
 
-export async function visualTest(
+/** Lets the page's clock run at the real time again and puts the real `Math.random` back. */
+async function restoreTimeAndRandom(page: Page, wasFrozen: boolean): Promise<void> {
+  const clock = (page as { clock?: Page['clock'] }).clock;
+  if (wasFrozen && typeof clock?.setSystemTime === 'function') {
+    await clock.setSystemTime(Date.now()).catch(() => {});
+  }
+  await page
+    .evaluate(() => {
+      const saved = globalThis as unknown as Record<symbol, unknown>;
+      const random = Symbol.for('frontguard.random');
+      if (saved[random]) Math.random = saved[random] as () => number;
+      delete saved[random];
+      const date = Symbol.for('frontguard.date');
+      if (saved[date]) {
+        globalThis.Date = saved[date] as DateConstructor;
+        Date.prototype.constructor = Date;
+      }
+      delete saved[date];
+    })
+    .catch(() => {});
+}
+
+/** Every option. Playwright does not check types, so a mistyped one would have no effect without a word. */
+const OPTIONS: Record<keyof Required<VisualTestOptions>, 1> = {
+  threshold: 1, fullPage: 1, mask: 1, maskRegions: 1, ai: 1, freezeTime: 1, seedRandom: 1, restoreAfter: 1, blockUrls: 1,
+  captureAriaSnapshot: 1, textSnapshot: 1, baselineDir: 1, update: 1, selector: 1, redactSensitive: 1, waitForStable: 1,
+};
+/** The unknown ones that were named already. */
+const told = new Set<string>();
+
+async function compareVisual(
   page: Page,
   name: string,
   options: VisualTestOptions = {}
@@ -137,52 +202,37 @@ export async function visualTest(
     ...options,
   };
 
+  for (const option of Object.keys(options)) {
+    if (option in OPTIONS || told.has(option)) continue;
+    told.add(option);
+    console.warn(`[frontguard] visualTest has no option "${option}", so it does nothing. It has: ${Object.keys(OPTIONS).join(', ')}.`);
+  }
+
   const storage = new BaselineStorage(opts.baselineDir);
 
   // Freeze time if requested.
   const frozenTs = resolveFreezeTimestamp(opts.freezeTime);
   if (frozenTs !== null) {
-    const clock = (page as { clock?: { setFixedTime?: (t: number) => Promise<void> } }).clock;
-    if (clock?.setFixedTime) {
+    const clock = (page as { clock?: Page['clock'] }).clock;
+    if (clock) {
+      // Works on a page that is already loaded.
       await clock.setFixedTime(frozenTs).catch(() => {});
-      await page
-        .evaluate((fixedTs: number) => {
-          const OrigDate = window.Date;
-          const FrozenDate = class extends OrigDate {
-            constructor(...args: unknown[]) {
-              if (args.length === 0) {
-                super(fixedTs);
-              } else {
-                // @ts-expect-error spread into Date constructor
-                super(...args);
-              }
-            }
-            static now() {
-              return fixedTs;
-            }
-          };
-          window.Date = FrozenDate as DateConstructor;
-        }, frozenTs)
-        .catch(() => {});
+      // Changes something only if the clock did not take the time.
+      await page.evaluate(freezeDateInPage, frozenTs).catch(() => {});
     } else {
-      await page.addInitScript(`{
-        const __ts = ${frozenTs};
-        const __D = Date;
-        const __FrozenDate = class extends __D {
-          constructor(...a) { super(...(a.length ? a : [__ts])); }
-          static now() { return __ts; }
-        };
-        window.Date = __FrozenDate;
-      }`);
+      await page.addInitScript(freezeDateScript(frozenTs));
       await page.reload();
     }
   }
 
   // Seed Math.random with deterministic Mulberry32 PRNG if requested.
-  if (opts.seedRandom) {
+  if (opts.seedRandom !== undefined && opts.seedRandom !== false) {
     const seed = typeof opts.seedRandom === 'number' ? opts.seedRandom : 42;
     await page
       .evaluate((initialSeed: number) => {
+        // Kept for `restoreAfter`.
+        const saved = globalThis as unknown as Record<symbol, (() => number) | undefined>;
+        saved[Symbol.for('frontguard.random')] ??= Math.random;
         let state = initialSeed >>> 0;
         Math.random = () => {
           state = (state + 0x6d2b79f5) >>> 0;
@@ -196,41 +246,24 @@ export async function visualTest(
 
   // Block matching network URLs if requested.
   let blockedRequestsCount: number | undefined;
-  let routeInterceptor: ((route: any) => Promise<void>) | undefined;
-  const pageWithRoutes = page as unknown as {
-    route?: (url: string, handler: (route: any) => Promise<void>) => Promise<void>;
-    unroute?: (url: string, handler?: (route: any) => Promise<void>) => Promise<void>;
-  };
-
-  if (opts.blockUrls && opts.blockUrls.length > 0 && typeof pageWithRoutes.route === 'function') {
+  let routeInterceptor: ((route: Route) => Promise<void>) | undefined;
+  if (opts.blockUrls && opts.blockUrls.length > 0 && typeof page.route === 'function') {
     blockedRequestsCount = 0;
     const patterns = opts.blockUrls;
-
-    routeInterceptor = async (route: any) => {
-      const reqUrl =
-        typeof route?.request === 'function'
-          ? (route.request()?.url?.() ?? '')
-          : (route?.url ?? '');
-      if (!reqUrl || matchesBlockedUrl(reqUrl, patterns)) {
+    routeInterceptor = async (route) => {
+      if (matchesBlockedUrl(route.request().url(), patterns)) {
         blockedRequestsCount = (blockedRequestsCount ?? 0) + 1;
-        await route?.abort?.();
+        await route.abort();
       } else {
-        await route?.continue?.();
+        // `continue()` would skip the test's own `page.route` mocks. It is left
+        // for Playwright versions before 1.23, which have no `fallback()`.
+        await (typeof route.fallback === 'function' ? route.fallback() : route.continue());
       }
     };
-    await pageWithRoutes.route('**/*', routeInterceptor);
+    await page.route('**/*', routeInterceptor);
   }
 
-  const redactSelectors = !opts.redactSensitive
-    ? []
-    : opts.redactSensitive === true
-      ? [...DEFAULT_SENSITIVE_SELECTORS]
-      : [
-          ...new Set([
-            ...DEFAULT_SENSITIVE_SELECTORS,
-            ...opts.redactSensitive.map((s) => s.trim()).filter(Boolean),
-          ]),
-        ];
+  const redactSelectors = resolveRedactSelectors(opts.redactSensitive);
 
   const hasMasks = Boolean(
     opts.mask?.length || opts.maskRegions?.length || redactSelectors.length,
@@ -241,95 +274,51 @@ export async function visualTest(
   let currentBuffer: Buffer;
   let settled: boolean | undefined;
   let ariaSnapshot: string | undefined;
-  let jsonText: string | undefined;
-  let markdownText: string | undefined;
+  let jsonText: { body: string; missing?: string } | undefined;
+  let markdownText: { body: string; missing?: string } | undefined;
   const textErrors: Array<{ kind: TextSnapshotKind; ext: string; message: string }> = [];
   try {
+    // Load the pictures further down. The visible part of the page has its own already.
+    if (opts.fullPage || opts.selector) {
+      if (opts.fullPage) await showHiddenParts(page).catch(() => {});
+      await loadLazyPictures(page).catch(() => {});
+    }
+
     // Mask elements
     if (opts.mask?.length) {
-      await page.evaluate((selectors: string[]) => {
+      const wrong = await page.evaluate((selectors: string[]) => {
+        const unread: string[] = [];
         for (const sel of selectors) {
           try {
             document.querySelectorAll(sel).forEach((el) => {
-              const htmlEl = el as HTMLElement;
-              if (!htmlEl.hasAttribute('data-frontguard-prev-style')) {
-                htmlEl.setAttribute('data-frontguard-prev-style', htmlEl.getAttribute('style') ?? '');
+              // A child can have a visibility of its own. What is in its shadow root cannot be seen through opacity 0.
+              for (const part of [el, ...el.querySelectorAll('*')] as HTMLElement[]) {
+                if (!part.hasAttribute('data-frontguard-prev-style')) {
+                  part.setAttribute('data-frontguard-prev-style', part.getAttribute('style') ?? '');
+                }
+                part.style.cssText += `;transition:none!important;visibility:hidden!important;${part === el ? 'opacity:0!important;' : ''}`;
               }
-              htmlEl.style.cssText += 'visibility:hidden!important;';
             });
           } catch {
-            // Ignore malformed individual mask selector
+            unread.push(sel);
           }
         }
+        return unread;
       }, opts.mask);
+      if (wrong?.length) throw new Error(`mask has a selector that the browser cannot read: ${wrong.join(', ')}`);
     }
 
     // Redact sensitive elements across Document, open Shadow DOM, and same-origin iframes.
-    // Selectors are evaluated individually so one invalid custom selector never disables defaults.
     if (redactSelectors.length > 0) {
-      await page.evaluate((selectors: string[]) => {
-        const mediaTags = new Set(['img', 'svg', 'canvas', 'video', 'picture']);
-        const seenRoots = new Set<Document | ShadowRoot>();
-
-        const applyVisualRedaction = (el: Element) => {
-          const htmlEl = el as HTMLElement;
-          if (!htmlEl.hasAttribute('data-frontguard-prev-style')) {
-            htmlEl.setAttribute('data-frontguard-prev-style', htmlEl.getAttribute('style') ?? '');
-          }
-          htmlEl.style.setProperty('color', 'transparent', 'important');
-          htmlEl.style.setProperty('-webkit-text-fill-color', 'transparent', 'important');
-          htmlEl.style.setProperty('text-shadow', 'none', 'important');
-          htmlEl.style.setProperty('caret-color', 'transparent', 'important');
-          if (mediaTags.has(el.tagName.toLowerCase())) {
-            htmlEl.style.setProperty('opacity', '0', 'important');
-          }
-        };
-
-        const visitRoot = (root: Document | ShadowRoot) => {
-          if (seenRoots.has(root)) return;
-          seenRoots.add(root);
-
-          for (const sel of selectors) {
-            try {
-              const matches = root.querySelectorAll(sel);
-              matches.forEach((matchEl) => {
-                applyVisualRedaction(matchEl);
-                matchEl.querySelectorAll('*').forEach((desc) => applyVisualRedaction(desc));
-              });
-            } catch {
-              // Isolate malformed selector so remaining selectors still redact
-            }
-          }
-
-          root.querySelectorAll('*').forEach((el) => {
-            if (el.shadowRoot) {
-              visitRoot(el.shadowRoot);
-            }
-            if (el.tagName.toLowerCase() === 'iframe') {
-              try {
-                const doc = (el as HTMLIFrameElement).contentDocument;
-                if (doc) visitRoot(doc);
-              } catch {
-                // Cross-origin iframe
-              }
-            }
-          });
-        };
-
-        visitRoot(document);
-      }, redactSelectors);
+      await coverPage(page, redactSelectors, { hideMedia: true });
     }
 
     // Mask regions
     if (opts.maskRegions?.length) {
-      await page.evaluate((regions: Array<{ x: number; y: number; width: number; height: number }>) => {
-        for (const r of regions) {
-          const d = document.createElement('div');
-          d.setAttribute('data-frontguard-mask-region', 'true');
-          d.style.cssText = `position:fixed;left:${r.x}px;top:${r.y}px;width:${r.width}px;height:${r.height}px;background:#808080;z-index:999999;`;
-          document.body.appendChild(d);
-        }
-      }, opts.maskRegions);
+      await page.evaluate(coverRectsInPage, {
+        rects: opts.maskRegions,
+        viewport: !opts.fullPage && !opts.selector,
+      });
     }
 
     const takeCapture = async (): Promise<Buffer> => {
@@ -375,96 +364,7 @@ export async function visualTest(
     // Scrub redacted DOM values/text before capturing ARIA / JSON / Markdown text snapshots
     // so plaintext secrets never leak into saved text baselines or diffs.
     if (redactSelectors.length > 0 && wantsTextSnapshot) {
-      await page
-        .evaluate((selectors: string[]) => {
-          const restoreKey = Symbol.for('frontguard.redactRestore');
-          const win = window as unknown as Record<symbol, Array<() => void>>;
-          const restores: Array<() => void> = win[restoreKey] ?? [];
-          win[restoreKey] = restores;
-          const seenRoots = new Set<Document | ShadowRoot>();
-          const scrubbedElements = new Set<Element>();
-
-          const scrubElement = (el: Element) => {
-            if (scrubbedElements.has(el)) return;
-            scrubbedElements.add(el);
-
-            const tag = el.tagName.toLowerCase();
-            if (tag === 'input' || tag === 'textarea') {
-              const field = el as HTMLInputElement | HTMLTextAreaElement;
-              const origVal = field.value;
-              const hadValueAttr = field.hasAttribute('value');
-              const origValueAttr = field.getAttribute('value');
-              const hadPlaceholder = field.hasAttribute('placeholder');
-              const origPlaceholder = field.getAttribute('placeholder');
-
-              field.value = '';
-              if (hadValueAttr) field.setAttribute('value', '[REDACTED]');
-              if (hadPlaceholder) field.setAttribute('placeholder', '[REDACTED]');
-
-              restores.push(() => {
-                field.value = origVal;
-                if (hadValueAttr && origValueAttr !== null) field.setAttribute('value', origValueAttr);
-                else if (hadValueAttr) field.removeAttribute('value');
-                if (hadPlaceholder && origPlaceholder !== null) field.setAttribute('placeholder', origPlaceholder);
-              });
-            }
-
-            if (el.hasAttribute('aria-label')) {
-              const origAria = el.getAttribute('aria-label');
-              el.setAttribute('aria-label', '[REDACTED]');
-              restores.push(() => {
-                if (origAria !== null) el.setAttribute('aria-label', origAria);
-              });
-            }
-
-            if (tag !== 'input' && tag !== 'textarea') {
-              const ownerDoc = el.ownerDocument || document;
-              const walker = ownerDoc.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-              const textNodes: Text[] = [];
-              let node: Node | null;
-              while ((node = walker.nextNode())) {
-                if (node.nodeValue && node.nodeValue.trim().length > 0) {
-                  textNodes.push(node as Text);
-                }
-              }
-              for (const tn of textNodes) {
-                const origText = tn.nodeValue;
-                tn.nodeValue = '[REDACTED]';
-                restores.push(() => {
-                  tn.nodeValue = origText;
-                });
-              }
-            }
-          };
-
-          const visitRoot = (root: Document | ShadowRoot) => {
-            if (seenRoots.has(root)) return;
-            seenRoots.add(root);
-
-            for (const sel of selectors) {
-              try {
-                root.querySelectorAll(sel).forEach((el) => scrubElement(el));
-              } catch {
-                // Ignore malformed selector
-              }
-            }
-
-            root.querySelectorAll('*').forEach((el) => {
-              if (el.shadowRoot) visitRoot(el.shadowRoot);
-              if (el.tagName.toLowerCase() === 'iframe') {
-                try {
-                  const doc = (el as HTMLIFrameElement).contentDocument;
-                  if (doc) visitRoot(doc);
-                } catch {
-                  // Cross-origin iframe
-                }
-              }
-            });
-          };
-
-          visitRoot(document);
-        }, redactSelectors)
-        .catch(() => {});
+      await scrubPage(page, redactSelectors, { emptyFields: true });
     }
 
     if (opts.captureAriaSnapshot) {
@@ -518,33 +418,29 @@ export async function visualTest(
       }
     }
     if (opts.textSnapshot?.json) {
-      const read = await readOptionalPageText(page, opts.textSnapshot.json);
+      const read = await readOptionalPageText(page, opts.textSnapshot.json, opts.mask);
       if ('error' in read) textErrors.push({ kind: 'json', ext: '.json', message: read.error });
-      else jsonText = read.body;
+      else jsonText = read;
     }
     if (opts.textSnapshot?.markdown) {
-      const read = await readOptionalPageText(page, opts.textSnapshot.markdown);
+      const read = await readOptionalPageText(page, opts.textSnapshot.markdown, opts.mask);
       if ('error' in read) textErrors.push({ kind: 'markdown', ext: '.md', message: read.error });
-      else markdownText = read.body;
+      else markdownText = read;
     }
   } finally {
+    const hold = async (isHeld: boolean): Promise<void> => {
+      try {
+        await page.evaluate(inPage(holdTransitionsInPage, ['data-frontguard-prev-style', 'data-frontguard-redact-prev-style'], isHeld));
+      } catch {
+        // The page can be closed. What went wrong before that is what the test has to say.
+      }
+    };
+    if (opts.fullPage) await hideShownParts(page).catch(() => {});
+    if (hasMasks) await hold(true);
+    if (redactSelectors.length > 0) await uncoverPage(page).catch(() => {});
     if (hasMasks) {
       await page
         .evaluate(() => {
-          const restoreKey = Symbol.for('frontguard.redactRestore');
-          const win = window as unknown as Record<symbol, Array<() => void> | undefined>;
-          const restores = win[restoreKey];
-          if (Array.isArray(restores)) {
-            for (let i = restores.length - 1; i >= 0; i--) {
-              try {
-                restores[i]();
-              } catch {
-                // ignore individual restore failure
-              }
-            }
-            delete win[restoreKey];
-          }
-
           const seenRoots = new Set<Document | ShadowRoot>();
           const restoreRoot = (root: Document | ShadowRoot) => {
             if (seenRoots.has(root)) return;
@@ -554,8 +450,11 @@ export async function visualTest(
               const prev = el.getAttribute('data-frontguard-prev-style');
               el.removeAttribute('data-frontguard-prev-style');
               if (prev) {
-                el.setAttribute('style', prev);
-              } else {
+                // A strict Content-Security-Policy changes only the attribute when that is set, so this comes first.
+                (el as HTMLElement).style.cssText = prev;
+                if (el.getAttribute('style') !== prev) el.setAttribute('style', prev);
+              } else if (el.getAttribute('style') !== null) {
+                // Chromium removes the attribute only after it was read. Else it leaves `style=""`.
                 el.removeAttribute('style');
               }
             });
@@ -579,28 +478,40 @@ export async function visualTest(
           restoreRoot(document);
         })
         .catch(() => {});
+      await hold(false);
     }
-    if (routeInterceptor && typeof pageWithRoutes.unroute === 'function') {
-      await pageWithRoutes.unroute('**/*', routeInterceptor).catch(() => {});
+    if (routeInterceptor && typeof page.unroute === 'function') {
+      await page.unroute('**/*', routeInterceptor).catch(() => {});
     }
+    if (opts.restoreAfter) await restoreTimeAndRandom(page, frozenTs !== null);
   }
   const current = Buffer.from(currentBuffer);
 
-  const baselineKey = getBaselineKey(page, opts.selector ? `${name}__${opts.selector}` : name);
-  const textItems: Array<{ kind: TextSnapshotKind; ext: string; body: string }> = [];
+  const caller = opts.selector ? `${name}__${opts.selector}` : name;
+  const baselineKey = getBaselineKey(page, caller);
+  const textItems: Array<{ kind: TextSnapshotKind; ext: string; body: string; missing?: string }> = [];
   if (ariaSnapshot !== undefined) textItems.push({ kind: 'aria', ext: '.aria.txt', body: ariaSnapshot });
-  if (jsonText !== undefined) textItems.push({ kind: 'json', ext: '.json', body: jsonText });
-  if (markdownText !== undefined) textItems.push({ kind: 'markdown', ext: '.md', body: markdownText });
+  if (jsonText !== undefined) textItems.push({ kind: 'json', ext: '.json', ...jsonText });
+  if (markdownText !== undefined) textItems.push({ kind: 'markdown', ext: '.md', ...markdownText });
 
   // Load or create baseline (fail closed in CI when baseline is missing and update is off)
   const baseline = storage.readBaseline(baselineKey);
-  const missingInCI = baseline === null && opts.update !== true && isCIEnv();
+  // Version 0.2.2 named them so. Without a word, a page that has changed since would become the new baseline.
+  const { width, height } = page.viewportSize() ?? {};
+  const before = baseline === null ? storage.findOld(`${name}-${width ? `${width}x${height}` : 'default'}`) : undefined;
+  const missingInCI = baseline === null && opts.update !== true && (before !== undefined || isCIEnv());
   const writing = !missingInCI && (baseline === null || opts.update === true);
   const textFailure = textErrors[0];
   if (writing && textFailure) throw new Error(textFailure.message);
   const recorded = textItems.length
     ? recordTextSnapshots(storage, baselineKey, textItems, writing)
     : [];
+  for (const { kind, missing } of writing ? textItems : []) {
+    // A text that comes late looks the same as none, so a person has to see this.
+    if (missing && !recorded.some((row) => row.kind === kind)) {
+      console.warn(`[frontguard] No text of ${missing} is saved for "${name}", because there was no such element after 2 seconds. If it should be there, look for a typing mistake, or wait for it before this check.`);
+    }
+  }
   const failed = textErrors.map((item) => ({
     kind: item.kind,
     status: 'error' as const,
@@ -610,8 +521,22 @@ export async function visualTest(
 
   if (missingInCI) {
     storage.writeFile(baselineKey, 'current', current);
+    const others = (Object.keys(SYSTEMS) as NodeJS.Platform[]).filter(
+      (platform) => platform !== process.platform && storage.readBaseline(getBaselineKey(page, caller, platform)) !== null,
+    );
+    const system = SYSTEMS[process.platform] ?? process.platform;
+    // Playwright's report does not break lines, so each one has to be short.
+    const why = [
+      'Run the tests once in CI with FRONTGUARD_UPDATE=1 and commit the baselines from that run.',
+      others.length > 0
+        ? `Each operating system has its own. This is ${system}, and there is only one for ${others.map((one) => SYSTEMS[one]).join(' and ')}.`
+        : `Each operating system has its own. Yours only count if your computer runs ${system} too.`,
+    ].join('\n');
     return {
       passed: false,
+      message: before
+        ? `The baseline for "${name}" is from version 0.2.2, which named it otherwise.\nCheck that the page is as it should be, save it with FRONTGUARD_UPDATE=1,\nand delete the old file: ${before}`
+        : `Missing visual baseline for "${name}" in CI.\n${why}\nIt belongs at ${storage.getPath(baselineKey)}`,
       diffPercentage: 1,
       baselinePath: storage.getPath(baselineKey),
       currentPath: storage.getPath(baselineKey, 'current'),
@@ -625,6 +550,7 @@ export async function visualTest(
   }
 
   if (writing) {
+    assertComparable(current);
     storage.writeBaseline(baselineKey, current);
     storage.writeFile(baselineKey, 'current', current);
     return {
@@ -783,6 +709,19 @@ export async function visualTest(
     ...(textSnapshots ? { textSnapshots } : {}),
   };
 
+  if (!diff.passed) {
+    const pct = (diff.diffPercentage * 100).toFixed(2);
+    const windowNote = diff.windowMax > 64 && diff.diffPercentage <= opts.threshold ? `, packed into one spot: ${diff.windowMax} of 256 pixels in a 16×16 square (limit 64)` : '';
+    // Playwright's report does not wrap a line, so what to do has one of its own.
+    const toKeep = isCIEnv()
+      ? `run this test once in CI with FRONTGUARD_UPDATE=1 and commit the baseline from that run. This is ${SYSTEMS[process.platform] ?? process.platform}, and each operating system has its own.`
+      : 'run this test with FRONTGUARD_UPDATE=1 to keep it.';
+    result.message = `Visual regression detected for "${name}": ${pct}% diff${windowNote}.
+If the change is meant, ${toKeep}
+Difference: ${result.diffPath ?? result.currentPath}`;
+    await attachPictures(name, result);
+  }
+
   // AI analysis if enabled and diff detected
   if (opts.ai && !diff.passed) {
     const aiOpts = typeof opts.ai === 'object' ? opts.ai : { provider: 'openai' as const };
@@ -800,26 +739,23 @@ export async function visualTest(
 async function readOptionalPageText(
   page: Page,
   selector: string,
-): Promise<{ body: string } | { error: string }> {
+  masks: string[] | undefined,
+): Promise<{ body: string; missing?: string } | { error: string }> {
+  if (typeof page.locator !== 'function') return { body: '' };
   try {
-    return { body: await readPageText(page, selector) };
+    const body = await elementText(page, selector, masks);
+    if (body !== undefined) return { body };
+    return { body: '', missing: selector };
   } catch (err) {
-    return { error: err instanceof Error ? err.message : String(err) };
+    return { error: `The text of ${selector} could not be read. ${firstLine(err)}` };
   }
 }
 
-async function readPageText(page: Page, selector: string): Promise<string> {
-  const locatorPage = page as Page & {
-    locator?: (selector: string) => {
-      textContent?: () => Promise<string | null>;
-      first?: () => { textContent?: () => Promise<string | null> };
-    };
-  };
-  if (typeof locatorPage.locator !== 'function') return '';
-  const raw = locatorPage.locator(selector);
-  const target = typeof raw.first === 'function' ? raw.first() : raw;
-  if (typeof target.textContent !== 'function') return '';
-  return (await target.textContent()) ?? '';
+/** Compares the page with its baseline. When that fails it prints why, because `expect(passed)` only shows `false`. */
+export async function visualTest(page: Page, name: string, options: VisualTestOptions = {}): Promise<VisualTestResult> {
+  const result = await compareVisual(page, name, options);
+  if (result.message) console.warn(`[frontguard] ${result.message}`);
+  return result;
 }
 
 export async function expectVisual(
@@ -827,21 +763,7 @@ export async function expectVisual(
   name: string,
   options: VisualTestOptions = {}
 ): Promise<VisualTestResult> {
-  const result = await visualTest(page, name, options);
-  if (!result.passed) {
-    if (result.missingBaseline) {
-      throw new Error(
-        `Missing visual baseline for "${name}" in CI (${result.baselinePath}). Generate and commit baselines locally or run with update: true / FRONTGUARD_UPDATE=1.`,
-      );
-    }
-    const pct = (result.diffPercentage * 100).toFixed(2);
-    const windowNote =
-      result.windowMax !== undefined && result.windowMax > 64
-        ? `, 16×16 window ${result.windowMax} > 64`
-        : '';
-    throw new Error(
-      `Visual regression detected for "${name}": ${pct}% diff${windowNote} (${result.diffPath ?? result.currentPath})`,
-    );
-  }
+  const result = await compareVisual(page, name, options);
+  if (!result.passed) throw new Error(result.message);
   return result;
 }

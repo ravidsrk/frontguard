@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { generateKeyPairSync, createVerify } from 'node:crypto';
+import { readRepoConfig } from '../src/repo-config.js';
 import {
   base64url,
   createAppJwt,
@@ -12,9 +13,10 @@ import {
   createBranch,
   createOrUpdateFile,
   createPullRequest,
+  CONFIG_PATHS,
   getRepoConfig,
   bootstrapConfigPr,
-  DEFAULT_CONFIG_TS,
+  DEFAULT_CONFIG_JSON,
 } from '../src/github-api.js';
 
 /** Builds a fetch mock from an ordered list of route handlers. */
@@ -243,21 +245,52 @@ describe('getRepoConfig', () => {
     }) as unknown as typeof fetch;
     const cfg = await getRepoConfig('t', 'acme', 'web', 'main', fakeFetch);
     expect(cfg).not.toBeNull();
-    expect(cfg!.format).toBe('ts');
+    expect(cfg!.format).toBe('code');
     expect(cfg!.path).toBe('frontguard.config.ts');
   });
 
-  it('falls back to .github/frontguard.yml', async () => {
+  it('prefers .github/frontguard.yml, which the app can read', async () => {
     const b64 = Buffer.from('threshold: 0.02\n').toString('base64');
     const fakeFetch = (async (url: string) => {
-      if (url.includes('frontguard.config.ts')) return new Response('nope', { status: 404 });
-      if (url.includes('frontguard.yml'))
+      if (url.includes('frontguard.config.ts') || url.includes('frontguard.yml'))
         return new Response(JSON.stringify({ sha: 's', content: b64, encoding: 'base64' }), { status: 200 });
       return new Response('nope', { status: 404 });
     }) as unknown as typeof fetch;
     const cfg = await getRepoConfig('t', 'acme', 'web', undefined, fakeFetch);
-    expect(cfg!.format).toBe('yml');
+    expect(cfg!.format).toBe('data');
     expect(cfg!.content).toContain('threshold');
+  });
+
+  // R-1052
+  it('knows every config that the command line finds by itself', async () => {
+    const { CONFIG_FILES } = await import('../../../packages/cli/src/core/config.js');
+    const paths = CONFIG_PATHS.map(({ path }) => path);
+    expect(CONFIG_FILES.filter((name) => !paths.includes(name))).toEqual([]);
+
+    const inPackage = (text: string) =>
+      getRepoConfig('t', 'acme', 'web', 'main', (async (url: string) =>
+        url.includes('package.json')
+          ? new Response(JSON.stringify({ sha: 's', content: Buffer.from(text).toString('base64'), encoding: 'base64' }), { status: 200 })
+          : new Response('nope', { status: 404 })) as unknown as typeof fetch);
+    expect(await inPackage('{"name":"web","frontguard":{"threshold":0.02}}')).toEqual({ path: 'package.json', format: 'data', content: '{"threshold":0.02}' });
+    expect(await inPackage('{"name":"web"}')).toBeNull();
+    expect(await inPackage('{"name":')).toBeNull();
+    // R-1083
+    expect(await inPackage('{"scripts":{"frontguard":"frontguard run"},}')).toBeNull();
+
+    // R-1063: settings that cannot be read are not the same as none, also where YAML would read the file.
+    for (const broken of ['{"frontguard":{"routes":["/"]},}', '{"frontguard":{\n<<<<<<< HEAD\n"threshold":0.02}}']) {
+      const file = await inPackage(broken);
+      expect(file).toMatchObject({ path: 'package.json' });
+      expect(() => readRepoConfig(file)).toThrow('`package.json` could not be parsed');
+    }
+    // R-1064: a link or a file over 1 MB is no reason to stop, but an outage is.
+    const answer = (status: number, body: unknown) =>
+      getRepoConfig('t', 'acme', 'web', 'main', (async (url: string) =>
+        url.includes('package.json') ? new Response(JSON.stringify(body), { status }) : new Response('nope', { status: 404 })) as unknown as typeof fetch);
+    expect(await answer(200, { sha: 's', content: '', encoding: 'none' })).toBeNull();
+    expect(await answer(200, [])).toBeNull();
+    await expect(answer(503, {})).rejects.toThrow('503');
   });
 
   it('returns null when no config exists', async () => {
@@ -278,6 +311,7 @@ describe('bootstrapConfigPr', () => {
           match: (u) => u.includes('contents/frontguard.config.ts'),
           respond: () => new Response(JSON.stringify({ sha: 's', content: b64, encoding: 'base64' }), { status: 200 }),
         },
+        { match: (u) => u.includes('/contents/'), respond: () => new Response('no', { status: 404 }) },
       ],
       calls,
     );
@@ -302,7 +336,7 @@ describe('bootstrapConfigPr', () => {
         { match: (u, i) => u.includes('/git/refs') && i?.method === 'POST', respond: () => new Response('{}', { status: 201 }) },
         // write config file
         {
-          match: (u, i) => u.includes('/contents/frontguard.config.ts') && i?.method === 'PUT',
+          match: (u, i) => u.includes('/contents/frontguard.config.json') && i?.method === 'PUT',
           respond: (_u, i) => {
             const body = JSON.parse((i!.body as string) ?? '{}');
             writtenConfig = Buffer.from(body.content, 'base64').toString();
@@ -318,6 +352,7 @@ describe('bootstrapConfigPr', () => {
             return new Response('{}', { status: 201 });
           },
         },
+        { match: (u, i) => u.includes('/pulls?') && (i?.method ?? 'GET') === 'GET', respond: () => new Response('[]') },
         // open PR
         { match: (u, i) => u.includes('/pulls') && i?.method === 'POST', respond: () => new Response(JSON.stringify({ number: 1, html_url: 'https://github.com/acme/web/pull/1' }), { status: 201 }) },
       ],
@@ -326,14 +361,77 @@ describe('bootstrapConfigPr', () => {
     const pr = await bootstrapConfigPr('tok', repo, fetchImpl);
     expect(pr).not.toBeNull();
     expect(pr!.number).toBe(1);
-    expect(writtenConfig).toBe(DEFAULT_CONFIG_TS);
+    expect(writtenConfig).toBe(DEFAULT_CONFIG_JSON);
     // The workflow file pins to the tagged action ref (P1-11), not @main.
     expect(writtenWorkflow).toContain('ravidsrk/frontguard@v0');
     expect(writtenWorkflow).not.toContain('@main');
-    // The config file imports from @frontguard/cli, not the never-published
-    // @frontguard/core.
-    expect(writtenConfig).toContain("from '@frontguard/cli'");
-    expect(writtenConfig).not.toContain('@frontguard/core');
     expect(calls.some((c) => c.url.includes('/pulls'))).toBe(true);
+  });
+
+  it('does not open a PR again that somebody closed, also when its branch was deleted', async () => {
+    const calls: Array<{ url: string; init?: RequestInit }> = [];
+    const fetchImpl = mockFetch(
+      [
+        { match: (u) => u.includes('/pulls?') && u.includes('state=all'), respond: () => new Response('[{"number":1}]') },
+        { match: (u, i) => u.includes('/contents/') && (i?.method ?? 'GET') === 'GET', respond: () => new Response('no', { status: 404 }) },
+        { match: (u) => u.includes('/git/ref/heads/main'), respond: () => new Response('{"object":{"sha":"base"}}') },
+        { match: () => true, respond: () => new Response('{"number":2,"html_url":"x"}', { status: 201 }) },
+      ],
+      calls,
+    );
+    expect(await bootstrapConfigPr('tok', repo, fetchImpl)).toBeNull();
+    expect(calls.filter(({ init }) => (init?.method ?? 'GET') !== 'GET')).toEqual([]);
+  });
+
+  describe('when the branch is left from an attempt that failed', () => {
+    const CONFIG = 'frontguard.config.json';
+    const WORKFLOW = '.github/workflows/frontguard.yml';
+    /** GitHub with a repository whose branch has these files, and these pull requests for it. */
+    function github(onBranch: string[], pulls: string[], message = 'Reference already exists') {
+      const done: string[] = [];
+      const fetchImpl = (async (input: string, init?: RequestInit) => {
+        const url = new URL(input);
+        const method = init?.method ?? 'GET';
+        const file = /\/contents\/(.+)$/.exec(url.pathname)?.[1];
+        const answer = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+        if (file && method === 'GET') {
+          const there = url.searchParams.get('ref') === 'frontguard/bootstrap-config' && onBranch.includes(file);
+          return there ? answer({ sha: 's', content: 'e30=', encoding: 'base64' }) : answer({}, 404);
+        }
+        if (url.pathname.includes('/git/ref/')) return answer({ object: { sha: 'base' } });
+        if (url.pathname.endsWith('/git/refs')) return answer({ message }, 422);
+        if (url.pathname.endsWith('/pulls') && method === 'GET') {
+          expect(url.searchParams.get('head')).toBe('acme:frontguard/bootstrap-config');
+          return answer(url.searchParams.get('state') === 'all' ? pulls.map((state) => ({ number: 1, state })) : []);
+        }
+        done.push(file ?? url.pathname.split('/').at(-1)!);
+        // GitHub refuses to replace a file without its sha.
+        if (file && onBranch.includes(file)) return answer({ message: 'sha was not supplied' }, 422);
+        return answer({ number: 2, html_url: 'x' }, 201);
+      }) as unknown as typeof fetch;
+      return { done, fetchImpl };
+    }
+
+    it.each([
+      [[], [CONFIG, WORKFLOW, 'pulls']],
+      [[CONFIG], [WORKFLOW, 'pulls']],
+      [[CONFIG, WORKFLOW], ['pulls']],
+    ])('goes on where it stopped, with %j there', async (onBranch, expected) => {
+      const { done, fetchImpl } = github(onBranch, []);
+      expect(await bootstrapConfigPr('tok', repo, fetchImpl)).toMatchObject({ number: 2 });
+      expect(done).toEqual(expected);
+    });
+
+    it.each(['open', 'closed'])('leaves a pull request that is %s alone', async (state) => {
+      const { done, fetchImpl } = github([CONFIG], [state]);
+      expect(await bootstrapConfigPr('tok', repo, fetchImpl)).toBeNull();
+      expect(done).toEqual([]);
+    });
+
+    it('still fails when the branch cannot be created for another reason', async () => {
+      const { done, fetchImpl } = github([], [], 'Object does not exist');
+      await expect(bootstrapConfigPr('tok', repo, fetchImpl)).rejects.toThrow('422');
+      expect(done).toEqual([]);
+    });
   });
 });

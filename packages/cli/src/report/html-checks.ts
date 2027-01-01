@@ -10,6 +10,7 @@ import { isHttpUrl } from '../discovery/story-url.js';
 import { formatDeltaPct, formatPerfValue } from '../utils/text.js';
 import { captureName } from './html-shot.js';
 import { badge, escapeHtml, plural, statusIcon } from './html-util.js';
+import { textSnapshotNote } from './verdict.js';
 
 export interface CheckPage {
   id: string;
@@ -44,14 +45,18 @@ function page(id: string, title: string, count: number, intro: string, body: str
   };
 }
 
-const where = (route: string, viewport: number, browser?: string): string =>
-  `<h3><code>${escapeHtml(route)}</code> at ${viewport} px${browser ? `, ${escapeHtml(browser)}` : ''}</h3>`;
+/** The size, the browser and the mode of a check, as far as it has them. */
+const sizeOf = ({ viewport, browser, mode }: { viewport: number; browser?: string; mode?: string }): string =>
+  escapeHtml([`${viewport} px`, browser, mode].filter(Boolean).join(', '));
 
+const where = (row: { route: string } & Parameters<typeof sizeOf>[0]): string => `<h3><code>${escapeHtml(row.route)}</code> at ${sizeOf(row)}</h3>`;
+
+/** A phone shows it as rows of their own. The roles keep it a table for screen readers there. */
 function table(headings: string[], rows: string[][]): string {
-  return `<div class="table-scroll"><table><thead><tr>${headings
-    .map((h) => `<th scope="col">${h}</th>`)
-    .join('')}</tr></thead><tbody>${rows
-    .map((cells) => `<tr>${cells.map((cell) => `<td>${cell}</td>`).join('')}</tr>`)
+  return `<div class="table-scroll" tabindex="0" role="region" aria-label="${headings.join(', ')}"><table role="table"><thead role="rowgroup"><tr role="row">${headings
+    .map((h) => `<th role="columnheader" scope="col">${h}</th>`)
+    .join('')}</tr></thead><tbody role="rowgroup">${rows
+    .map((cells) => `<tr role="row">${cells.map((cell, i) => `<td role="cell" data-label="${headings[i]}">${cell}</td>`).join('')}</tr>`)
     .join('')}</tbody></table></div>`;
 }
 
@@ -62,7 +67,7 @@ function textSnapshots(result: RunResult): CheckPage | null {
   const body = notable.length === 0
     ? '<p>Every text snapshot matches.</p>'
     : `<ul>${notable
-        .map((row) => `<li><strong>${escapeHtml(row.kind)} ${escapeHtml(row.status)}</strong>: <code>${escapeHtml(row.route)}</code> at ${row.viewport} px, ${escapeHtml(row.browser)}${row.excerpt ? `<br>${escapeHtml(row.excerpt)}` : ''}</li>`)
+        .map((row) => `<li><strong>${escapeHtml(textSnapshotNote(row))}</strong>: <code>${escapeHtml(row.route)}</code> at ${sizeOf(row)}${row.excerpt ? `<br>${escapeHtml(row.excerpt)}` : ''}</li>`)
         .join('')}</ul>`;
   return page(
     'text-snapshots',
@@ -77,7 +82,7 @@ function horizontalOverflow(result: RunResult): CheckPage | null {
   const rows = (result.horizontalOverflow ?? []).filter((row) => row.flagged);
   if (rows.length === 0) return null;
   const body = rows
-    .map((row) => `${where(row.route, row.viewport, row.browser)}
+    .map((row) => `${where(row)}
       <p>The page is ${row.scrollWidth} px wide in a ${row.innerWidth} px window.</p>
       <ul>${row.elements
         .map((el) => `<li><code>${escapeHtml(el.selector)}</code> ${el.overflowPx}px past the right edge</li>`)
@@ -92,12 +97,18 @@ function horizontalOverflow(result: RunResult): CheckPage | null {
   );
 }
 
+/** The first few, and how many there are in all: a rule often fails in every row of a list. */
+function elements(targets: string[]): string {
+  const more = targets.length - 5;
+  return targets.slice(0, 5).map((target) => `<code>${escapeHtml(target)}</code>`).join('<br>') + (more > 0 ? `<br>and ${more} more` : '');
+}
+
 function accessibility(result: RunResult): CheckPage | null {
   const audits = (result.accessibility ?? []).filter((r) => r.violations.length > 0);
   if (audits.length === 0) return null;
   const total = audits.reduce((n, r) => n + r.violations.length, 0);
   const body = audits
-    .map((audit) => where(audit.route, audit.viewport) + table(
+    .map((audit) => where(audit) + table(
       ['Impact', 'Rule', 'What to do', 'Element'],
       audit.violations.map((v) => [
         badge(String(v.impact)),
@@ -105,7 +116,7 @@ function accessibility(result: RunResult): CheckPage | null {
           ? `<a href="${escapeHtml(v.helpUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(v.id)}</a>`
           : escapeHtml(v.id),
         escapeHtml(v.help),
-        `<code>${escapeHtml(v.nodes[0]?.target?.join(', ') ?? '')}</code>`,
+        elements(v.nodes.map((node) => node.target?.join(', ') ?? '')),
       ]),
     ))
     .join('\n');
@@ -145,7 +156,7 @@ function thirdPartyScripts(result: RunResult): CheckPage | null {
   const changed = (result.thirdPartyScripts ?? []).filter((t) => t.added.length + t.removed.length > 0);
   if (changed.length === 0) return null;
   const body = changed
-    .map((t) => `${where(t.route, t.viewport)}<ul>${t.added
+    .map((t) => `${where(t)}<ul>${t.added
       .map((o) => `<li><strong>Added</strong> <code>${escapeHtml(o)}</code></li>`)
       .join('')}${t.removed
       .map((o) => `<li><strong>Removed</strong> <code>${escapeHtml(o)}</code></li>`)
@@ -160,8 +171,14 @@ function judgements(result: RunResult): CheckPage | null {
   if (rows.length === 0) return null;
   const body = rows
     .map((j) => {
-      const status = j.error ? 'error' : j.pass ? 'pass' : 'regression';
+      const status = j.skipped ? 'flaky' : j.error ? 'error' : j.pass ? 'pass' : 'regression';
+      const heading = `<h3>${statusIcon(status)} <code>${escapeHtml(j.route.path)}</code> at ${j.viewport} px, ${escapeHtml(j.browser)}${j.mode ? `, ${escapeHtml(j.mode)}` : ''}</h3>
+        `;
       const verdict = j.error ? 'Error' : j.pass ? 'Pass' : 'Fail';
+      // Nobody looked at this page, so there is no verdict and nothing to be confident about.
+      if (j.skipped) {
+        return `${heading}<p>Not judged. The limit of model calls (<code>ai.maxCalls</code>) was reached.</p>`;
+      }
       const issues = j.error
         ? `<p>${escapeHtml(j.error)}</p>`
         : j.issues.length === 0
@@ -169,8 +186,7 @@ function judgements(result: RunResult): CheckPage | null {
           : `<ul>${j.issues
               .map((i) => `<li>${badge(i.severity)} <strong>${escapeHtml(i.category)}</strong> ${escapeHtml(i.description)}${i.suggestion ? `<br>${escapeHtml(i.suggestion)}` : ''}</li>`)
               .join('')}</ul>`;
-      return `<h3>${statusIcon(status)} <code>${escapeHtml(j.route.path)}</code> at ${j.viewport} px, ${escapeHtml(j.browser)}</h3>
-        <p>${verdict}, ${Math.round(j.confidence * 100)}% confident.</p>${issues}`;
+      return `${heading}<p>${verdict}, ${Math.round(j.confidence * 100)}% confident.${j.cropped ? ` The model saw the top ${j.cropped.shownHeight.toLocaleString('en-US')} px of ${j.cropped.pageHeight.toLocaleString('en-US')} px.` : ''}</p>${issues}`;
     })
     .join('\n');
   return page('judgements-section', 'Judge verdicts', rows.length, 'A model’s opinion of each page. Read it as advice.', body);

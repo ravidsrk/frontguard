@@ -5,7 +5,7 @@
  *   run               Run visual regression tests (default)
  *   init              Generate a starter config file
  *   update-baselines  Accept current screenshots as new baselines
- *   review            Accept failing, new, and missing shots one at a time
+ *   review            Accept failing and new shots one at a time
  *   prune-baselines   Remove undeclared shots and unreachable baseline history
  *   ignores           List aged ignore rules and the shots they cover
  *   doctor            Diagnose environment readiness
@@ -13,8 +13,10 @@
  * @module cli/index
  */
 
-import { Command } from 'commander';
-import { configError, configSchema, duplicateBaselineKeyMessage, loadConfig } from '../core/config.js';
+import chalk from 'chalk';
+import { Command, CommanderError, Option } from 'commander';
+import { isHttpUrl } from '../discovery/story-url.js';
+import { configError, configSchema, duplicateBaselineKeyMessage, loadConfig, loadConfigOr } from '../core/config.js';
 import { runPipeline, runJudgePipeline, updateBaselines } from '../core/pipeline.js';
 import { SetupError } from '../core/pipeline-errors.js';
 import {
@@ -23,26 +25,33 @@ import {
   listInstalledPlugins,
   resolvePackageName,
   detectPackageManager,
+  PLUGIN_PREFIX,
 } from '../core/plugin-registry.js';
-import { runDoctor } from './doctor.js';
+import { loadDoctor } from './load-doctor.js';
 import { loadPruneBaselines } from './load-prune.js';
 import { collectAgedIgnores, formatAgedIgnores } from './aged-ignores.js';
-import { runInit } from './init.js';
+import { loadInit } from './load-init.js';
 import { loadGuide } from './load-guide.js';
 import { maybeRunInDocker } from './run.js';
-import { comparisonExitCode, runExitCode } from './exit-code.js';
+import { comparisonExitCode } from './exit-code.js';
 import { baselineWriteBlockReason } from './baseline-confirm.js';
 import { loadReview } from './load-review.js';
+import { stoppable } from './stop.js';
 import { parseThresholdRatio } from './threshold.js';
 import { sendTelemetry, isTelemetryEnabled, type TelemetryEvent } from '../utils/telemetry.js';
 import { ConsoleReporter } from '../report/console.js';
 import { HTMLReporter } from '../report/html.js';
-import { createReporter } from '../report/factory.js';
-import { sharedError, verdict } from '../report/verdict.js';
+import { comparedAddress, comparedRunner } from '../discovery/capture-runner.js';
+import { entriesNamed, routeNames } from '../discovery/page-names.js';
+import { atAddress, inPreview } from '../core/pipeline-plugins.js';
+import { createReporter, reportFailure } from '../report/factory.js';
+import { cutPagesNote, resultExitCode, sharedError, verdict } from '../report/verdict.js';
 import { logger, setLogLevel, setVerbose } from '../utils/logger.js';
+import { knowLogins } from '../utils/known-logins.js';
 import { redact } from '../utils/redact.js';
 import { approveInCiUrl, fromAnotherSystem, isCi } from '../utils/approve.js';
-import { CLI_COMMAND, plural } from '../utils/text.js';
+import { CLI_COMMAND, closest, plural, withoutLogs, rule } from '../utils/text.js';
+import { arePushedByAction, beforePush, pushCommand } from '../storage/baseline-state.js';
 import { FixPatternDB } from '../storage/fix-patterns.js';
 import {
   applyAlertThreshold,
@@ -51,76 +60,121 @@ import {
   runPollingLoop,
   readRecentHistory,
   formatHistoryTable,
-  resolveMonitorUrls,
+  resolveMonitorRoutes,
 } from '../plugins/monitor.js';
-import type { FrontguardConfig, BrowserEngine } from '../core/types.js';
+import type { FrontguardConfig, BrowserEngine, RouteEntry } from '../core/types.js';
 import { realpathSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { failureBefore, unfinishedHook } from '../core/plugins.js';
 import { CLI_VERSION as VERSION } from '../version.js';
 
 // Global error handlers (operational/uncaught errors exit 2, never 1)
 process.on('unhandledRejection', (reason) => {
   const msg = reason instanceof Error ? reason.message : String(reason);
-  console.error('[frontguard] Unhandled promise rejection:', redact(msg));
+  console.error('[frontguard] Unhandled promise rejection:', withoutLogs(redact(msg)));
   process.exitCode = 2;
 });
 
+// `frontguard run | head` stops reading. The run goes on, and its exit code still counts.
+for (const stream of [process.stdout, process.stderr]) {
+  stream.on('error', (error: NodeJS.ErrnoException) => {
+    if (error.code !== 'EPIPE') throw error;
+  });
+}
+
 process.on('uncaughtException', (error) => {
-  console.error('[frontguard] Uncaught exception:', redact(error.message));
+  console.error('[frontguard] Uncaught exception:', withoutLogs(redact(error.message)));
   process.exit(2);
 });
+
+// ---------------------------------------------------------------------------
+// What a signal prints
+// ---------------------------------------------------------------------------
+
+const STOPPED = 'Stopped before the end.';
+const STOPPED_RUN = `${STOPPED} The last report stays as it was.`;
+const STOPPED_SAVE = `${STOPPED} If no line above says that baselines were saved, none were.`;
 
 // ---------------------------------------------------------------------------
 // Config Builder (merges CLI opts with config file)
 // ---------------------------------------------------------------------------
 
+function oneOf(flag: string, value: unknown, allowed: readonly string[]): void {
+  if (value === undefined || allowed.includes(value as string)) return;
+  const names = allowed.map((name) => `"${name}"`).join(' or ');
+  throw new SetupError(`Invalid ${flag} value "${String(value)}": expected ${names}`);
+}
+
+function wholeNumber(flag: string, value: unknown, min = 1): number | undefined {
+  if (value === undefined) return undefined;
+  if (/^\d+$/.test(String(value).trim()) && Number(value) >= min) return Number(value);
+  throw new SetupError(`Invalid ${flag} value "${String(value)}": expected a whole number of ${min} or more`);
+}
+
+/** The ratio of `--threshold`, with a warning when somebody may have meant a percentage. */
+function thresholdOf(raw: string, unless = ''): number {
+  const { ratio, legacyPercentage } = parseThresholdRatio(raw);
+  if (legacyPercentage) logger.warn(`Threshold percentage syntax (${raw}) is deprecated; use the ratio ${ratio}.`);
+  // Its help said "percentage (0-100)" in version 0.2.2.
+  else if (ratio >= 0.5) logger.warn(`--threshold ${raw} lets ${Number((ratio * 100).toPrecision(6))}% of a page change${unless}. For ${ratio}%, write ${Number((ratio / 100).toPrecision(6))}.`);
+  return ratio;
+}
+
 export async function buildConfig(
   opts: Record<string, unknown>,
 ): Promise<FrontguardConfig> {
-  // Load base config from file (or defaults)
-  let config: FrontguardConfig;
-  try {
-    config = await loadConfig(opts.config as string | undefined);
-  } catch (err) {
-    const noConfigFound =
-      !opts.config &&
-      err instanceof Error &&
-      err.message.startsWith('No Frontguard config found.');
-    // A URL or a finished report can replace an absent config, but must never
-    // mask a config that exists and failed to load or validate.
-    if ((opts.url || opts.hasReport) && noConfigFound) {
-      config = {
-        version: 1,
-        baseUrl: (opts.url as string | undefined) ?? 'http://localhost:3000',
-        viewports: [375, 768, 1440],
-        browsers: ['chromium'],
-        threshold: 0.1,
-        ignore: [],
-        smartRender: true,
-        workers: 4,
-        pageTimeout: 30_000,
-        maxHeight: 5_000,
-        outputDir: './frontguard-report',
-      };
-    } else {
-      throw err;
-    }
+  // A misspelled choice must not run something else.
+  oneOf('--mode', opts.mode, ['compare', 'judge']);
+  oneOf('--output', opts.output, ['console', 'json']);
+
+  // The config is not to blame for these. There may be none.
+  if (opts.url && !isHttpUrl(String(opts.url))) {
+    throw new SetupError(`Invalid --url value "${String(opts.url)}": expected a full address, such as https://example.com`);
   }
+  for (const browser of opts.browsers ? String(opts.browsers).replace(/,\s*$/, '').split(',') : []) {
+    oneOf('--browsers', browser.trim(), ['chromium', 'firefox', 'webkit']);
+  }
+
+  // Load base config from file (or defaults). A finished report can replace an absent one too.
+  let config = await loadConfigOr(opts.config as string | undefined, ((opts.url || opts.previewUrl) as string | undefined) || (opts.hasReport ? 'http://localhost:3000' : undefined));
 
   // Merge CLI overrides
 
-  if (opts.url && typeof opts.url === 'string') {
-    config.baseUrl = opts.url;
+  const pages = typeof opts.routes === 'string' && opts.routes
+    ? opts.routes.split(',').map((r) => r.trim()).filter(Boolean)
+    : undefined;
+  const previewUrl = typeof opts.previewUrl === 'string' ? opts.previewUrl : '';
+  const url = typeof opts.url === 'string' && opts.url ? opts.url : previewUrl;
+  if (url && (url === opts.url || !comparedRunner(pages ? { ...config, routes: pages } : config))) {
+    // Unlike --url, a preview is another copy of the app in the config, so the page is at the same place in it.
+    config = atAddress(config, url === opts.url ? url : inPreview(url, config.baseUrl));
     config.explicitBaseUrl = true;
+  } else if (url) {
+    logger.info(`Not using the preview at ${url}: your config compares stories, and those are at ${comparedAddress(config)}`);
   }
 
-  if (opts.routes && typeof opts.routes === 'string') {
-    config.routes = opts.routes
-      .split(',')
-      .map((r: string) => r.trim())
-      .filter(Boolean);
+  if (pages) {
+    const listed = config.routes ?? [];
+    const picked = pages.flatMap((page): { entry: RouteEntry; name?: string }[] => {
+      // The settings of a page belong to its baseline, so picking the page keeps them.
+      const entries = entriesNamed(listed, page, config.baseUrl);
+      return entries.length > 0 ? entries : [{ entry: page }];
+    });
+    config.routes = picked.map(({ entry }) => entry);
+    config.somePages = true;
+    config.unlisted = picked.flatMap(({ entry, name }) => (name === undefined && typeof entry === 'string' ? [entry] : []));
+    const wrong = config.unlisted.find((entry) => !entry.startsWith('/'));
+    if (wrong) throw new SetupError(`Invalid --routes value "${wrong}": expected a path, such as /pricing`);
+    const names = routeNames(config.routes, config.baseUrl);
+    if (picked.some(({ name }, i) => name !== undefined && name !== names[i])) {
+      throw new SetupError('Only a token tells some of these pages apart, so --routes cannot pick one of them. List all of them.');
+    }
   }
+
+  // Stories have an address of their own, which wins over baseUrl.
+  const runner = config.explicitBaseUrl ? comparedRunner(config) : null;
+  if (runner && config[runner]?.url) config[runner].url = config.baseUrl;
 
   if (opts.viewports && typeof opts.viewports === 'string') {
     const rawViewports = opts.viewports
@@ -142,13 +196,7 @@ export async function buildConfig(
   }
 
   if (opts.threshold && typeof opts.threshold === 'string') {
-    const parsed = parseThresholdRatio(opts.threshold);
-    config.threshold = parsed.ratio;
-    if (parsed.legacyPercentage) {
-      logger.warn(
-        `Threshold percentage syntax (${opts.threshold}) is deprecated; use the ratio ${parsed.ratio}.`,
-      );
-    }
+    config.threshold = thresholdOf(opts.threshold, ', unless the change is packed into one spot');
   }
 
   if (opts.generateFixes) {
@@ -159,6 +207,10 @@ export async function buildConfig(
     config.generateFixes = true; // verification implies generation
     config.verifyFixes = true;
   }
+  // A save makes no fixes, so there a setting in the config says nothing.
+  if ((opts.generateFixes || opts.verifyFixes || (opts.isRun && (config.generateFixes || config.verifyFixes))) && !config.ai) {
+    logger.warn('No fixes: they need a model. Add ai with a provider to your config, such as ai: { provider: "anthropic" }.');
+  }
 
   if (opts.fixSandbox !== undefined) {
     if (opts.fixSandbox !== 'local' && opts.fixSandbox !== 'daytona') {
@@ -168,11 +220,12 @@ export async function buildConfig(
   }
 
   if (opts.redactSensitive === true) {
-    config.redactSensitive = true;
+    // Selectors in the config come on top of what is found without them.
+    config.redactSensitive ||= true;
   }
 
   if (opts.waitForStability === true) {
-    config.waitForStability = config.waitForStability ?? true;
+    config.waitForStability ||= true;
   }
 
   if (opts.colorScheme !== undefined) {
@@ -180,6 +233,9 @@ export async function buildConfig(
       throw new SetupError(`Invalid --color-scheme value "${String(opts.colorScheme)}": expected "light" or "dark"`);
     }
     config.colorScheme = opts.colorScheme;
+    if (Object.values(config.modes ?? {}).some((mode) => mode.colorScheme)) {
+      logger.warn(`--color-scheme ${opts.colorScheme} changes nothing where a mode of your config sets a color scheme.`);
+    }
   }
 
   if (opts.freezeTime !== undefined && opts.freezeTime !== false) {
@@ -187,7 +243,11 @@ export async function buildConfig(
       config.freezeTime = opts.freezeTime;
     } else if (typeof opts.freezeTime === 'string') {
       const trimmed = opts.freezeTime.trim();
-      config.freezeTime = /^\d+$/.test(trimmed) ? Number(trimmed) : trimmed;
+      const isNumber = /^\d+$/.test(trimmed);
+      if (!isNumber && Number.isNaN(Date.parse(trimmed))) {
+        throw new SetupError(`Invalid --freeze-time value "${opts.freezeTime}": expected a date, such as 2025-01-01, or milliseconds since 1970`);
+      }
+      config.freezeTime = isNumber ? Number(trimmed) : trimmed;
     }
   }
 
@@ -196,15 +256,13 @@ export async function buildConfig(
       config.seedRandom = opts.seedRandom;
     } else if (typeof opts.seedRandom === 'string') {
       const num = Number(opts.seedRandom.trim());
+      if (Number.isNaN(num)) logger.warn(`--seed-random "${opts.seedRandom}" is not a number. The default seed is used.`);
       config.seedRandom = Number.isNaN(num) ? true : num;
     }
   }
 
-  // smartRender also freezes animations and waits for fonts. This flag only
-  // skips route filtering, so a full capture still matches a normal baseline.
-  if (opts.allRoutes === true) {
-    config.includeAllRoutes = true;
-  }
+  if (opts.onlyChanged === true) config.onlyChanged = true;
+  if (opts.allRoutes === true) config.includeAllRoutes = true;
 
   if (opts.blockUrls !== undefined) {
     if (Array.isArray(opts.blockUrls)) {
@@ -245,11 +303,38 @@ export async function buildConfig(
 // Error Handling
 // ---------------------------------------------------------------------------
 
+async function undoBaselines(configPath?: string): Promise<void> {
+  const config = await loadConfig(configPath).catch((err: unknown) => {
+    // Without a config there is no `project` either.
+    if (!configPath && err instanceof Error && err.message.startsWith('No Frontguard config found.')) return undefined;
+    throw err;
+  });
+  const { undoLastBaselines } = await loadPruneBaselines();
+  const undone = await undoLastBaselines(process.cwd(), undefined, config?.project);
+  if (!undone) {
+    logger.info('There is no saved baseline to take back.');
+    return;
+  }
+  const shown = undone.files.filter((file) => file.endsWith('.png'));
+  const gone = new Set(undone.removed);
+  const removed = shown.filter((file) => gone.has(file)).length;
+  const what = [
+    removed < shown.length && `${plural(shown.length - removed, 'screenshot')} changed back`,
+    removed > 0 && `${plural(removed, 'screenshot')} removed, because that save had added ${removed === 1 ? 'it' : 'them'}`,
+  ].filter(Boolean).join(', ');
+  logger.info(`Took back “${undone.subject}” of ${undone.date}${what ? `. ${what}:` : '.'}`);
+  for (const file of shown.slice(0, 10)) logger.info(`  ${file}${gone.has(file) ? ' (removed)' : ''}`);
+  if (shown.length > 10) logger.info(`  and ${shown.length - 10} more`);
+  logger.info(`${beforePush(undefined, '  ')}If you had shared them, share this too: ${pushCommand()}`);
+}
+
 function formatFatalError(err: unknown): string {
   const error = err instanceof Error ? err : new Error(String(err));
-  const lines = redact(error.message).split('\n');
-  if (process.env.FRONTGUARD_DEBUG === '1' || process.env.DEBUG) {
+  const debug = process.env.FRONTGUARD_DEBUG === '1' || process.env.DEBUG;
+  const lines = redact(debug ? error.message : withoutLogs(error.message)).split('\n');
+  if (debug) {
     lines.push('', ...redact(error.stack ?? '(no stack)').split('\n'));
+    for (let { cause } = error; cause instanceof Error; { cause } = cause) lines.push(...redact(`Caused by ${cause.stack ?? cause.message}`).split('\n'));
   } else if (!('isSetup' in error)) {
     lines.push('Set FRONTGUARD_DEBUG=1 for the full stack trace.');
   }
@@ -269,13 +354,27 @@ export async function main(argv?: string[]): Promise<number> {
     return dockerExit;
   }
 
-  const program = new Command();
+  // See https://no-color.org. Chalk knows the option by itself, but not the variable.
+  if (process.env.NO_COLOR || argv?.includes('--no-color')) chalk.level = 0;
+
+  // Set before the commands are added, because they copy it.
+  const program = new Command().exitOverride();
 
   program
     .name('frontguard')
     .description('Local visual regression testing with reviewed git baselines and optional model-assisted analysis')
     .version(VERSION)
-    .option('--no-telemetry', 'Disable anonymous usage telemetry');
+    .option('--no-telemetry', 'Disable anonymous usage telemetry')
+    .option('--no-color', 'Print without colors, as NO_COLOR=1 does')
+    .hook('preAction', (_program, command) => {
+      // Without the value, something else would be checked than what was asked for.
+      const empty = command.options.find((option) => [command.getOptionValue(option.attributeName())].flat().includes(''));
+      if (!empty) return;
+      const reason = `${empty.long} is empty. If its value comes from a variable, that one is not set.`;
+      // A run has to say so on the pull request too.
+      if (command.name() !== 'run') command.error(reason);
+      process.env.FRONTGUARD_REFUSED = reason;
+    });
 
   /** Reads `telemetry` from config if present; fails closed to `false` on unreadable config. */
   const readTelemetryConfig = async (configPath?: string): Promise<boolean | undefined> => {
@@ -318,12 +417,14 @@ export async function main(argv?: string[]): Promise<number> {
     .option('-o, --output <format>', 'Output format: console, json', 'console')
     .option('-t, --threshold <ratio>', 'Changed-pixel ratio from 0 to 1 (0.01 = 1%)')
     .option('--verbose', 'Also print what each stage is doing')
-    .option('--debug', 'Debug output (includes Playwright traces)')
+    .option('--debug', 'Debug output')
     .option('--update-baselines', 'Accept current screenshots as new baselines')
-    .option('--all-routes', 'Render every discovered route. Skips smartFilter for this run and leaves animation freeze and font waiting on.')
+    .addOption(new Option('--preview-url <url>', 'Address of a preview of the app. Unlike --url, it does not replace the address of stories').hideHelp())
+    .option('--only-changed', 'Skip pages that your changed files do not seem to reach. Faster, but it can miss a change')
+    .option('--all-routes', 'Check every page. This is the default, and wins over --only-changed and onlyChanged')
     .option(
       '--confirm-baselines',
-      'Human confirmation required with --update-baselines. Judge mode and an advisory caption cannot set this. An agent setting confirm_reviewed: true is not a human review.',
+      'Needed with --update-baselines: you have looked at the changes and want to keep them. An agent must not set this by itself.',
     )
     .option('--generate-fixes', 'Generate AI-powered CSS fixes for regressions (requires AI)')
     .option('--verify-fixes', 'Verify generated fixes in a sandbox (implies --generate-fixes)')
@@ -345,6 +446,7 @@ export async function main(argv?: string[]): Promise<number> {
         writing: opts.updateBaselines === true,
         confirmBaselines: opts.confirmBaselines === true,
         judgeMode: opts.mode === 'judge',
+        command: 'run --update-baselines',
       });
       if (writeBlock) {
         logger.error(writeBlock);
@@ -356,6 +458,9 @@ export async function main(argv?: string[]): Promise<number> {
       // prevents an unreadable `telemetry: false` config from leaking an event.
       let telemetryConfig: boolean | undefined = false;
       try {
+        // The Action refused one of its inputs, or an option is empty. The run ends here, so that the pull request hears of it.
+        if (process.env.FRONTGUARD_REFUSED) throw new SetupError(process.env.FRONTGUARD_REFUSED);
+
         // Set log level
         if (opts.debug) {
           setLogLevel('debug');
@@ -363,18 +468,19 @@ export async function main(argv?: string[]): Promise<number> {
           setVerbose(true);
         }
 
-        // Load and merge config
-        const config = await buildConfig(opts);
-        telemetryConfig = config.telemetry;
+        const rp = await createReporter(opts.output);
+        // Standard output is only the JSON, also when the config or a plugin prints something.
+        if (opts.output === 'json') console.log = console.info = console.error;
 
-        // Create reporter
-        const rp = createReporter(opts.output);
+        // Load and merge config
+        const config = await buildConfig({ ...opts, isRun: !opts.updateBaselines });
+        telemetryConfig = config.telemetry;
 
         // Update baselines mode
         if (opts.updateBaselines) {
-          await updateBaselines(config, new HTMLReporter(rp));
+          await stoppable(STOPPED_SAVE, () => updateBaselines(config, new HTMLReporter(rp)));
           if (opts.output === 'json') {
-            logger.info('Baselines saved. Share them with CI: git push origin frontguard-baselines');
+            logger.info(`Baselines saved. ${arePushedByAction() ? 'The Action pushes them next.' : `${beforePush(undefined, '  ')}Share them with CI: ${pushCommand()}`}`);
           }
           exitCode = 0;
           return;
@@ -385,7 +491,7 @@ export async function main(argv?: string[]): Promise<number> {
           if (!opts.experimental) {
             logger.error(
               '⚠️  Judge mode is experimental. Re-run with --experimental to enable it:\n' +
-                '    frontguard run --mode judge --experimental',
+                `    ${CLI_COMMAND} run --mode judge --experimental`,
             );
             exitCode = 2;
             return;
@@ -399,10 +505,10 @@ export async function main(argv?: string[]): Promise<number> {
             return;
           }
           logger.warn(
-            '🧪 Judge mode (experimental): model notes are advisory and do not change the exit code. ' +
+            'Judge mode (experimental): model notes are advisory and do not change the exit code. ' +
               'Pixel comparison is the only pass/fail path. This mode does not read baselines.',
           );
-          const judgeResult = await runJudgePipeline(config, rp);
+          const judgeResult = await stoppable(STOPPED, () => runJudgePipeline(config, rp));
           const js = judgeResult.summary;
           const judgements = judgeResult.judgements ?? [];
           const withNotes = judgements.filter(
@@ -413,13 +519,13 @@ export async function main(argv?: string[]): Promise<number> {
           ).length;
           const skipped = judgements.filter((judgement) => judgement.skipped).length;
           logger.info('');
-          logger.info('─'.repeat(60));
+          logger.info(rule());
           logger.info(
             `Judge notes: ${js.total} reviewed, ${withoutNotes} without notes, ` +
               `${withNotes} with notes, ${js.errors} errors` +
               (skipped > 0 ? `, ${skipped} skipped (ai.maxCalls)` : ''),
           );
-          logger.info('─'.repeat(60));
+          logger.info(rule());
           exitCode = comparisonExitCode(js);
           if (exitCode === 2) {
             logger.error('Design evaluation could not complete');
@@ -430,8 +536,8 @@ export async function main(argv?: string[]): Promise<number> {
         }
 
         // Run the pipeline
-        logger.info(`Running Frontguard against ${config.baseUrl}`);
-        const result = await runPipeline(config, new HTMLReporter(rp));
+        logger.info(`Running Frontguard against ${comparedAddress(config)}`);
+        const result = await stoppable(STOPPED_RUN, () => runPipeline(config, new HTMLReporter(rp)));
 
         const { summary } = result;
         // The console reporter has already printed the results. With JSON on
@@ -447,17 +553,16 @@ export async function main(argv?: string[]): Promise<number> {
               `${summary.errors} errors in ${result.timing.total}ms`,
           );
           logger.info(`Report: ${config.outputDir}/report.html`);
+          const cut = cutPagesNote(result);
+          if (cut) logger.warn(cut);
         }
 
         // Exit code
-        exitCode = runExitCode(
-          summary,
-          result.fingerprintCheck,
-          summary.regressions,
-          result.perfBudgetFailed === true,
-        );
+        exitCode = resultExitCode(result);
         if (result.fingerprintCheck?.strictFailure) {
           logger.error(`${verdict(result)}. Your config has fingerprint: 'strict', so this run does not count.`);
+        } else if (result.accessibilityFailure && summary.errors === 0) {
+          logger.error(result.accessibilityFailure);
         } else if (exitCode === 2) {
           const reason = summarise ? sharedError(result) : undefined;
           logger.error(reason?.replace(/\n/g, '\n    ') ?? 'Visual comparison could not complete');
@@ -489,6 +594,7 @@ export async function main(argv?: string[]): Promise<number> {
       } catch (err) {
         logger.error(formatFatalError(err));
         exitCode = 2;
+        if (opts.mode !== 'judge' && !(err as { isReported?: boolean }).isReported) await reportFailure(formatFatalError(err).replace(/\n {4}/g, '\n'));
         await emitTelemetry(
           {
             command: 'run',
@@ -509,13 +615,15 @@ export async function main(argv?: string[]): Promise<number> {
     .description('Generate a starter Frontguard config file')
     .option('--format <format>', 'Config format: ts, js, json', 'ts')
     .option('-y, --yes', 'Skip prompts and use defaults (CI-friendly)')
-    .option('--ci', 'Also generate a GitHub Actions workflow at .github/workflows/frontguard.yml')
+    .option('--ci', 'Also generate a GitHub Actions workflow in .github/workflows')
     .option('--storybook', 'Force-emit a Storybook-aware config (auto-detected when .storybook/main.* exists)')
     .option('--no-storybook', 'Skip Storybook scaffolding even when .storybook/main.* is present')
-    .option('--storybook-url <url>', 'Storybook URL to scaffold against', 'http://localhost:6006')
+    .option('--storybook-url <url>', 'Address of your Storybook, also when it is not found. Without it, the port in your storybook script, or else 6006')
     .action(async (opts) => {
       try {
-        const result = runInit({
+        oneOf('--format', opts.format, ['ts', 'js', 'json']);
+        const { runInit } = await loadInit();
+        const result = await runInit({
           cwd: process.cwd(),
           format: opts.format as 'ts' | 'js' | 'json',
           yes: opts.yes as boolean | undefined,
@@ -544,15 +652,16 @@ export async function main(argv?: string[]): Promise<number> {
     .description('Accept current screenshots as new baselines')
     .option(
       '--confirm-baselines',
-      'Human confirmation required before writing baselines. Judge mode and an advisory caption cannot set this. An agent setting confirm_reviewed: true is not a human review.',
+      'Needed to save: you have looked at the pages and want to keep them. An agent must not set this by itself.',
     )
+    .option('--undo', 'Take back the last save. Run it again to go one save further back.')
     .option('--mode <mode>', 'Run mode. judge cannot be combined with a baseline write.')
     .option('-u, --url <url>', 'Base URL to test')
     .option('-r, --routes <routes>', 'Comma-separated routes')
     .option('-v, --viewports <vp>', 'Comma-separated viewport widths')
     .option('-b, --browsers <br>', 'Comma-separated browsers')
     .option('-c, --config <path>', 'Config file path')
-    .option('--all-routes', 'Render every discovered route')
+    .option('--all-routes', 'Save every page. This is always so')
     .option('--docker', 'Run inside the repository-source renderer image')
     .option('--redact-sensitive', 'Mask password/credit-card/sensitive inputs before screenshot capture')
     .option('--wait-for-stability', 'Wait for consecutive frames to converge before screenshot capture')
@@ -563,10 +672,12 @@ export async function main(argv?: string[]): Promise<number> {
     .option('--verbose', 'Also print what each stage is doing')
     .option('--debug', 'Debug output')
     .action(async (opts) => {
-      const writeBlock = baselineWriteBlockReason({
+      const part = opts.undo && ['routes', 'viewports', 'browsers'].find((name) => opts[name]);
+      const writeBlock = !part && baselineWriteBlockReason({
         writing: true,
         confirmBaselines: opts.confirmBaselines === true,
         judgeMode: opts.mode === 'judge',
+        command: opts.undo ? 'update-baselines --undo' : 'update-baselines',
       });
       if (writeBlock) {
         logger.error(writeBlock);
@@ -581,9 +692,16 @@ export async function main(argv?: string[]): Promise<number> {
           setVerbose(true);
         }
 
+        if (opts.undo) {
+          if (part) throw new SetupError(`--undo takes back the whole last save. It does not work with --${part}`);
+          await undoBaselines(opts.config);
+          exitCode = 0;
+          return;
+        }
+
         const config = await buildConfig(opts);
         // Write the report too, so there is a way to look at what was just accepted.
-        await updateBaselines(config, new HTMLReporter(new ConsoleReporter()));
+        await stoppable(STOPPED_SAVE, () => updateBaselines(config, new HTMLReporter(new ConsoleReporter())));
         exitCode = 0;
       } catch (err) {
         logger.error(formatFatalError(err));
@@ -621,19 +739,23 @@ export async function main(argv?: string[]): Promise<number> {
   program
     .command('prune-baselines')
     .description(
-      'Remove baseline shots the full config no longer declares, and drop orphan history that is not a merge-base ancestor. Dry run unless --apply is set.',
+      'Remove baseline shots the full config no longer declares, or whose pages answer 404, and drop orphan history that is not a merge-base ancestor. Dry run unless --apply is set.',
     )
     .option('--apply', 'Rewrite frontguard-baselines. The default prints the plan and writes nothing.')
     .option('-c, --config <path>', 'Config file path')
+    .option('--confirm-gone', 'A person checked that the pages are gone on purpose. Needed without routes in the config when most pages are gone, and when it is not known whether they are of another branch')
+    .option('-u, --url <url>', 'Address of your app. Without routes in the config, it is asked which pages are gone')
     .option('-r, --routes <routes>', 'Refused. A route filter does not see every baseline.')
     .option('--shard <shard>', 'Refused. A shard does not see every baseline.')
-    .action(async (opts: { apply?: boolean; config?: string; routes?: string; shard?: string }) => {
+    .action(async (opts: { apply?: boolean; confirmGone?: boolean; config?: string; url?: string; routes?: string; shard?: string }) => {
       try {
         const { runPruneBaselines } = await loadPruneBaselines();
         exitCode = await runPruneBaselines({
           cwd: process.cwd(),
           apply: opts.apply === true,
+          confirmGone: opts.confirmGone === true,
           configPath: opts.config,
+          ...(opts.url ? { url: opts.url } : {}),
           routesFlag: opts.routes,
           shardFlag: opts.shard,
         });
@@ -652,10 +774,10 @@ export async function main(argv?: string[]): Promise<number> {
     .description(
       'List ignore rules older than --older-than days, and the shots they cover. Does not remove a rule.',
     )
-    .option('--older-than <days>', 'List rules strictly older than this many days')
+    .option('--older-than <days>', 'List rules strictly older than this many days', '90')
     .option('-c, --config <path>', 'Config file path')
-    .action(async (opts: { olderThan?: string; config?: string }) => {
-      const rawDays = typeof opts.olderThan === 'string' ? opts.olderThan.trim() : '';
+    .action(async (opts: { olderThan: string; config?: string }) => {
+      const rawDays = opts.olderThan.trim();
       if (!/^\d+$/.test(rawDays)) {
         logger.error('--older-than must be a whole number of days');
         exitCode = 2;
@@ -682,6 +804,7 @@ export async function main(argv?: string[]): Promise<number> {
     .description('Diagnose environment readiness (Node, Playwright, browsers, config, git)')
     .action(async () => {
       try {
+        const { runDoctor } = await loadDoctor();
         exitCode = await runDoctor(process.cwd());
         await emitTelemetry({ command: 'doctor', version: VERSION }, await readTelemetryConfig());
       } catch (err) {
@@ -714,14 +837,14 @@ export async function main(argv?: string[]): Promise<number> {
         if (opts.debug) setLogLevel('debug');
         else if (opts.verbose) setVerbose(true);
 
+        const limit = wholeNumber('--limit', opts.limit) ?? 20;
         let telemetryConfig: boolean | undefined;
 
         // ----- --history: print stored history and exit (no checks) -----
         if (opts.history) {
           const historyDir = opts.historyDir as string;
-          const limit = Math.max(1, parseInt(opts.limit as string, 10) || 20);
           const records = readRecentHistory(historyDir, limit);
-          logger.info(`📜 Recent monitoring history (${historyDir}):`);
+          logger.info(`Recent monitoring history (${historyDir}):`);
           // Print the table to stdout so it can be piped/captured cleanly.
           console.log(formatHistoryTable(records));
           telemetryConfig = await readTelemetryConfig(opts.config as string | undefined);
@@ -730,24 +853,24 @@ export async function main(argv?: string[]): Promise<number> {
           return;
         }
 
+        const intervalMin = wholeNumber('--interval', opts.interval, 0) || undefined; // 0 runs once
         const urls = typeof opts.url === 'string'
           ? opts.url.split(',').map((u: string) => u.trim()).filter(Boolean)
           : undefined;
 
-        const parsedThreshold =
-          typeof opts.threshold === 'string' ? parseThresholdRatio(opts.threshold) : undefined;
-        if (parsedThreshold?.legacyPercentage) {
-          logger.warn(
-            `Threshold percentage syntax (${opts.threshold}) is deprecated; use the ratio ${parsedThreshold.ratio}.`,
-          );
+        if (opts.webhook && !isHttpUrl(opts.webhook as string)) {
+          throw new SetupError('Invalid --webhook value: expected a full address, such as https://example.com/alerts');
         }
+        const ownThreshold = typeof opts.threshold === 'string' ? thresholdOf(opts.threshold) : undefined;
 
         const runOnce = async (): Promise<number> => {
-          const config = await buildConfig({ ...opts, url: urls?.[0] ?? opts.url });
+          const config = await buildConfig({ ...opts, threshold: undefined, url: urls?.[0] ?? opts.url });
           telemetryConfig = config.telemetry;
           // A config that is passed by name brings its own limit.
-          const alertThreshold = parsedThreshold ? parsedThreshold.ratio : (opts.config ? config.threshold : 0.05);
-          const monitorUrls = urls ?? resolveMonitorUrls(config.routes, config.baseUrl);
+          const alertThreshold = ownThreshold ?? (opts.config ? config.threshold : 0.05);
+          const ownLimits = ownThreshold === undefined && Boolean(opts.config);
+          const monitorUrls = urls ?? resolveMonitorRoutes(config.routes, config.baseUrl).map((entry) =>
+            typeof entry === 'string' || ownLimits ? entry : { ...entry, threshold: undefined });
 
           const monitorPlugin = createMonitorPlugin({
             urls: monitorUrls,
@@ -756,6 +879,8 @@ export async function main(argv?: string[]): Promise<number> {
             historyDir: opts.historyDir as string,
           });
           config.threshold = alertThreshold;
+          // A page can break without a change in this project.
+          config.includeAllRoutes = true;
           config.plugins = [
             ...(config.plugins ?? []),
             monitorPlugin,
@@ -765,23 +890,22 @@ export async function main(argv?: string[]): Promise<number> {
           // `review` reads the report, and is how a monitored page gets its first baseline.
           const rp = new HTMLReporter(new ConsoleReporter());
           logger.info(`Monitoring ${plural(monitorUrls.length, 'URL')}…`);
-          const { summary, fingerprintCheck } = await runPipeline(config, rp);
-          const monitorExit = runExitCode(summary, fingerprintCheck);
+          const result = await stoppable(`${STOPPED_RUN} No alert was sent.`, () => runPipeline(config, rp));
+          const monitorExit = resultExitCode(result);
           if (monitorExit === 2) {
-            logger.error('Monitoring comparison could not complete');
-          } else if (monitorExit === 0 && summary.warnings > 0) {
+            logger.error(result.accessibilityFailure ?? 'Monitoring comparison could not complete');
+          } else if (monitorExit === 0 && result.diffs.some(({ status, design }) => status === 'changed' && !design)) {
             logger.info('No alert: every change is within the limit.');
           }
           return monitorExit;
         };
 
-        const intervalMin = opts.interval ? parseInt(opts.interval as string, 10) : null;
         // --watch enters a continuous polling loop. When --interval is also
         // given it sets the watch period; otherwise default to 1 minute.
-        const isLoop = (intervalMin && intervalMin > 0) || Boolean(opts.watch);
+        const isLoop = intervalMin !== undefined || Boolean(opts.watch);
 
         if (isLoop) {
-          const periodMin = intervalMin && intervalMin > 0 ? intervalMin : 1;
+          const periodMin = intervalMin ?? 1;
           const intervalMs = periodMin * 60_000;
           const mode = opts.watch ? 'watch' : 'daemon';
           logger.info(
@@ -789,11 +913,14 @@ export async function main(argv?: string[]): Promise<number> {
           );
 
           const ct = createPollingController();
+          let isChecking = false;
 
           // ----- Graceful shutdown on SIGINT/SIGTERM -----
           const onSignal = (signal: NodeJS.Signals): void => {
+            // During a check, the check ends the process.
+            if (isChecking) return;
             logger.newline();
-            logger.info(`Received ${signal} — shutting down monitor after current iteration…`);
+            logger.debug(`Received ${signal}`);
             ct.stop();
           };
           const sigintHandler = (): void => onSignal('SIGINT');
@@ -805,7 +932,8 @@ export async function main(argv?: string[]): Promise<number> {
             await runPollingLoop(ct, {
               intervalMs,
               iterate: async () => {
-                await runOnce();
+                isChecking = true;
+                await runOnce().finally(() => { isChecking = false; });
               },
               onError: (err) =>
                 logger.error(
@@ -817,7 +945,7 @@ export async function main(argv?: string[]): Promise<number> {
             process.removeListener('SIGTERM', sigtermHandler);
           }
 
-          logger.info('👋 Monitor stopped.');
+          logger.info('Monitor stopped.');
           exitCode = 0;
         } else {
           exitCode = await runOnce();
@@ -851,35 +979,31 @@ export async function main(argv?: string[]): Promise<number> {
     }
   };
 
-  program
-    .command('accept-fix <id>')
-    .description('Mark a suggested fix as accepted (improves future suggestions)')
-    .action(async (id: string) => {
-      await withPatternDB((db) => {
-        const found = db.setAccepted(id, true);
-        if (found) {
-          logger.info(`✅ Fix ${id} marked as accepted`);
-          return 0;
-        }
-        logger.error(`No fix pattern found with id ${id}`);
+  const judgeFix = (id: string, accepted: boolean): Promise<void> =>
+    withPatternDB((db) => {
+      const ids = db.matchIds(id);
+      if (ids.length !== 1) {
+        logger.error(
+          ids.length > 1
+            ? `More than one suggested fix starts with ${id}. Type more of its name.`
+            : `There is no suggested fix ${id}. The report names each one, and export-patterns lists them all.`,
+        );
         return 1;
-      });
+      }
+      db.setAccepted(ids[0]!, accepted);
+      logger.info(`Recorded fix ${id} as ${accepted ? 'good' : 'bad'}.`);
+      return 0;
     });
 
   program
+    .command('accept-fix <id>')
+    .description('Record a suggested fix as good. The report shows the id')
+    .action((id: string) => judgeFix(id, true));
+
+  program
     .command('reject-fix <id>')
-    .description('Mark a suggested fix as rejected (negative training signal)')
-    .action(async (id: string) => {
-      await withPatternDB((db) => {
-        const found = db.setAccepted(id, false);
-        if (found) {
-          logger.info(`🚫 Fix ${id} marked as rejected`);
-          return 0;
-        }
-        logger.error(`No fix pattern found with id ${id}`);
-        return 1;
-      });
-    });
+    .description('Record a suggested fix as bad. The report shows the id')
+    .action((id: string) => judgeFix(id, false));
 
   program
     .command('export-patterns')
@@ -917,7 +1041,7 @@ export async function main(argv?: string[]): Promise<number> {
         const target = resolvePackageName(name);
         logger.info(`Installing ${target} with ${pm}…`);
         const { packageName } = await installPlugin(name, { pm });
-        logger.info(`✅ Installed ${packageName}`);
+        logger.info(`Installed ${packageName}`);
         logger.info(
           `Add it to your config:\n` +
             `  import plugin from '${packageName}';\n` +
@@ -941,7 +1065,7 @@ export async function main(argv?: string[]): Promise<number> {
     .action(async (name: string) => {
       try {
         const { packageName } = await uninstallPlugin(name);
-        logger.info(`✅ Uninstalled ${packageName}`);
+        logger.info(`Uninstalled ${packageName}`);
         exitCode = 0;
       } catch (err) {
         logger.error(formatFatalError(err));
@@ -966,7 +1090,7 @@ export async function main(argv?: string[]): Promise<number> {
         for (const p of installed) {
           const ver = p.version ? `@${p.version}` : '';
           const desc = p.description ? ` — ${p.description}` : '';
-          logger.info(`  • ${p.shortName} (${p.packageName}${ver})${desc}`);
+          logger.info(`  • ${p.packageName.replace(PLUGIN_PREFIX, '')} (${p.packageName}${ver})${desc}`);
         }
         exitCode = 0;
       } catch (err) {
@@ -1036,7 +1160,32 @@ export async function main(argv?: string[]): Promise<number> {
   // Parse & Execute
   // ---------------------------------------------------------------------------
 
-  await program.parseAsync(argv ?? process.argv);
+  const { log, info } = console;
+  // `--url` can have several, with a comma between them. The preview of a deployment comes from the environment.
+  knowLogins([...(argv ?? process.argv), ...Object.entries(process.env).flatMap(([name, value = '']) => (/^FRONTGUARD_|URL$/.test(name) ? [value] : []))]
+    .flatMap((text) => [text.replace(/^--[\w-]+=/, ''), ...text.replace(/^--[\w-]+=/, '').split(',')]));
+  for (const command of program.commands) command.addOption(new Option('--no-color').hideHelp());
+  const args = (argv ?? process.argv).slice(2);
+  // Options in front belong to `run`. One with a value ends the search, because its value is not a command.
+  const flags = [...program.options, ...program.commands[0]!.options].filter(({ required, optional }) => !required && !optional).map(({ long }) => long);
+  const word = args.find((arg) => !flags.includes(arg));
+  const names = program.commands.map((command) => command.name());
+  if (word && /^[a-z]/i.test(word) && ![...names, 'help'].includes(word)) {
+    // Without this, it is an argument too many for `run`, the default.
+    const meant = closest(word.toLowerCase(), names);
+    logger.error(`There is no command ${word}.${meant ? ` Did you mean ${meant}?` : ''} See all with \`${CLI_COMMAND} --help\`.`);
+    return 2;
+  }
+  try {
+    await program.parseAsync(argv ?? process.argv);
+  } catch (err) {
+    if (!(err instanceof CommanderError)) throw err;
+    // Commander exits 1 for a misspelled option, and here 1 means that something regressed.
+    return err.exitCode === 0 ? 0 : 2;
+  } finally {
+    console.log = log;
+    console.info = info;
+  }
   return exitCode;
 }
 
@@ -1054,8 +1203,34 @@ function isDirectExecution(): boolean {
   }
 }
 
+/**
+ * Ends the process once the output is written. On macOS and Windows a pipe
+ * takes it in the background, and `process.exit` alone would cut long JSON off.
+ */
+export async function exitWhenWritten(
+  code: number,
+  streams: readonly NodeJS.WritableStream[] = [process.stdout, process.stderr],
+  exit: (code: number) => void = process.exit,
+): Promise<void> {
+  await Promise.all(
+    streams.map((stream) => new Promise<void>((done) => {
+      if (!stream.writable) done();
+      // An empty write is answered after everything before it, or when the reader is gone.
+      else stream.write('', () => done());
+    })),
+  );
+  exit(code);
+}
+
 if (isDirectExecution()) {
-  main(process.argv).then((code) => process.exit(code)).catch((err) => {
+  // Node ends when nothing is left that can go on, with 0 unless somebody says otherwise.
+  process.once('beforeExit', () => {
+    process.exitCode = 2;
+    const hook = unfinishedHook();
+    if (failureBefore()) console.error(`[frontguard] ${formatFatalError(failureBefore())}`);
+    console.error(`[frontguard] Stopped before it was done, because ${hook ? `${hook} never finished` : 'something it waits for never finished'}.`);
+  });
+  main(process.argv).then((code) => exitWhenWritten(code)).catch((err) => {
     console.error('[frontguard] Fatal:', redact(err instanceof Error ? err.message : String(err)));
     process.exit(2);
   });

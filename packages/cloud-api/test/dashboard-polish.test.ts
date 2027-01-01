@@ -1,3 +1,4 @@
+import { JSDOM } from 'jsdom';
 import { describe, it, expect, beforeEach } from 'vitest';
 import {
   renderDashboard,
@@ -8,10 +9,10 @@ import {
   renderRunAttachments,
   renderScreenshotComparison,
   renderSpendChip,
-  screenshotGroupKey,
   formatBytes,
 } from '../src/dashboard/render.js';
 import { app } from '../src/index.js';
+import { screenshotGroupKey } from '../src/run-pictures.js';
 import { getMemoryStore, resetMemoryStore } from '../src/db/factory.js';
 import {
   resetMemoryScreenshotStore,
@@ -66,14 +67,15 @@ function makeRunForUser(): Run {
 describe('renderMonitorHistory', () => {
   const m = makeMonitor();
   const runs: MonitorRun[] = [
-    { id: 'r1', monitorId: 'm1', userId: 'u1', status: 'passed',     regressionsCount: 0, attempts: 1, createdAt: '2026-01-03T10:00:00Z' },
-    { id: 'r2', monitorId: 'm1', userId: 'u1', status: 'regression', regressionsCount: 2, attempts: 1, createdAt: '2026-01-02T10:00:00Z' },
-    { id: 'r3', monitorId: 'm1', userId: 'u1', status: 'passed',     regressionsCount: 0, attempts: 2, createdAt: '2026-01-01T10:00:00Z' },
+    { id: 'r1', monitorId: 'm1', userId: 'u1', status: 'passed',     regressionsCount: 0, attempts: 1, createdAt: '2026-01-03T10:00:00Z', runId: 'r1' },
+    { id: 'r2', monitorId: 'm1', userId: 'u1', status: 'regression', regressionsCount: 2, attempts: 1, createdAt: '2026-01-02T10:00:00Z', runId: 'r2' },
+    { id: 'r3', monitorId: 'm1', userId: 'u1', status: 'passed',     regressionsCount: 0, attempts: 2, createdAt: '2026-01-01T10:00:00Z', runId: 'r3' },
   ];
 
   it('renders all rows by default + a stability score header', () => {
     const html = renderMonitorHistory(m, runs);
     expect(html).toContain('history');
+    expect(renderMonitorHistory(m, runs, {}, new Date(), { csrfToken: 'token' })).toContain('Sign out');
     expect(html).toContain('Stability across last 3 runs');
     expect(html).toContain('flake-');
     expect(html).toContain('/dashboard/runs/r1');
@@ -94,7 +96,8 @@ describe('renderMonitorHistory', () => {
   });
 
   it('sorts oldest-first when asked', () => {
-    const html = renderMonitorHistory(m, runs, { sort: 'oldest' });
+    // The strip above the table always has the newest first.
+    const [, html] = renderMonitorHistory(m, runs, { sort: 'oldest' }).split('<tbody');
     const i1 = html.indexOf('/dashboard/runs/r3');
     const i2 = html.indexOf('/dashboard/runs/r1');
     expect(i1).toBeGreaterThan(-1);
@@ -120,7 +123,7 @@ describe('renderDiffViewer', () => {
 
   it('renders all three image columns + the toolbar + nav arrows', () => {
     const html = renderDiffViewer({
-      runId: 'run1', diff: shot('d1', 'diff'),
+      runId: 'run1', about: shot('d1', 'diff'), diff: shot('d1', 'diff'),
       baseline: shot('b1', 'baseline'), current: shot('c1', 'current'),
       prev: { id: 'd0', route: '/', viewport: 1440 },
       next: { id: 'd2', route: '/', viewport: 1440 },
@@ -138,7 +141,7 @@ describe('renderDiffViewer', () => {
     expect(html).toContain('Swipe');
     expect(html).toContain('value="swipe"');
     expect(html).toContain('id="stage-slider"');
-    expect(html).toContain('clip-path: inset(0 0 0');
+    expect(html).toContain("clipPath = 'inset(0 0 0 '");
     // Keyboard shortcut hints & modifier guard.
     expect(html).toContain('<kbd>A</kbd>');
     expect(html).toContain('<kbd>R</kbd>');
@@ -151,7 +154,7 @@ describe('renderDiffViewer', () => {
 
   it('disables nav arrows when prev/next are missing', () => {
     const html = renderDiffViewer({
-      runId: 'run1', diff: shot('d1', 'diff'), masks: [],
+      runId: 'run1', about: shot('d1', 'diff'), diff: shot('d1', 'diff'), masks: [],
     });
     expect(html).toContain('class="disabled" title="No previous diff"');
     expect(html).toContain('class="disabled" title="No next diff"');
@@ -164,7 +167,7 @@ describe('renderDiffViewer', () => {
       createdAt: 'now',
     };
     const html = renderDiffViewer({
-      runId: 'run1', diff: shot('d1', 'diff'), masks: [mask],
+      runId: 'run1', about: shot('d1', 'diff'), diff: shot('d1', 'diff'), masks: [mask],
     });
     expect(html).toContain('"x":10');
     expect(html).toContain('"width":100');
@@ -183,8 +186,8 @@ describe('renderMonitorDetail snooze banner & landmarks', () => {
       monitorId: 'm1',
       snoozedUntil: '2026-01-02T00:00:00Z',
     });
-    expect(html).toContain('<div class="snooze-banner">⏸ Alerts snoozed until 2026-01-02T00:00:00Z</div>');
-    expect(html).toContain('aria-label="Snooze hours"');
+    expect(html).toContain('Alerts snoozed until <time datetime="2026-01-02T00:00:00Z">2 Jan 2026, 00:00 UTC</time>');
+    expect(html).toContain('<label for="snooze-hours">Hours</label>');
     expect(html).toContain('Skip to main content');
     expect(html).toContain('id="main-content"');
   });
@@ -194,14 +197,13 @@ describe('renderMonitorDetail snooze banner & landmarks', () => {
       monitorId: 'm1',
       snoozedUntil: '2026-01-01T10:00:00Z',
     });
-    expect(html).not.toContain('⏸ Alerts snoozed until');
+    expect(html).not.toContain('Alerts snoozed until');
   });
 
   it('links recent activity items to run comparison when sessioned', () => {
     const run = makeRun('run-abc');
     const html = renderDashboard([], [run], now, true);
     expect(html).toContain('/dashboard/runs/run-abc');
-    expect(html).toContain('--bg:#0d0c0b');
   });
 });
 
@@ -214,16 +216,27 @@ describe('renderScreenshotComparison sessioned', () => {
     { id: 'c1', runId: 'r1', route: '/', viewport: 1440, browser: 'chromium', type: 'current',  r2Key: 'k', createdAt: 'now' },
     { id: 'd1', runId: 'r1', route: '/', viewport: 1440, browser: 'chromium', type: 'diff',     r2Key: 'k', createdAt: 'now' },
     { id: 'd2', runId: 'r1', route: '/about', viewport: 1440, browser: 'chromium', type: 'diff', r2Key: 'k', createdAt: 'now' },
+    { id: 'c2', runId: 'r1', route: '/about', viewport: 1440, browser: 'chromium', type: 'current', r2Key: 'k', createdAt: 'now' },
   ];
+
+  // R-1105
+  it('does not tell a person to save pictures when their role does not let them', () => {
+    const pages = { sessioned: true, toSave: 'r1', notCompared: [{ route: '/b', viewport: 1440 }] };
+    const picture = [{ id: 'b', runId: 'r1', route: '/b', viewport: 1440, browser: 'chromium', type: 'current' as const, r2Key: 'k', createdAt: '2026-01-01T00:00:00Z' }];
+    expect(renderScreenshotComparison('r1', picture, { ...pages, mayAnswer: true })).toContain('until you save a picture of it');
+    const html = renderScreenshotComparison('r1', picture, { ...pages, mayAnswer: false });
+    expect(html).toContain('1 page is not compared until a reviewer saves a picture of it');
+    expect(html).not.toMatch(/you save|Select the pictures/);
+  });
 
   it('renders bulk-select form + per-group checkboxes', () => {
     const html = renderScreenshotComparison('r1', shots, { sessioned: true });
     expect(html).toContain('id="bulk-approve-form"');
-    expect(html).toContain('Accept selected baselines');
+    expect(html).toContain('Accept selected');
     expect(html).toContain('name="diff_ids"');
     expect(html).toContain('value="d1"');
     expect(html).toContain('value="d2"');
-    expect(html).toContain('Open diff viewer');
+    expect(html).toContain('Look closer');
   });
 
   it('omits interactive controls when not sessioned', () => {
@@ -279,7 +292,7 @@ describe('renderScreenshotComparison sessioned', () => {
 // ---------------------------------------------------------------------------
 describe('renderMasksSettings', () => {
   it('shows empty state when no masks saved', () => {
-    expect(renderMasksSettings([])).toContain('No saved masks');
+    expect(renderMasksSettings([])).toContain('No ignored regions yet');
   });
   it('renders each mask with its rect + delete form', () => {
     const m: IgnoreMask = {
@@ -335,9 +348,14 @@ describe('formatBytes', () => {
 });
 
 describe('screenshotGroupKey', () => {
-  it('slugifies route paths to match storage keys', () => {
-    expect(screenshotGroupKey({ route: '/pricing', viewport: 1440, browser: 'chromium' })).toBe('pricing|1440|chromium');
-    expect(screenshotGroupKey({ route: '/', viewport: 375, browser: 'firefox' })).toBe('root|375|firefox');
+  it('keeps every page, width and browser apart', () => {
+    const shots = ['/', '/a/b', '/a-b', '/a_b', '/a|1440'].flatMap((route) => [
+      { route, viewport: 1440, browser: 'chromium' },
+      { route, viewport: 375, browser: 'chromium' },
+      { route, viewport: 375, browser: 'firefox' },
+    ]);
+    expect(new Set(shots.map(screenshotGroupKey)).size).toBe(shots.length);
+    expect(screenshotGroupKey(shots[0]!)).toBe(screenshotGroupKey({ ...shots[0]! }));
   });
 });
 
@@ -371,8 +389,8 @@ describe('GET /dashboard/monitors/:id/history', () => {
   it('applies status + sort query params', async () => {
     const store = getMemoryStore();
     await store.createMonitor(makeMonitor({ id: 'h3', userId: 'alice' }));
-    await store.addMonitorRun({ id: 'r1', monitorId: 'h3', userId: 'alice', status: 'passed',     regressionsCount: 0, attempts: 1, createdAt: '2026-01-02T10:00:00Z' });
-    await store.addMonitorRun({ id: 'r2', monitorId: 'h3', userId: 'alice', status: 'regression', regressionsCount: 1, attempts: 1, createdAt: '2026-01-01T10:00:00Z' });
+    await store.addMonitorRun({ id: 'r1', monitorId: 'h3', userId: 'alice', status: 'passed',     regressionsCount: 0, attempts: 1, createdAt: '2026-01-02T10:00:00Z', runId: 'r1' });
+    await store.addMonitorRun({ id: 'r2', monitorId: 'h3', userId: 'alice', status: 'regression', regressionsCount: 1, attempts: 1, createdAt: '2026-01-01T10:00:00Z', runId: 'r2' });
     const res = await app.request('/dashboard/monitors/h3/history?status=regression', { headers: await sessionHeader('alice') });
     const html = await res.text();
     expect(html).toContain('/dashboard/runs/r2');
@@ -389,14 +407,14 @@ describe('GET /dashboard/runs/:runId/diffs/:diffId', () => {
   it('renders the diff viewer for the owner', async () => {
     const store = getMemoryStore();
     await store.createRun(makeRunForUser(), 'u1');
-    const baseline: ScreenshotRecord = { id: 'b1', runId: 'r1', route: '/', viewport: 1440, browser: 'chromium', type: 'baseline', r2Key: 'k', createdAt: 'now' };
+    const baseline: ScreenshotRecord = { id: 'b1', runId: 'r1', route: '/', viewport: 1440, browser: 'chromium', type: 'baseline', r2Key: 'old', createdAt: 'now' };
     const current: ScreenshotRecord = { id: 'c1', runId: 'r1', route: '/', viewport: 1440, browser: 'chromium', type: 'current', r2Key: 'k', createdAt: 'now' };
     const diff: ScreenshotRecord = { id: 'd1', runId: 'r1', route: '/', viewport: 1440, browser: 'chromium', type: 'diff', r2Key: 'k', createdAt: 'now' };
     for (const s of [baseline, current, diff]) await store.addScreenshot(s);
     const res = await app.request('/dashboard/runs/r1/diffs/d1', { headers: await sessionHeader('u1') });
     expect(res.status).toBe(200);
     const html = await res.text();
-    expect(html).toContain('Diff viewer');
+    expect(html).toContain('Meant to look like this?');
     expect(html).toContain('/dashboard/screenshots/r1/b1/raw');
     expect(html).toContain('/dashboard/screenshots/r1/c1/raw');
   });
@@ -425,6 +443,9 @@ describe('POST /dashboard/runs/:runId/approve (bulk)', () => {
     await store.createRun(makeRunForUser(), 'u1');
     await store.addScreenshot({ id: 'd1', runId: 'r1', route: '/', viewport: 1440, browser: 'chromium', type: 'diff', r2Key: 'k', createdAt: 'now' });
     await store.addScreenshot({ id: 'd2', runId: 'r1', route: '/about', viewport: 1440, browser: 'chromium', type: 'diff', r2Key: 'k', createdAt: 'now' });
+    for (const route of ['/', '/about']) {
+      await store.addScreenshot({ id: `current ${route}`, runId: 'r1', route, viewport: 1440, browser: 'chromium', type: 'current', r2Key: 'k', createdAt: 'now' });
+    }
     const body = new URLSearchParams();
     body.append('diff_ids', 'd1');
     body.append('diff_ids', 'd2');
@@ -443,6 +464,7 @@ describe('POST /dashboard/runs/:runId/approve (bulk)', () => {
     const store = getMemoryStore();
     await store.createRun(makeRunForUser(), 'u1');
     await store.addScreenshot({ id: 'd1', runId: 'r1', route: '/', viewport: 1440, browser: 'chromium', type: 'diff', r2Key: 'k', createdAt: 'now' });
+    await store.addScreenshot({ id: 'c1', runId: 'r1', route: '/', viewport: 1440, browser: 'chromium', type: 'current', r2Key: 'k', createdAt: 'now' });
     const res = await app.request('/dashboard/runs/r1/approve', {
       method: 'POST',
       headers: { ...(await sessionHeader('u1')), 'Content-Type': 'application/json' },
@@ -545,6 +567,29 @@ describe('attachments upload + download', () => {
     expect(new Uint8Array(await dl.arrayBuffer())).toEqual(new Uint8Array([1, 2, 3, 4, 5]));
   });
 
+  it.each([
+    ['отчёт (1).txt', 'attachment; filename="_____ (1).txt"; filename*=UTF-8\'\'%D0%BE%D1%82%D1%87%D1%91%D1%82%20%281%29.txt'],
+    [`${'😀'.repeat(201)}.txt`, `attachment; filename="${'_'.repeat(200)}"; filename*=UTF-8''${encodeURIComponent('😀').repeat(200)}`],
+    ['a"b.txt', 'attachment; filename="a_b.txt"'],
+  ])('downloads a file named %s', async (name, disposition) => {
+    const store = getMemoryStore();
+    await store.createRun(makeRunForUser(), 'u1');
+    await getMemoryScreenshotStore().put('k', new Uint8Array([1]));
+    await store.addAttachment({ id: 'a', runId: 'r1', kind: 'other', name, r2Key: 'k', sizeBytes: 1, createdAt: 'now' });
+    const res = await app.request('/dashboard/runs/r1/attachments/a/download', { headers: await sessionHeader('u1') });
+    expect(res.status).toBe(200);
+    expect(res.headers.get('Content-Disposition')).toBe(disposition);
+  });
+
+  // R-1084
+  it('refuses a file that is only text', async () => {
+    await getMemoryStore().createRun(makeRunForUser(), 'u1');
+    const form = new FormData();
+    form.set('file', 'text');
+    const res = await app.request('/dashboard/runs/r1/attachments', { method: 'POST', headers: await sessionHeader('u1'), body: form });
+    expect([res.status, await res.json()]).toEqual([400, { error: 'Missing file' }]);
+  });
+
   it('rejects download by a non-owner', async () => {
     const store = getMemoryStore();
     await store.createRun(makeRunForUser(), 'u1');
@@ -583,6 +628,7 @@ describe('per-diff accept/reject decision routes', () => {
     const store = getMemoryStore();
     await store.createRun(makeRunForUser(), 'u1');
     await store.addScreenshot({ id: 'd1', runId: 'r1', route: '/', viewport: 1440, browser: 'chromium', type: 'diff', r2Key: 'k', createdAt: 'now' });
+    await store.addScreenshot({ id: 'c1', runId: 'r1', route: '/', viewport: 1440, browser: 'chromium', type: 'current', r2Key: 'k', createdAt: 'now' });
     const res = await app.request('/dashboard/runs/r1/diffs/d1/accept', {
       method: 'POST', headers: await sessionHeader('u1'),
     });
@@ -602,5 +648,154 @@ describe('per-diff accept/reject decision routes', () => {
     expect(res.status).toBe(200);
     const decisions = await store.listScreenshotDecisions('r1');
     expect(decisions[0].decision).toBe('rejected');
+  });
+});
+
+describe('checks that never started', () => {
+  const REASON = "Not checked: the Free plan's 5 sandbox minutes for this month are used up.";
+  const runs: MonitorRun[] = [
+    { id: 'mr2', monitorId: 'm1', userId: 'u1', status: 'error', regressionsCount: 0, attempts: 0, error: REASON, createdAt: '2026-01-03T10:00:00Z' },
+    { id: 'mr1', monitorId: 'm1', userId: 'u1', status: 'passed', regressionsCount: 0, attempts: 1, runId: 'run1', createdAt: '2026-01-02T10:00:00Z' },
+  ];
+
+  it.each([
+    ['monitor page', (list: MonitorRun[]) => renderMonitorDetail(makeMonitor(), list)],
+    ['history', (list: MonitorRun[]) => renderMonitorHistory(makeMonitor(), list)],
+  ])('say why on the %s, and lead to no run', (_page, render) => {
+    const html = render(runs);
+    expect(html).toContain('Not checked: the Free plan&#39;s 5 sandbox minutes');
+    expect(html).not.toContain('/dashboard/runs/mr');
+    expect(html).toContain('/dashboard/runs/run1');
+  });
+
+  it('are skipped by "See the latest run"', () => {
+    expect(renderMonitorDetail(makeMonitor(), runs)).toMatch(/href="\/dashboard\/runs\/run1">See the latest run/);
+    expect(renderMonitorDetail(makeMonitor(), runs.slice(0, 1))).not.toContain('See the latest run');
+  });
+
+  it('are not passed over by a button to an older run, when one began and did not finish', () => {
+    const lost: MonitorRun = { ...runs[0]!, attempts: 2, error: 'The check did not finish.' };
+    const html = renderMonitorDetail(makeMonitor(), [lost, runs[1]!]);
+    expect(html).toMatch(/href="\/dashboard\/runs\/run1">See the last finished run/);
+    expect(html).not.toContain('See the latest run');
+    // One that never began changes nothing about that.
+    expect(renderMonitorDetail(makeMonitor(), [runs[0]!, lost, runs[1]!])).toContain('See the last finished run');
+  });
+});
+
+describe('the result of a run', () => {
+  const finished = (results: Run['results']) =>
+    renderScreenshotComparison('r1', [], { sessioned: true, run: { ...makeRun('r1'), results } });
+  const result = (status: string) => ({ route: '/', viewport: 1440, status, diffPercentage: 4, timestamp: 'now' }) as never;
+
+  it('is what the run found, and not that it finished', () => {
+    expect(finished([result('regression')])).toContain('<dt>Run</dt><dd><span class="badge err">1 regression</span>');
+    expect(finished([result('pass')])).toContain('<dt>Run</dt><dd><span class="badge ok">No regressions</span>');
+  });
+
+  it('says that pages are new, also beside others that passed or not', () => {
+    const run = (...results: Run['results'] & object) => /<dt>Run<\/dt><dd>(.*?)<\/dd>/.exec(finished(results))![1]!.replace(/<[^>]*>/g, '');
+    expect(run(result('pass'), result('new'))).toBe('1 new');
+    expect(run(result('regression'), result('error'), result('new'), result('pass'))).toBe('1 regression 1 not compared 1 new');
+  });
+
+  it('says that a new page is not compared once somebody said no to it, on the run and in the list', () => {
+    const shot = { ...(result('new') as object), route: '/later' } as never;
+    const run = { ...makeRun('r1'), status: 'completed' as const, results: [result('pass'), shot] };
+    const page = renderScreenshotComparison('r1', [], { sessioned: true, run, notCompared: [{ route: '/later', viewport: 1440 }] });
+    expect(page).toContain('<dt>Run</dt><dd><span class="badge err">1 not compared</span></dd>');
+    const list = renderDashboard([], [run], new Date(), true, {}, undefined, undefined, undefined, {}, {}, undefined, { r1: 1 });
+    expect(list).toContain('<span class="badge err">1 not compared</span>');
+    expect(list).not.toMatch(/No regressions|1 new/);
+  });
+
+  it('has no green sign when nothing is known about it', () => {
+    expect(finished(null)).toContain('<dt>Run</dt><dd><span class="badge idle">Completed</span>');
+  });
+});
+
+describe('a form that was refused', () => {
+  beforeEach(() => resetMemoryStore());
+
+  const FULL = { name: 'Shop', url: 'https://93.184.216.34', routes: '/', intervalMinutes: '60', alertThreshold: '0.05' };
+  const send = async (path: string, form: Record<string, string>) => {
+    const headers = await sessionHeader('u1');
+    if (!(await getMemoryStore().getMonitor('m1'))) await getMemoryStore().createMonitor(makeMonitor());
+    const res = await app.request(path, {
+      method: 'POST',
+      headers: { ...headers, Accept: 'text/html', 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams(form).toString(),
+    });
+    expect(res.status).toBe(400);
+    return new JSDOM(await res.text()).window.document;
+  };
+
+  it.each([
+    ['/dashboard/monitors', { name: '' }, 'create-name', 'Enter a name'],
+    ['/dashboard/monitors', { name: 'x'.repeat(101) }, 'create-name', '100 characters'],
+    ['/dashboard/monitors', { url: '' }, 'create-url', 'Enter an address'],
+    ['/dashboard/monitors', { url: 'shop' }, 'create-url', 'Enter a full address, such as https://example.com'],
+    ['/dashboard/monitors', { url: 'http://shop.example' }, 'create-url', 'The address has to start with https://'],
+    ['/dashboard/monitors', { url: 'https://127.0.0.1' }, 'create-url', 'private network'],
+    ['/dashboard/monitors', { routes: 'pricing' }, 'create-routes', 'start with /'],
+    ['/dashboard/monitors', { routes: '/v1.2, /v1_2' }, 'create-routes', 'same baseline'],
+    ['/dashboard/monitors', { intervalMinutes: '3' }, 'create-interval', 'Minutes between checks'],
+    ['/dashboard/monitors', { alertThreshold: '2' }, 'create-threshold', 'Alert from'],
+    ['/dashboard/monitors', { email: 'nobody' }, 'create-email', 'nobody'],
+    ['/dashboard/monitors', { slack: 'https://example.com/x' }, 'create-slack', 'https://hooks.slack.com/'],
+    ['/dashboard/monitors/m1/alerts', { alertThreshold: '2' }, 'alert-threshold', 'Alert from'],
+    ['/dashboard/monitors/m1/alerts', { email: 'nobody' }, 'alert-email', 'nobody'],
+    ['/dashboard/monitors/m1/alerts', { slack: 'http://hooks.slack.com/x' }, 'alert-slack', 'https://hooks.slack.com/'],
+    ['/dashboard/monitors/m1/snooze', { hours: '999' }, 'snooze-hours', 'Hours'],
+  ])('%s with %o marks %s and says why in the words of the form', async (path, change, id, words) => {
+    const page = await send(path, { ...FULL, ...change });
+    const invalid = [...page.querySelectorAll('[aria-invalid=true]')];
+    expect(invalid.map((el) => el.id)).toEqual([id]);
+    const [field] = invalid;
+    expect(field.hasAttribute('autofocus')).toBe(true);
+    const described = (field.getAttribute('aria-describedby') ?? '').split(' ').map((ref) => page.getElementById(ref)?.textContent ?? `no #${ref}`);
+    expect(described.join(' ')).toContain(words);
+    expect(described.join(' ')).not.toMatch(/\burl\b|scheme|loopback|origin-bound|no #/);
+    expect(page.querySelectorAll('[autofocus]')).toHaveLength(1);
+    expect(page.title).toMatch(/^Error: /);
+  });
+});
+
+describe('a monitor that nobody hears from', () => {
+  it('says so in the list and on its page, with the way to change it', () => {
+    for (const alerts of [undefined, {}, { email: [] }]) {
+      const page = renderMonitorDetail(makeMonitor({ alerts }), []);
+      expect(page).toMatch(/class="notice">Nobody is alerted about this monitor\. <a href="#alerts">/);
+      expect(page).toContain('id="alerts"');
+      expect(renderDashboard([makeMonitor({ alerts })], [], new Date(), true)).toContain('href="/dashboard/monitors/m1#alerts"');
+    }
+    for (const alerts of [{ email: ['a@b.test'] }, { slack: 'https://hooks.slack.com/x' }, { pagerduty: 'k' }]) {
+      expect(renderMonitorDetail(makeMonitor({ alerts }), [])).not.toContain('Nobody is alerted');
+      expect(renderDashboard([makeMonitor({ alerts })], [], new Date(), true)).not.toContain('Nobody is alerted');
+    }
+  });
+});
+
+describe('the last run in the list of monitors', () => {
+  const now = new Date('2026-05-10T12:00:00Z');
+  const ago = (hours: number) => new Date(now.getTime() - hours * 3_600_000).toISOString();
+  const lastRun = (monitor: Partial<Monitor>, checks: number[]) => {
+    const list = [makeMonitor({ lastRunAt: ago(1), lastStatus: 'error', ...monitor })];
+    const outcomes = new Map([[list[0]!.id, checks.map((hours) => ({ status: 'passed' as const, attempts: 1, createdAt: ago(hours) }))]]);
+    const html = renderDashboard(list, [], now, true, {}, undefined, undefined, undefined, {}, {}, undefined, {}, false, outcomes);
+    return new JSDOM(html).window.document.querySelector('td[data-label="Last run"]')?.textContent?.trim();
+  };
+
+  it('is the last one that checked something, not a turn without minutes', () => {
+    expect(lastRun({}, [5, 6])).toBe('5h ago');
+    expect(lastRun({}, [])).toBe('never');
+  });
+
+  it('is known without the history, which the plan can have cut', () => {
+    expect(lastRun({ lastStatus: 'passed' }, [])).toBe('1h ago');
+  });
+
+  it('starts anew when something else is checked', () => {
+    expect(lastRun({ lastRunAt: undefined, lastStatus: undefined, changedAt: ago(2) }, [5])).toBe('never');
   });
 });

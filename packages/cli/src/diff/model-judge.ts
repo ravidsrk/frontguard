@@ -16,7 +16,7 @@
  * Verdicts do not set exit codes 0 / 1 / 2. A note of "no change" does not pass
  * a pixel comparison, and a failing note does not fail one. Exit 2 is only for
  * a run that could not complete. The mode has no published accuracy figure;
- * `docs/ROADMAP.md` records why an external model score is not a threshold
+ * `docs/archive/roadmap-2026-12-19.md` records why an external model score is not a threshold
  * (WUICC-bench, arXiv:2607.01728; LLMShot, arXiv:2507.10062, including a
  * semantic-diff split of about 0.921 versus 0.079 across model sizes). Those
  * figures are not Frontguard detection accuracy. The protocol is
@@ -37,9 +37,10 @@ import type {
 import {
   DEFAULT_AI_MODELS,
   callModel,
+  describeView,
+  pageImages,
   parseModelJson,
   resolveApiKey,
-  toModelImage,
   wrapUntrusted,
   type JsonSchemaSpec,
 } from './ai-provider.js';
@@ -163,6 +164,7 @@ export function buildJudgeContext(screenshot: ScreenshotResult): string {
       `${screenshot.route.path} (viewport: ${screenshot.viewport}px, browser: ${screenshot.browser})`,
     ),
   ];
+  if (screenshot.mode) lines.push(wrapUntrusted('Capture mode (untrusted)', screenshot.mode));
   if (screenshot.consoleErrors.length > 0) {
     lines.push(`Console errors during load: ${screenshot.consoleErrors.length}`);
   }
@@ -212,7 +214,7 @@ export function normalizeJudgement(obj: Record<string, unknown>): {
  * Parses a raw judge response into a validated set of issues + verdict.
  *
  * Tolerates markdown-fenced JSON (custom endpoints get no response schema).
- * Throws {@link JudgeError} only when no JSON can be recovered.
+ * Throws {@link JudgeError} when no JSON can be recovered, or it has neither a verdict nor issues.
  */
 export function parseJudgeResponse(
   rawText: string,
@@ -227,6 +229,10 @@ export function parseJudgeResponse(
     parsed = parseModelJson(rawText, { structured: opts.structured ?? false, provider: 'judge' });
   } catch {
     throw new JudgeError(`Could not parse judge response as JSON: ${rawText.slice(0, 120)}`);
+  }
+  // An answer without a verdict and without a list of issues says nothing, so it is no pass.
+  if (typeof parsed?.pass !== 'boolean' && !Array.isArray(parsed?.issues)) {
+    throw new JudgeError(`The judge gave no verdict: ${rawText.slice(0, 120)}`);
   }
   return normalizeJudgement(parsed);
 }
@@ -252,25 +258,35 @@ export async function judgeScreenshot(
 ): Promise<JudgeResult> {
   const { ai, figmaReference, apiKeyResolver, ...transport } = options;
   const withDesignReference = Boolean(figmaReference);
-  const base: Pick<JudgeResult, 'route' | 'viewport' | 'browser' | 'withDesignReference'> = {
+  const base: Pick<JudgeResult, 'route' | 'viewport' | 'browser' | 'mode' | 'cropped' | 'withDesignReference'> = {
     route: screenshot.route,
     viewport: screenshot.viewport,
     browser: screenshot.browser,
+    ...(screenshot.mode ? { mode: screenshot.mode } : {}),
     withDesignReference,
   };
 
   try {
-    const apiKey = (apiKeyResolver ?? ((p: AIProvider) => resolveApiKey(p, transport.env)))(ai.provider);
+    const apiKey = (apiKeyResolver ?? ((p: AIProvider) => resolveApiKey(p, transport.env, ai.baseUrl)))(ai.provider);
     const model = ai.model ?? DEFAULT_AI_MODELS[ai.provider];
 
-    // Build images: [figma?, screenshot] for compliance, [screenshot] for heuristic.
-    const shot = toModelImage(screenshot.buffer, 'screenshot');
-    const images = withDesignReference ? [toModelImage(figmaReference as Buffer, 'figma'), shot] : [shot];
+    // Tall pages are sent as several parts, top to bottom: the design first, then the screenshot.
+    const maxTiles = withDesignReference ? 2 : undefined;
+    const design = figmaReference ? pageImages(figmaReference, 'figma', { maxTiles }).images : [];
+    const shot = pageImages(screenshot.buffer, 'screenshot', { maxTiles });
+    const images = [...design, ...shot.images];
+    if (shot.view) {
+      base.cropped = { shownHeight: shot.view.bottom - shot.view.top, pageHeight: shot.view.pageHeight };
+    }
 
+    const range = (from: number, count: number): string =>
+      count === 1 ? `Image ${from} is` : `Images ${from} to ${from + count - 1} are, top to bottom,`;
     const sp = withDesignReference ? FIGMA_PROMPT : HEURISTIC_PROMPT;
-    const cx = withDesignReference
-      ? `Image 1 is the Figma design, Image 2 is the rendered screenshot.\n\n${buildJudgeContext(screenshot)}`
-      : `Evaluate this rendered screenshot.\n\n${buildJudgeContext(screenshot)}`;
+    const intro = withDesignReference
+      ? `${range(1, design.length)} the Figma design. ${range(design.length + 1, shot.images.length)} the rendered screenshot.`
+      : `Evaluate this rendered screenshot.${shot.images.length > 1 ? ` ${range(1, shot.images.length)} parts of one page.` : ''}`;
+    const viewNote = shot.view ? ` You see ${describeView(shot.view)}.` : '';
+    const cx = `${intro}${viewNote}\n\n${buildJudgeContext(screenshot)}`;
 
     logger.debug(`Judging ${screenshot.route.path} @ ${screenshot.viewport}px (figma=${withDesignReference})`);
 

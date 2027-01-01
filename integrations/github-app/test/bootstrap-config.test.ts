@@ -2,12 +2,8 @@
  * Compile-time verification of the bootstrap config the GitHub App plants
  * via {@link bootstrapConfigPr}.
  *
- * The bug we're guarding against (P0-9) is silent: a config that imports a
- * non-existent module compiles to JavaScript fine, but blows up at runtime
- * the first time it's loaded. The fix re-pointed the import at
- * `@frontguard/cli`; this test makes sure it stays pointed there by
- * actually running TypeScript over the generated string against a small
- * stub `@frontguard/cli` package.
+ * TypeScript checks the planted settings against a small stub of the
+ * `@frontguard/cli` package, so that a wrong key or type cannot reach a repo.
  */
 
 import { describe, it, expect } from 'vitest';
@@ -16,7 +12,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
-import { DEFAULT_CONFIG_TS, DEFAULT_WORKFLOW_YML, ACTION_REF } from '../src/github-api.js';
+import { parse } from 'yaml';
+import { generateGitHubActionsWorkflow } from '../../../packages/cli/src/templates/github-actions.js';
+import { DEFAULT_CONFIG_JSON, DEFAULT_WORKFLOW_YML, ACTION_REF } from '../src/github-api.js';
+import { readRepoConfig } from '../src/repo-config.js';
 
 /** Repo-root `action.yml` (the shim that makes `uses: <owner>/<repo>@<ref>` resolve). */
 const ROOT_ACTION_YML = fileURLToPath(new URL('../../../action.yml', import.meta.url));
@@ -102,18 +101,20 @@ function compile(source: string, fileName = 'frontguard.config.ts'): readonly ts
   }
 }
 
-describe('DEFAULT_CONFIG_TS', () => {
-  it('imports from @frontguard/cli (not the never-published @frontguard/core)', () => {
-    expect(DEFAULT_CONFIG_TS).toContain("from '@frontguard/cli'");
-    expect(DEFAULT_CONFIG_TS).not.toContain('@frontguard/core');
-  });
+/** The planted settings, checked with the CLI's own type. */
+const TYPED_CONFIG = `import { defineConfig } from '@frontguard/cli';\nexport default defineConfig(${DEFAULT_CONFIG_JSON});`;
 
-  it('uses defineConfig as the wrapper', () => {
-    expect(DEFAULT_CONFIG_TS).toContain('defineConfig');
+describe('DEFAULT_CONFIG_JSON', () => {
+  it('is data that both the CLI and the app can read', () => {
+    expect(readRepoConfig({ path: 'frontguard.config.json', format: 'data', content: DEFAULT_CONFIG_JSON })).toEqual({
+      settings: { routes: [{ path: '/' }], viewports: [375, 768, 1440], threshold: 0.01 },
+      note: undefined,
+    });
+    expect(DEFAULT_WORKFLOW_YML).toContain('config: ./frontguard.config.json');
   });
 
   it('TypeScript-compiles against @frontguard/cli with zero errors', () => {
-    const diagnostics = compile(DEFAULT_CONFIG_TS);
+    const diagnostics = compile(TYPED_CONFIG);
     const formatted = diagnostics
       .map((d) => ts.flattenDiagnosticMessageText(d.messageText, '\n'))
       .join('\n');
@@ -124,7 +125,7 @@ describe('DEFAULT_CONFIG_TS', () => {
   it('catches a regression to the old import', () => {
     // Sanity check: if we swap the import back to @frontguard/core (the bug),
     // the compile should fail. This proves the compile step is doing work.
-    const broken = DEFAULT_CONFIG_TS.replace('@frontguard/cli', '@frontguard/core');
+    const broken = TYPED_CONFIG.replace('@frontguard/cli', '@frontguard/core');
     const diagnostics = compile(broken);
     expect(diagnostics.length).toBeGreaterThan(0);
   });
@@ -177,20 +178,56 @@ describe('DEFAULT_WORKFLOW_YML', () => {
   });
 
   it('checks out the repo before running the action', () => {
-    expect(DEFAULT_WORKFLOW_YML).toContain('actions/checkout@v4');
+    expect(DEFAULT_WORKFLOW_YML).toContain('actions/checkout@v7');
   });
 
   it('fetches the orphan baseline ref that default checkout omits', () => {
-    expect(DEFAULT_WORKFLOW_YML).toContain('fetch-depth: 1');
     expect(DEFAULT_WORKFLOW_YML).toContain(
       'git fetch --no-tags origin +refs/heads/frontguard-baselines:refs/remotes/origin/frontguard-baselines',
     );
     expect(DEFAULT_WORKFLOW_YML).toContain('elif [ "$status" -eq 2 ]');
-    expect(DEFAULT_WORKFLOW_YML.indexOf('actions/checkout@v4')).toBeLessThan(
+    expect(DEFAULT_WORKFLOW_YML.indexOf('actions/checkout@v7')).toBeLessThan(
       DEFAULT_WORKFLOW_YML.indexOf('Fetch Frontguard baselines'),
     );
     expect(DEFAULT_WORKFLOW_YML.indexOf('Fetch Frontguard baselines')).toBeLessThan(
       DEFAULT_WORKFLOW_YML.indexOf(`uses: ${ACTION_REF}`),
     );
+  });
+
+  describe('says the same as the workflow of `frontguard init --ci` and the one in the docs', () => {
+    /* eslint-disable @typescript-eslint/no-explicit-any */
+    const read = (yml: string): any => parse(yml);
+    const docs = readFileSync(fileURLToPath(new URL('../../../apps/web/src/lib/docs-content.ts', import.meta.url)), 'utf8');
+    // The page builds its fetch step from a variable, which is not YAML.
+    const inDocs = /'\.github\/workflows\/frontguard\.yml',\s*`([^`]*)`/.exec(docs)![1]!.replace(/^\$\{npmFetch.*?\)\}/m, '');
+    const planted = read(DEFAULT_WORKFLOW_YML);
+    const init = read(generateGitHubActionsWorkflow());
+    const job = (workflow: any) => workflow.jobs['visual-regression'];
+    const step = (workflow: any, uses: string) => job(workflow).steps.find((s: any) => s.uses?.startsWith(uses) || s.name === uses);
+    const action = read(readFileSync(ROOT_ACTION_YML, 'utf8'));
+
+    it.each([['init', init], ['the docs', read(inDocs)]])('%s: permissions and checkout', (_name, other) => {
+      expect(planted.permissions).toEqual({ contents: 'read', 'pull-requests': 'write' });
+      expect(planted.permissions).toEqual(other.permissions);
+      expect(Object.keys(planted.on)).toEqual(Object.keys(other.on));
+      expect(step(planted, 'actions/checkout').uses).toBe(step(other, 'actions/checkout').uses);
+      expect(step(planted, 'actions/checkout').with).toEqual(step(other, 'actions/checkout').with);
+      expect(job(planted)['runs-on']).toBe(job(other)['runs-on']);
+    });
+
+    it('init: one run per pull request, its time limit, and the baselines it fetches', () => {
+      expect(planted.concurrency).toEqual(init.concurrency);
+      expect(job(planted)['timeout-minutes']).toBe(job(init)['timeout-minutes']);
+      const fetchOf = (workflow: any) => step(workflow, 'Fetch Frontguard baselines').run.replace(/echo ".*"/g, 'echo');
+      expect(fetchOf(planted)).toBe(fetchOf(init));
+    });
+
+    it('the action does the rest: it comments and uploads the report', () => {
+      const steps: any[] = action.runs.steps;
+      expect(action.inputs['github-token'].default).toBe('${{ github.token }}');
+      for (const [other, name] of [[init, 'Upload Frontguard report'], [read(inDocs), 'actions/upload-artifact']] as const) {
+        expect(steps.some((s) => s.uses === step(other, name).uses)).toBe(true);
+      }
+    });
   });
 });

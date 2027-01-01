@@ -12,15 +12,48 @@ import type { PlanId } from './plans.js';
 
 const STRIPE_FETCH_TIMEOUT_MS = 15_000;
 
+/** Pinned, so that a change of the account's default version cannot change the answers. */
+export const STRIPE_API_VERSION = '2026-12-16.endive';
+
+/** Submitting the same request again within this time returns the first answer. */
+const IDEMPOTENCY_WINDOW_MS = 10 * 60_000;
+
+/**
+ * Sends a form to Stripe. The idempotency key covers the content, so a double
+ * click opens one session, and a different request is never mistaken for it.
+ */
+async function postForm(
+  secretKey: string,
+  path: string,
+  form: URLSearchParams,
+  fetchImpl: typeof fetch,
+): Promise<Response> {
+  const body = form.toString();
+  const window = Math.floor(Date.now() / IDEMPOTENCY_WINDOW_MS);
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${window} ${path} ${body}`));
+  return fetchImpl(`https://api.stripe.com/v1/${path}`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${secretKey}`,
+      'Content-Type': 'application/x-www-form-urlencoded',
+      'Stripe-Version': STRIPE_API_VERSION,
+      'Idempotency-Key': Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join(''),
+    },
+    body,
+    signal: AbortSignal.timeout(STRIPE_FETCH_TIMEOUT_MS),
+  });
+}
+
 /** Stripe config from Worker secrets. */
 export interface StripeConfig {
   secretKey: string;
   webhookSecret: string;
   /** Map of planId → Stripe Price id. */
   priceIds: Partial<Record<PlanId, string>>;
-  /** Where to send users after checkout. */
+  /** Where to send people after checkout, and after the billing portal. */
   successUrl: string;
   cancelUrl: string;
+  portalReturnUrl: string;
 }
 
 /**
@@ -31,7 +64,13 @@ export interface StripeConfig {
  */
 export async function createCheckoutSession(
   config: StripeConfig,
-  params: { plan: PlanId; customerEmail?: string; clientReferenceId: string },
+  params: {
+    plan: PlanId;
+    customerEmail?: string;
+    clientReferenceId: string;
+    /** The id of this installation, which tells its events from those of another one with the same Stripe account. */
+    installation: string;
+  },
   fetchImpl: typeof fetch = fetch,
 ): Promise<{ url: string; sessionId: string }> {
   const priceId = config.priceIds[params.plan];
@@ -48,21 +87,146 @@ export async function createCheckoutSession(
   // Carry plan + team through checkout and onto the resulting Subscription.
   form.set('metadata[plan]', params.plan);
   form.set('metadata[team_id]', params.clientReferenceId);
+  form.set('metadata[installation]', params.installation);
   form.set('subscription_data[metadata][plan]', params.plan);
   form.set('subscription_data[metadata][team_id]', params.clientReferenceId);
+  form.set('subscription_data[metadata][installation]', params.installation);
 
-  const res = await fetchImpl('https://api.stripe.com/v1/checkout/sessions', {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${config.secretKey}`,
-      'Content-Type': 'application/x-www-form-urlencoded',
-    },
-    body: form.toString(),
-    signal: AbortSignal.timeout(STRIPE_FETCH_TIMEOUT_MS),
-  });
+  const res = await postForm(config.secretKey, 'checkout/sessions', form, fetchImpl);
   if (!res.ok) throw new Error(`Stripe checkout failed: ${res.status}`);
   const data = (await res.json()) as { id: string; url: string };
   return { url: data.url, sessionId: data.id };
+}
+
+/**
+ * Opens Stripe's billing portal, where a customer changes or cancels the
+ * subscription they have. The portal must be set up once in the Stripe dashboard.
+ */
+export async function createPortalSession(
+  config: StripeConfig,
+  customerId: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ url: string; sessionId: string }> {
+  const form = new URLSearchParams({ customer: customerId, return_url: config.portalReturnUrl });
+  const res = await postForm(config.secretKey, 'billing_portal/sessions', form, fetchImpl);
+  if (!res.ok) throw new Error(`Stripe billing portal failed: ${res.status}`);
+  const data = (await res.json()) as { id: string; url: string };
+  return { url: data.url, sessionId: data.id };
+}
+
+/** Closes the checkouts of a team that are still open. Stripe cannot filter by team, but a session is open for a day at most. */
+export async function expireCheckoutSessions(
+  secretKey: string,
+  teamId: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<void> {
+  const open: string[] = [];
+  let after: string | undefined;
+  do {
+    const query = new URLSearchParams({ status: 'open', limit: '100', ...(after ? { starting_after: after } : {}) });
+    const res = await fetchImpl(`https://api.stripe.com/v1/checkout/sessions?${query}`, {
+      headers: { Authorization: `Bearer ${secretKey}`, 'Stripe-Version': STRIPE_API_VERSION },
+      signal: AbortSignal.timeout(STRIPE_FETCH_TIMEOUT_MS),
+    });
+    if (!res.ok) throw new Error(`Stripe checkout list failed: ${res.status}`);
+    const page = (await res.json()) as { data?: Array<{ id: string; client_reference_id?: string | null }>; has_more?: boolean };
+    const sessions = page.data ?? [];
+    open.push(...sessions.filter((s) => s.client_reference_id === teamId).map((s) => s.id));
+    after = page.has_more ? sessions.at(-1)?.id : undefined;
+  } while (after);
+  const answers = await Promise.all(
+    open.map((id) => postForm(secretKey, `checkout/sessions/${encodeURIComponent(id)}/expire`, new URLSearchParams(), fetchImpl)),
+  );
+  const failed = answers.find((res) => !res.ok);
+  if (failed) throw new Error(`Stripe checkout expiry failed: ${failed.status}`);
+}
+
+/** A subscription as Stripe describes it (subset). */
+export interface StripeSubscription {
+  id: string;
+  status: string;
+  created?: number;
+  customer?: string;
+  metadata?: Record<string, string>;
+  items?: { data: Array<{ price?: { id?: string } }> };
+}
+
+/** Reads from Stripe. Undefined when it refuses, for example because the key may not read this. Throws without an answer. */
+async function readFromStripe<T>(secretKey: string, path: string, fetchImpl: typeof fetch): Promise<T | undefined> {
+  const res = await fetchImpl(`https://api.stripe.com/v1/${path}`, {
+    headers: { Authorization: `Bearer ${secretKey}`, 'Stripe-Version': STRIPE_API_VERSION },
+    signal: AbortSignal.timeout(STRIPE_FETCH_TIMEOUT_MS),
+  });
+  if (res.ok) return (await res.json()) as T;
+  if (res.status >= 500 || res.status === 429 || res.status === 408) throw new Error(`Stripe did not answer: ${res.status}`);
+  console.error(`[billing] Stripe refused to show ${path.split('?')[0]}: ${res.status}. The key needs permission to read subscriptions, and the mode and account of the webhook.`);
+  return undefined;
+}
+
+/** A subscription as it is now. An ended one is still there, so one that is missing belongs to another key. */
+export async function getSubscription(secretKey: string, id: string, fetchImpl: typeof fetch = fetch): Promise<StripeSubscription | undefined> {
+  const found = await readFromStripe<StripeSubscription>(secretKey, `subscriptions/${encodeURIComponent(id)}`, fetchImpl);
+  return found?.id === id && typeof found.status === 'string' ? found : undefined;
+}
+
+/**
+ * Whether Stripe has stopped trying to charge a subscription that it leaves `past_due`. False when the key may not read
+ * invoices, and for an invoice that the customer pays by hand, which never has a next try.
+ */
+export async function isGivenUp(secretKey: string, id: string, fetchImpl: typeof fetch = fetch): Promise<boolean> {
+  type WithInvoice = { latest_invoice?: { status?: string; next_payment_attempt?: number | null; collection_method?: string } };
+  const invoice = (await readFromStripe<WithInvoice>(secretKey, `subscriptions/${encodeURIComponent(id)}?expand%5B%5D=latest_invoice`, fetchImpl))?.latest_invoice;
+  return invoice?.next_payment_attempt === null && invoice.status !== 'paid' && invoice.collection_method !== 'send_invoice';
+}
+
+/** The subscriptions of a team that have not ended. The search of Stripe can be a minute behind. Undefined when it refuses. */
+export async function findSubscriptions(secretKey: string, teamId: string, fetchImpl: typeof fetch = fetch): Promise<StripeSubscription[] | undefined> {
+  const text = teamId.replace(/[\\'"]/g, '\\$&');
+  const query = new URLSearchParams({ query: `-status:'canceled' AND metadata['team_id']:'${text}'`, limit: '100' });
+  return (await readFromStripe<{ data?: StripeSubscription[] }>(secretKey, `subscriptions/search?${query}`, fetchImpl))?.data;
+}
+
+/** The plan that a subscription is for: by its price, or by what the checkout noted. Undefined for a price that is not configured. */
+export function planOfSubscription(
+  { items, metadata }: Pick<StripeSubscription, 'items' | 'metadata'>,
+  priceIds?: Partial<Record<PlanId, string>>,
+): PlanId | undefined {
+  const priceId = items?.data?.[0]?.price?.id;
+  const isUnknown = priceId && (priceIds?.pro || priceIds?.business) && !planFromPriceId(priceId, priceIds);
+  return isUnknown ? undefined : (planFromPriceId(priceId, priceIds) ?? parsePlanId(metadata?.plan));
+}
+
+/** Whether a subscription has ended for good. Stripe refuses to cancel one that was never paid and has expired. */
+export const hasEnded = ({ status }: Pick<StripeSubscription, 'status'>): boolean => status === 'canceled' || status === 'incomplete_expired';
+
+/** Stripe does not know a subscription by this key. It can still be charged, in another mode or account. */
+export class SubscriptionNotShownError extends Error {
+  constructor(id: string) {
+    super(`Stripe does not show ${id} to this key. STRIPE_SECRET_KEY has to be of the mode and account that it was paid in.`);
+  }
+}
+
+/**
+ * Cancels a subscription now. False when it had ended already. Stripe also says 404 for one of another mode or account,
+ * which goes on charging, so only an ended one that it shows counts.
+ */
+export async function cancelSubscription(
+  secretKey: string,
+  subscriptionId: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<boolean> {
+  const res = await fetchImpl(`https://api.stripe.com/v1/subscriptions/${encodeURIComponent(subscriptionId)}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${secretKey}`, 'Stripe-Version': STRIPE_API_VERSION },
+    signal: AbortSignal.timeout(STRIPE_FETCH_TIMEOUT_MS),
+  });
+  if (res.ok) return true;
+  if (res.status === 400 || res.status === 404) {
+    const found = await getSubscription(secretKey, subscriptionId, fetchImpl);
+    if (found && hasEnded(found)) return false;
+    if (!found && res.status === 404) throw new SubscriptionNotShownError(subscriptionId);
+  }
+  throw new Error(`Stripe cancellation failed: ${res.status}`);
 }
 
 /**
@@ -148,12 +312,14 @@ export interface BillingEvent {
   plan?: PlanId;
   customerId?: string;
   subscriptionId?: string;
-  /** True for downgrade-to-free events (cancellation / terminal non-payment). */
+  /** True when the subscription has ended, so that the team can start another one. */
   cancel?: boolean;
   /** True when the event is an invoice.payment_failed notification. */
   paymentFailed?: boolean;
   /** Non-null when payment failed permanently (no further retry scheduled). */
   terminalFailure?: boolean;
+  /** The installation whose checkout started the subscription. */
+  installation?: string;
   /** When set, the event was intentionally ignored (e.g. unpaid checkout). */
   ignoredReason?: string;
 }
@@ -175,6 +341,8 @@ export interface StripeEvent {
       next_payment_attempt?: number | null;
       metadata?: Record<string, string>;
       subscription_details?: { metadata?: Record<string, string> };
+      /** Where invoices name their subscription since API version 2025-03-31. */
+      parent?: { subscription_details?: { subscription?: string; metadata?: Record<string, string> } | null } | null;
       items?: { data: Array<{ price?: { metadata?: Record<string, string>; id?: string } }> };
       line_items?: { data: Array<{ price?: { id?: string } }> };
     };
@@ -215,11 +383,24 @@ export function interpretStripeEvent(
       typeof event.created === 'number' && Number.isFinite(event.created) && event.created > 0
         ? event.created
         : undefined,
+    installation: obj.metadata?.installation,
   };
 
   switch (event.type) {
+    // A payment that takes days, such as a bank debit: the checkout completes unpaid, and a second
+    // event says how the payment ended.
+    case 'checkout.session.async_payment_failed':
+      return {
+        ...base,
+        type: event.type,
+        teamId: obj.metadata?.team_id ?? obj.client_reference_id,
+        customerId: obj.customer,
+        subscriptionId: obj.subscription,
+        ignoredReason: 'async_payment_failed',
+      };
+
+    case 'checkout.session.async_payment_succeeded':
     case 'checkout.session.completed': {
-      // Reject unpaid / incomplete checkout sessions (e.g. async SEPA/boleto pending).
       if (
         obj.payment_status !== undefined &&
         obj.payment_status !== 'paid' &&
@@ -269,9 +450,11 @@ export function interpretStripeEvent(
       };
     }
 
+    case 'customer.subscription.created':
     case 'customer.subscription.updated': {
       const subStatus = obj.status;
-      // Terminal non-active statuses must downgrade back to free.
+      // Without payment the plan is free. An unpaid subscription still exists: the customer pays
+      // it in the portal, and a second one next to it would charge twice.
       if (
         subStatus === 'canceled' ||
         subStatus === 'unpaid' ||
@@ -284,7 +467,7 @@ export function interpretStripeEvent(
           plan: 'free',
           customerId: obj.customer,
           subscriptionId: obj.id,
-          cancel: true,
+          ...(subStatus === 'unpaid' ? {} : { cancel: true }),
         };
       }
       // Do not grant or change paid plans while subscription is incomplete, paused, or past_due.
@@ -333,15 +516,21 @@ export function interpretStripeEvent(
 
     case 'invoice.payment_failed': {
       const terminalFailure = obj.next_payment_attempt === null;
+      const details = obj.parent?.subscription_details ?? obj.subscription_details;
+      const subscriptionId = obj.parent?.subscription_details?.subscription ?? obj.subscription;
+      if (!subscriptionId) {
+        return { ...base, type: event.type, customerId: obj.customer, ignoredReason: 'no_subscription' };
+      }
       return {
         ...base,
         type: event.type,
-        teamId: obj.metadata?.team_id ?? obj.subscription_details?.metadata?.team_id,
+        teamId: obj.metadata?.team_id ?? details?.metadata?.team_id,
         customerId: obj.customer,
-        subscriptionId: obj.subscription,
+        subscriptionId,
         paymentFailed: true,
         terminalFailure,
-        ...(terminalFailure ? { plan: 'free' as PlanId, cancel: true } : {}),
+        // Stripe says in another event whether it also ends the subscription.
+        ...(terminalFailure ? { plan: 'free' as PlanId } : {}),
       };
     }
 

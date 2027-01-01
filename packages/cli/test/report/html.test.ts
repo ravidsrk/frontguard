@@ -1,7 +1,8 @@
 import { describe, it, expect, vi } from 'vitest';
 import { HTMLReporter } from '../../src/report/html.js';
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { createTempDir, createTestPng } from '../fixtures/helpers.js';
 import type { RunResult, DiffResult, FrontguardConfig } from '../../src/core/types.js';
 
@@ -65,6 +66,12 @@ function makeRunResult(diffs: DiffResult[], overrides?: Partial<RunResult>): Run
 // ---------------------------------------------------------------------------
 
 describe('HTMLReporter', () => {
+  it('names the address without its login', () => {
+    const html = new HTMLReporter().generateReport(makeRunResult([makeDiff()], { config: makeConfig({ baseUrl: 'http://me:p%40w%3A1@localhost:5402' }) }));
+    expect(html).toMatch(/class="verdict-note">[^<]* localhost:5402</);
+    expect(html).not.toContain('p%40w');
+  });
+
   it('generateReport produces valid HTML structure', () => {
     const reporter = new HTMLReporter();
     const result = makeRunResult([makeDiff()]);
@@ -209,11 +216,32 @@ describe('HTMLReporter', () => {
         }],
       }),
     ]));
-    const areas = [...html.matchAll(/<div class="area is-current"[^>]*style="([^"]+)"><b>([^<]+)<\/b>/g)];
+    const areas = [...html.matchAll(/<div class="area is-current"[^>]*data-selector="([^"]*)"[^>]*style="([^"]+)"/g)];
     expect(areas).toHaveLength(3);
-    expect(areas[0]![1]).toBe('left:25.000%;top:40.000%;width:50.000%;height:20.000%');
-    expect(areas[0]![2]).toBe('button.pay[title=&quot;&lt;b&gt;&quot;]');
+    expect(areas[0]![2]).toBe('left:25.000%;top:40.000%;width:50.000%;height:20.000%');
+    expect(areas[0]![1]).toBe('button.pay[title=&quot;&lt;b&gt;&quot;]');
     expect(html).not.toMatch(/\.area \{[^}]*background/);
+  });
+
+  it('says in a sentence that there is no remote, and puts only the command in code', () => {
+    const home = process.cwd();
+    const { dir, cleanup } = createTempDir();
+    const saved = () => new HTMLReporter().generateReport(makeRunResult([makeDiff({ status: 'new' })], { baselineUpdate: true }));
+    try {
+      execFileSync('git', ['init', '-q', dir]);
+      process.chdir(dir);
+      expect(saved()).toMatch(/This repository has no remote yet, so first add one with the name origin\.\s+To use them in CI, run <code>git push origin frontguard-baselines<\/code>/);
+      execFileSync('git', ['remote', 'add', 'gitlab', '/nowhere']);
+      expect(saved()).toContain('on this machine only. To use them in CI, run <code>git push gitlab frontguard-baselines</code>');
+      // R-1145: the action pushes them after the report is written.
+      vi.stubEnv('FRONTGUARD_PUSHES_BASELINES', '1');
+      expect(saved()).toContain('also pushes them to origin');
+      expect(saved()).not.toContain('on this machine only');
+      vi.unstubAllEnvs();
+    } finally {
+      process.chdir(home);
+      cleanup();
+    }
   });
 
   it('says when baselines were saved, refused, or came from another setup', () => {
@@ -238,10 +266,10 @@ describe('HTMLReporter', () => {
 
   it('is one file: styles and script are inline and nothing loads from the network', () => {
     const html = new HTMLReporter().generateReport(makeRunResult([makeDiff()]));
-    expect(html).toMatch(/<style>[\s\S]*--amber: #e8862e/);
+    expect(html).toMatch(/<style>@font-face[\s\S]*--film: light-dark\(#15181b/);
     expect(html).toMatch(/<script>[\s\S]*frontguard-review:/);
     expect(html).not.toMatch(/<(?:script|img|link|iframe)[^>]+(?:src|href)="(?:https?:)?\/\//);
-    expect(html).not.toMatch(/@import|url\(/);
+    expect(html).not.toMatch(/@import|url\((?!data:)/);
   });
 
   it('report includes empty filter state element', () => {
@@ -250,7 +278,7 @@ describe('HTMLReporter', () => {
     const html = reporter.generateReport(result);
 
     expect(html).toContain('empty-filter-state');
-    expect(html).toContain('No routes match this filter');
+    expect(html).toContain('No pages match');
   });
 
   it('report renders image data URIs when buffers provided', () => {
@@ -298,6 +326,27 @@ describe('HTMLReporter', () => {
       expect(new Set(imageContents)).toEqual(
         new Set([firstImage.toString('base64'), secondImage.toString('base64')]),
       );
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('removes the images of an earlier run, and nothing else', async () => {
+    const { dir, cleanup } = createTempDir();
+    try {
+      const png = createTestPng(2, 2);
+      const write = (...paths: string[]) => new HTMLReporter().writeReport(
+        makeRunResult(paths.map((path) => makeDiff({ route: { path }, currentImage: png, baselineImage: png }))),
+        dir,
+      );
+      await write('/', '/old');
+      writeFileSync(join(dir, 'images', 'logo.png'), png);
+      await write('/');
+      expect(readdirSync(join(dir, 'images')).sort()).toEqual([
+        expect.stringMatching(/^0__root_.*_baseline\.png$/),
+        expect.stringMatching(/^0__root_.*_current\.png$/),
+        'logo.png',
+      ]);
     } finally {
       cleanup();
     }
@@ -393,6 +442,14 @@ describe('HTMLReporter', () => {
     expect(html).toContain('Render');
   });
 
+  it('gives no verdict for a page that no model looked at', () => {
+    const html = new HTMLReporter().generateReport(makeRunResult([], {
+      judgements: [{ route: { path: '/late' }, viewport: 375, browser: 'chromium', pass: false, confidence: 0, issues: [], skipped: 'budget' }],
+    }));
+    expect(html).toContain('Not judged. The limit of model calls');
+    expect(html).not.toContain('% confident');
+  });
+
   it('report renders judgements section when judgements are present', () => {
     const reporter = new HTMLReporter();
     const result = makeRunResult([], {
@@ -411,11 +468,15 @@ describe('HTMLReporter', () => {
             },
           ],
           withDesignReference: true,
+          mode: 'dark',
+          cropped: { shownHeight: 6000, pageHeight: 9200 },
         },
       ],
     });
     const html = reporter.generateReport(result);
 
+    expect(html).toContain('at 375 px, chromium, dark');
+    expect(html).toContain('The model saw the top 6,000 px of 9,200 px.');
     expect(html).toContain('id="judgements-section"');
     expect(html).toContain('Judge verdicts');
     expect(html).toContain('/pricing');
@@ -439,7 +500,7 @@ describe('HTMLReporter', () => {
     const passing = (count: number) => Array.from({ length: count }, (_, i) => makeDiff({ route: { path: `/page-${i}` } }));
     const short = new HTMLReporter().generateReport(makeRunResult(passing(8)));
     expect(short).not.toContain('id="route-search"');
-    expect(short).not.toContain('<kbd>');
+    expect(short).not.toContain('data-action="keys"');
 
     const long = new HTMLReporter().generateReport(makeRunResult([
       ...passing(8),
@@ -448,7 +509,7 @@ describe('HTMLReporter', () => {
     expect(long).toContain('id="route-search"');
     expect(long).toContain('aria-label="Search routes"');
     expect(long).toContain('data-route="/checkout"');
-    expect(long).toContain('<kbd>j</kbd>/<kbd>k</kbd>');
+    expect(long).toContain('data-action="keys"');
   });
 
   it('renders 4-mode interactive comparison switcher with swipe and onion sliders when baseline and current images exist', () => {

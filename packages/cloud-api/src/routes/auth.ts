@@ -11,7 +11,8 @@
  * @module routes/auth
  */
 
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
+import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import type { Bindings } from '../db/factory.js';
 import { getStore, isProduction } from '../db/factory.js';
 import type { Store } from '../db/store.js';
@@ -22,7 +23,7 @@ import {
   fetchGitHubUser,
   type GitHubOAuthConfig,
 } from '../auth/github.js';
-import { generateApiKey, hashKey } from '../auth/keys.js';
+import { issueApiKey } from '../auth/keys.js';
 import {
   createSessionCookie,
   CSRF_FIELD,
@@ -33,6 +34,9 @@ import {
   verifyCsrfToken,
   verifySessionCookie,
 } from '../auth/session.js';
+import { actionLink, escapeHtml, messagePage, noticePage, wantsHtml } from '../message-page.js';
+import { signInHref } from '../dashboard/render.js';
+import { jsonFields } from '../json-body.js';
 import { clientIpFromHeaders, enforceRateLimit } from '../rate-limit.js';
 
 type Variables = { store: Store };
@@ -65,53 +69,75 @@ function oauthConfig(env: Bindings | undefined): GitHubOAuthConfig | null {
   };
 }
 
-/** Short-lived cookie that remembers a post-login redirect target. */
-const REDIRECT_COOKIE = 'fg_oauth_redirect';
-/** Short-lived cookie holding the OAuth `state` for CSRF verification. */
-const STATE_COOKIE = 'fg_oauth_state';
+/**
+ * Short-lived cookie that says that this browser started the sign-in with this `state` (CSRF), and which page
+ * the person wanted. Each sign-in has its own, so two tabs do not get in each other's way.
+ */
+const signInCookie = (state: string): string => `fg_oauth_${state}`;
+const isState = (state: string | undefined): state is string => /^(?:key-)?[0-9a-f-]{36}$/.test(state ?? '');
+
+/** Starts the state of a sign-in for an API key. It comes back in the address, so it outlives the cookies. */
+const KEY_STATE = 'key-';
+
+/** Says why nobody was signed in, and leads a person to another try for the page or the key they wanted. */
+function signInFailed(c: Context, status: ContentfulStatusCode, error: string, message: string): Response {
+  if (!wantsHtml(c)) return c.json({ error }, status);
+  const state = c.req.query('state');
+  const wanted = isState(state) ? getCookie(c, signInCookie(state)) : undefined;
+  let href = signInHref('/dashboard');
+  if (isSafeDashboardRedirect(wanted)) href = signInHref(wanted);
+  else if (state?.startsWith(KEY_STATE)) href = '/auth/github';
+  return messagePage(c, 'You are not signed in', message, status, { href, label: 'Sign in with GitHub' });
+}
+
+const notConfigured = (c: Context): Response =>
+  wantsHtml(c)
+    ? messagePage(c, 'Sign-in is not set up', 'Whoever runs this server has to set GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET.', 501)
+    : c.json({ error: 'GitHub OAuth is not configured' }, 501);
 
 // GET /auth/github — kick off the OAuth flow.
 authRoutes.get('/github', (c) => {
   const config = oauthConfig(c.env);
-  if (!config) return c.json({ error: 'GitHub OAuth is not configured' }, 501);
-  // A random state mitigates CSRF. We persist it in an httpOnly cookie and
-  // require an exact match on the callback to reject forged/replayed logins.
-  const state = crypto.randomUUID();
-  setCookie(c, STATE_COOKIE, state, {
+  if (!config) return notConfigured(c);
+  // A random state mitigates CSRF. It is in the name of an httpOnly cookie, and
+  // the callback needs that cookie, which rejects forged and replayed logins.
+  const page = c.req.query('redirect');
+  const toDashboard = isSafeDashboardRedirect(page);
+  // A browser refuses a cookie of more than 4096 bytes, and then nobody could sign in.
+  const redirect = toDashboard && encodeURIComponent(page).length > 3500 ? '/dashboard' : page;
+  const state = `${toDashboard ? '' : KEY_STATE}${crypto.randomUUID()}`;
+  setCookie(c, signInCookie(state), toDashboard ? redirect! : 'key', {
     httpOnly: true,
     sameSite: 'Lax',
     path: '/',
     maxAge: 600,
     secure: isProduction(c.env),
   });
-  // Remember a validated post-login redirect (e.g. the dashboard) across the round-trip.
-  const redirect = c.req.query('redirect');
-  if (isSafeDashboardRedirect(redirect)) {
-    setCookie(c, REDIRECT_COOKIE, redirect, {
-      httpOnly: true,
-      sameSite: 'Lax',
-      path: '/',
-      maxAge: 600,
-      secure: isProduction(c.env),
-    });
-  }
   return c.redirect(buildAuthorizeUrl(config, state));
 });
 
 // GET /auth/github/callback — complete the flow and mint a key.
 authRoutes.get('/github/callback', async (c) => {
   const config = oauthConfig(c.env);
-  if (!config) return c.json({ error: 'GitHub OAuth is not configured' }, 501);
+  if (!config) return notConfigured(c);
 
   const code = c.req.query('code');
-  if (!code) return c.json({ error: 'Missing code parameter' }, 400);
+  if (!code) {
+    const refused = c.req.query('error');
+    return signInFailed(
+      c,
+      400,
+      refused ? `GitHub refused the sign-in: ${refused}` : 'Missing code parameter',
+      refused === 'access_denied' ? 'The sign-in was cancelled on GitHub.' : 'GitHub did not confirm the sign-in. Please try again.',
+    );
+  }
 
-  // CSRF: the returned state must match the cookie we set in GET /auth/github.
-  const returnedState = c.req.query('state');
-  const expectedState = getCookie(c, STATE_COOKIE);
-  deleteCookie(c, STATE_COOKIE, { path: '/' });
-  if (!expectedState || !returnedState || returnedState !== expectedState) {
-    return c.json({ error: 'Invalid OAuth state' }, 403);
+  // CSRF: this browser must have the cookie that GET /auth/github set for the returned state.
+  const state = c.req.query('state');
+  const wanted = isState(state) ? getCookie(c, signInCookie(state)) : undefined;
+  if (isState(state)) deleteCookie(c, signInCookie(state), { path: '/' });
+  if (!wanted) {
+    return signInFailed(c, 403, 'Invalid OAuth state', 'This sign-in took too long or was started in another browser. Please try again.');
   }
 
   let token: string;
@@ -120,40 +146,31 @@ authRoutes.get('/github/callback', async (c) => {
     token = await exchangeCodeForToken(config, code);
     ghUser = await fetchGitHubUser(token);
   } catch (err) {
-    return c.json({ error: err instanceof Error ? err.message : 'OAuth failed' }, 502);
+    return signInFailed(
+      c,
+      502,
+      err instanceof Error ? err.message : 'OAuth failed',
+      'GitHub did not answer as expected. Please try again in a minute.',
+    );
   }
 
   const store = getStore(c.env);
   const githubId = String(ghUser.id);
   let user = await store.getUserByGithubId(githubId);
-  if (!user) {
-    user = {
-      id: crypto.randomUUID(),
-      githubId,
-      githubLogin: ghUser.login,
-      email: ghUser.email ?? undefined,
-      plan: 'free',
-      createdAt: new Date().toISOString(),
-    };
-    await store.createUser(user);
+  // Without an address from GitHub, the one from the last sign-in stays.
+  const identity = { githubLogin: ghUser.login, ...(ghUser.email ? { email: ghUser.email } : {}) };
+  if (user) {
+    user = { ...user, ...identity };
   } else {
-    await store.updateUserIdentity(user.id, {
-      githubLogin: ghUser.login,
-      email: user.email ?? ghUser.email ?? undefined,
-    });
-    user = {
-      ...user,
-      githubLogin: ghUser.login,
-      email: user.email ?? ghUser.email ?? undefined,
-    };
+    await store.createUser({ id: crypto.randomUUID(), githubId, ...identity, plan: 'free', createdAt: new Date().toISOString() });
+    // Another browser of the same person can have been first.
+    user = (await store.getUserByGithubId(githubId))!;
   }
+  await store.updateUserIdentity(user.id, identity);
 
   // If this login was initiated for the browser dashboard, set a session cookie
-  // and redirect there instead of returning JSON. The redirect target is read
-  // from the query param or the short-lived cookie set in GET /auth/github.
-  const redirect = c.req.query('redirect') ?? getCookie(c, REDIRECT_COOKIE);
-  deleteCookie(c, REDIRECT_COOKIE, { path: '/' });
-  if (isSafeDashboardRedirect(redirect)) {
+  // and redirect there instead of returning JSON.
+  if (isSafeDashboardRedirect(wanted)) {
     const value = await createSessionCookie(user.id, sessionSecret(c.env));
     setCookie(c, SESSION_COOKIE, value, {
       httpOnly: true,
@@ -162,23 +179,17 @@ authRoutes.get('/github/callback', async (c) => {
       maxAge: SESSION_MAX_AGE,
       secure: isProduction(c.env),
     });
-    return c.redirect(redirect, 302);
+    return c.redirect(wanted, 302);
   }
 
   // JSON/CLI bootstrap: mint at most one default key per user. Dashboard
   // sessions rely on the HMAC cookie — no throwaway keys on browser login.
   const existingKeys = await store.listApiKeys(user.id);
-  let apiKey: string | undefined;
-  if (existingKeys.length === 0) {
-    apiKey = generateApiKey();
-    await store.createApiKey({
-      keyHash: await hashKey(apiKey),
-      userId: user.id,
-      name: 'Default (created via GitHub login)',
-      createdAt: new Date().toISOString(),
-    });
-  }
+  const issued =
+    existingKeys.length === 0 ? await issueApiKey(store, user.id, 'Default (created via GitHub login)') : undefined;
+  const apiKey = issued?.apiKey;
 
+  if (wantsHtml(c)) return keyPage(c, ghUser.login, apiKey);
   return c.json({
     user: { id: user.id, login: ghUser.login, email: user.email },
     ...(apiKey
@@ -187,17 +198,36 @@ authRoutes.get('/github/callback', async (c) => {
           note: 'Store this key securely — it will not be shown again.',
         }
       : {
-          note: 'You already have an API key. Use your existing key or create one via POST /v1/keys.',
+          note: 'You already have an API key. Use your existing key, or manage your keys at /dashboard/settings/keys or with /v1/keys.',
         }),
     mode: isProduction(c.env) ? 'production' : 'dev',
   });
 });
 
+/** For a person who came for an API key: the new one, once. */
+const keyPage = (c: Context, login: string, apiKey?: string): Response =>
+  noticePage(c, {
+    title: apiKey ? 'Your API key' : 'You already have an API key',
+    message: apiKey
+      ? `You are ${login} on GitHub. Copy this key now, it is not shown again.`
+      : `You are ${login} on GitHub. If you lost it, create another one in the dashboard.`,
+    action: apiKey
+      ? `<p><code>${escapeHtml(apiKey)}</code></p>`
+      : actionLink(signInHref('/dashboard/settings/keys'), 'Manage your API keys'),
+    home: '/dashboard',
+  });
+
+/** A sign-out that did not come from a page of this site, or from one that is out of date. */
+const signOutRefused = (c: Context, error: string): Response =>
+  wantsHtml(c)
+    ? messagePage(c, 'You are still signed in', 'This request did not come from a current page of the dashboard. Open the dashboard and sign out there.', 403)
+    : c.json({ error }, 403);
+
 // POST /auth/logout — clear the browser session cookie (CSRF-protected).
 authRoutes.post('/logout', async (c) => {
   const secFetchSite = c.req.header('sec-fetch-site');
   if (secFetchSite && secFetchSite !== 'same-origin' && secFetchSite !== 'none') {
-    return c.json({ error: 'Cross-site logout request rejected' }, 403);
+    return signOutRefused(c, 'Cross-site logout request rejected');
   }
   const origin = c.req.header('origin');
   if (origin) {
@@ -211,7 +241,7 @@ authRoutes.post('/logout', async (c) => {
       }
     }
     if (origin !== reqOrigin && origin !== apiOrigin) {
-      return c.json({ error: 'Cross-origin logout request rejected' }, 403);
+      return signOutRefused(c, 'Cross-origin logout request rejected');
     }
   }
 
@@ -228,12 +258,12 @@ authRoutes.post('/logout', async (c) => {
           const raw = (body as Record<string, unknown>)[CSRF_FIELD];
           if (typeof raw === 'string') csrfToken = raw;
         } else if (ct.includes('application/json')) {
-          const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+          const body = await jsonFields(c.req);
           if (typeof body[CSRF_FIELD] === 'string') csrfToken = body[CSRF_FIELD];
         }
       }
       if (!csrfToken || !(await verifyCsrfToken(sessionCookie, csrfToken, secret))) {
-        return c.json({ error: 'Invalid or missing CSRF token' }, 403);
+        return signOutRefused(c, 'Invalid or missing CSRF token');
       }
     }
   }

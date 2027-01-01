@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { act, fireEvent, screen, within } from '@testing-library/react'
 import { NPM_IS_BEHIND, PUBLISHED_VERSION, SITE_VERSION } from '../lib/release'
 import { SAMPLE_CHANGE, SAMPLE_CONFIG, SAMPLE_RUN } from '../lib/sample-run'
@@ -38,9 +39,13 @@ describe('home route — real product content', () => {
       expect(main.getByRole('link', { name })).toHaveAttribute('href', '/docs/quick-start')
     }
     for (const name of ['See a real report', /Open the report$/]) {
-      expect(main.getByRole('link', { name })).toHaveAttribute('href', '/sample-report/index.html')
+      expect(main.getByRole('link', { name })).toHaveAttribute('href', '/sample-report/')
     }
     expect(document.body.textContent).not.toMatch(/\bTODO:/)
+  })
+
+  it('shows the sample report of a project that shares its baselines', () => {
+    expect(readFileSync('public/sample-report/index.html', 'utf8')).toContain('data-remote="origin"')
   })
 
   it('lets you move the line between the approved page and the changed one', () => {
@@ -56,6 +61,7 @@ describe('home route — real product content', () => {
   it('goes from setup to approving a change in commands you can copy', () => {
     const buttons = screen.getAllByRole('button', { name: /^Copy command: / })
     expect(buttons.map((button) => button.getAttribute('aria-label')?.replace('Copy command: ', ''))).toEqual([
+      `${CLI} frontguard init --ci`,
       `${CLI} frontguard init --ci`,
       `${CLI} playwright install chromium`,
       `${CLI} frontguard update-baselines --confirm-baselines`,
@@ -197,7 +203,7 @@ describe('home route — SEO head', () => {
         {
           name: 'description',
           content:
-            'Open-source visual regression testing with local pixel comparison and optional model-assisted analysis. MIT-licensed CLI.',
+            'Frontguard screenshots every page of your web app, compares it with the version you approved and fails the build when it changed. Free, MIT, for CI and tests.',
         },
         { property: 'og:url', content: 'https://frontguard.dev' },
         { name: 'twitter:card', content: 'summary_large_image' },

@@ -6,7 +6,7 @@
  * without paying the `tsx` cold-start cost.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createTempDir } from '../fixtures/helpers.js';
 import {
@@ -103,8 +103,8 @@ describe('runInit — Storybook auto-detection', () => {
   });
   afterEach(() => cleanup?.());
 
-  it('does NOT scaffold storybook when no .storybook dir exists', () => {
-    const result = runInit({ cwd: tempDir, format: 'ts' });
+  it('does NOT scaffold storybook when no .storybook dir exists', async () => {
+    const result = await runInit({ cwd: tempDir, format: 'ts' });
     expect(result.exitCode).toBe(0);
     expect(result.storybookScaffolded).toBe(false);
     const text = readFileSync(join(tempDir, 'frontguard.config.ts'), 'utf-8');
@@ -113,11 +113,11 @@ describe('runInit — Storybook auto-detection', () => {
     expect(text).toContain("routes:");
   });
 
-  it('scaffolds a storybook block when .storybook/main.ts exists', () => {
+  it('scaffolds a storybook block when .storybook/main.ts exists', async () => {
     mkdirSync(join(tempDir, '.storybook'), { recursive: true });
     writeFileSync(join(tempDir, '.storybook', 'main.ts'), 'export default {};');
 
-    const result = runInit({ cwd: tempDir, format: 'ts' });
+    const result = await runInit({ cwd: tempDir, format: 'ts' });
     expect(result.exitCode).toBe(0);
     expect(result.storybookScaffolded).toBe(true);
     expect(result.storybookConfig).toBe('.storybook/main.ts');
@@ -130,41 +130,56 @@ describe('runInit — Storybook auto-detection', () => {
     expect(text).not.toMatch(/routes:\s*\[/);
   });
 
-  it('does NOT scaffold storybook when --no-storybook overrides detection', () => {
+  it('does NOT scaffold storybook when --no-storybook overrides detection', async () => {
     mkdirSync(join(tempDir, '.storybook'), { recursive: true });
     writeFileSync(join(tempDir, '.storybook', 'main.ts'), 'export default {};');
 
-    const result = runInit({ cwd: tempDir, format: 'ts', noStorybook: true });
+    const result = await runInit({ cwd: tempDir, format: 'ts', noStorybook: true });
     expect(result.storybookScaffolded).toBe(false);
 
     const text = readFileSync(join(tempDir, 'frontguard.config.ts'), 'utf-8');
     expect(text).not.toContain('storybook: {');
   });
 
-  it('scaffolds a storybook block when --storybook is forced (no .storybook present)', () => {
-    const result = runInit({ cwd: tempDir, format: 'ts', storybook: true });
+  it('scaffolds a storybook block when --storybook is forced (no .storybook present)', async () => {
+    const result = await runInit({ cwd: tempDir, format: 'ts', storybook: true });
     expect(result.storybookScaffolded).toBe(true);
     const text = readFileSync(join(tempDir, 'frontguard.config.ts'), 'utf-8');
     expect(text).toContain('storybook: {');
   });
 
-  it('respects a custom storybook URL', () => {
+  it('respects a custom storybook URL', async () => {
     const customUrl = 'http://localhost:7007';
     mkdirSync(join(tempDir, '.storybook'), { recursive: true });
     writeFileSync(join(tempDir, '.storybook', 'main.ts'), 'export default {};');
 
-    const result = runInit({ cwd: tempDir, format: 'ts', storybookUrl: customUrl });
+    const result = await runInit({ cwd: tempDir, format: 'ts', storybookUrl: customUrl });
     expect(result.storybookScaffolded).toBe(true);
     const text = readFileSync(join(tempDir, 'frontguard.config.ts'), 'utf-8');
     expect(text).toContain(`url: '${customUrl}'`);
     expect(text).toContain(`baseUrl: '${customUrl}'`);
   });
 
-  it('emits a JSON config with the storybook block when format=json', () => {
+  // R-939
+  it('writes the storybook block for an address alone, unless told not to', async () => {
+    const asked = { cwd: tempDir, format: 'json', storybookUrl: 'http://localhost:7007' } as const;
+    expect((await runInit({ ...asked, noStorybook: true })).storybookScaffolded).toBe(false);
+    rmSync(join(tempDir, 'frontguard.config.json'), { force: true });
+    expect((await runInit(asked)).storybookScaffolded).toBe(true);
+    expect(JSON.parse(readFileSync(join(tempDir, 'frontguard.config.json'), 'utf-8'))).toMatchObject({ baseUrl: 'http://localhost:7007', storybook: { url: 'http://localhost:7007' } });
+  });
+
+  // R-959
+  it.each(['localhost:5650', 'banana', 'file:///tmp'])('refuses the address %s, which the config would refuse', async (storybookUrl) => {
+    await expect(runInit({ cwd: tempDir, storybookUrl })).rejects.toThrow(`Invalid --storybook-url value "${storybookUrl}": expected an address such as http://localhost:6006`);
+    expect(existsSync(join(tempDir, 'frontguard.config.ts'))).toBe(false);
+  });
+
+  it('emits a JSON config with the storybook block when format=json', async () => {
     mkdirSync(join(tempDir, '.storybook'), { recursive: true });
     writeFileSync(join(tempDir, '.storybook', 'main.ts'), 'export default {};');
 
-    const result = runInit({ cwd: tempDir, format: 'json' });
+    const result = await runInit({ cwd: tempDir, format: 'json' });
     expect(result.exitCode).toBe(0);
     expect(result.storybookScaffolded).toBe(true);
     const parsed = JSON.parse(readFileSync(join(tempDir, 'frontguard.config.json'), 'utf-8'));
@@ -175,25 +190,25 @@ describe('runInit — Storybook auto-detection', () => {
     expect(parsed.baseUrl).toBe(DEFAULT_STORYBOOK_URL);
   });
 
-  it('appends .frontguard entries to .gitignore even on the storybook path', () => {
+  it('appends .frontguard entries to .gitignore even on the storybook path', async () => {
     mkdirSync(join(tempDir, '.storybook'), { recursive: true });
     writeFileSync(join(tempDir, '.storybook', 'main.ts'), 'export default {};');
 
-    runInit({ cwd: tempDir, format: 'ts' });
+    await runInit({ cwd: tempDir, format: 'ts' });
     const ig = readFileSync(join(tempDir, '.gitignore'), 'utf-8');
     expect(ig).toContain('.frontguard/');
     expect(ig).toContain('.frontguard-debug/');
     expect(ig).toContain('frontguard-report/');
   });
 
-  it('returns exitCode 1 when frontguard.config.ts already exists', () => {
+  it('returns exitCode 1 when frontguard.config.ts already exists', async () => {
     writeFileSync(join(tempDir, 'frontguard.config.ts'), '// pre-existing\n');
-    const result = runInit({ cwd: tempDir, format: 'ts' });
+    const result = await runInit({ cwd: tempDir, format: 'ts' });
     expect(result.exitCode).toBe(1);
     expect(result.storybookScaffolded).toBe(false);
   });
 
-  it('emits the GH Actions workflow with storybook port when --ci + storybook detected', () => {
+  it('emits the GH Actions workflow with storybook port when --ci + storybook detected', async () => {
     mkdirSync(join(tempDir, '.storybook'), { recursive: true });
     writeFileSync(join(tempDir, '.storybook', 'main.ts'), 'export default {};');
     writeFileSync(
@@ -202,7 +217,7 @@ describe('runInit — Storybook auto-detection', () => {
     );
     writeFileSync(join(tempDir, 'package-lock.json'), '{}');
 
-    const result = runInit({ cwd: tempDir, format: 'ts', ci: true });
+    const result = await runInit({ cwd: tempDir, format: 'ts', ci: true });
     expect(result.exitCode).toBe(0);
     const wfPath = join(tempDir, '.github', 'workflows', 'frontguard.yml');
     expect(existsSync(wfPath)).toBe(true);

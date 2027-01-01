@@ -1,7 +1,7 @@
 import { createRequire } from 'node:module'
 import { cleanup } from '@testing-library/react'
 import { chromium, type Browser, type Page } from 'playwright'
-import { FIRST_DOC_SLUG } from '../lib/docs-content'
+import { FIRST_DOC_SLUG } from '../lib/site'
 import siteCss from '../styles.css?raw'
 import { renderAt } from './render-at'
 

@@ -7,13 +7,14 @@
  * 1. Serves the approved shop and saves its screenshots as baselines.
  * 2. Serves the changed shop at the same address and compares it.
  * 3. Publishes that report as public/sample-report/.
- * 4. Writes the terminal output to src/lib/sample-run.ts, and the pictures to src/assets/sample/.
- * 5. Draws public/og-image.png from share-image.html with those pictures. Its font comes from the web.
+ * 4. Writes the terminal output and a list of the shots to src/lib/sample-run.ts, and the pictures to
+ *    src/assets/sample/. Each shot also gets a small frame for the film strip.
+ * 5. Draws public/og-image.png from share-image.html with those pictures.
  *
  * Nothing it writes is drawn by hand. When the CLI's output or its report changes, run it again.
  */
 import { spawn } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
@@ -101,19 +102,23 @@ function terminalLines(output) {
   });
 }
 
-/** Re-encodes a PNG as WebP in the browser that is already open. */
-async function writeWebp(browser, png, file) {
+/** Re-encodes a PNG as WebP in the browser that is already open. `crop` keeps the top, scaled to a width. */
+async function writeWebp(browser, png, file, crop) {
   const page = await browser.newPage();
-  const data = await page.evaluate(async (source) => {
+  const data = await page.evaluate(async ([source, frame]) => {
     const image = new Image();
     image.src = source;
     await image.decode();
     const canvas = document.createElement('canvas');
-    canvas.width = image.naturalWidth;
-    canvas.height = image.naturalHeight;
-    canvas.getContext('2d').drawImage(image, 0, 0);
-    return canvas.toDataURL('image/webp', 0.9);
-  }, `data:image/png;base64,${png.toString('base64')}`);
+    const height = frame ? Math.min(image.naturalHeight, image.naturalWidth / frame.ratio) : image.naturalHeight;
+    canvas.width = frame?.width ?? image.naturalWidth;
+    canvas.height = frame ? Math.round(frame.width / frame.ratio) : height;
+    const context = canvas.getContext('2d');
+    context.imageSmoothingQuality = 'high';
+    const from = Math.min(frame?.from ?? 0, image.naturalHeight - height);
+    context.drawImage(image, 0, from, image.naturalWidth, height, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL('image/webp', frame ? 0.82 : 0.9);
+  }, [`data:image/png;base64,${png.toString('base64')}`, crop]);
   await page.close();
   writeFileSync(file, Buffer.from(data.split(',')[1], 'base64'));
 }
@@ -138,12 +143,16 @@ function publishReport(from) {
   mkdirSync(join(to, 'images'), { recursive: true });
 
   const html = readFileSync(join(from, 'report.html'), 'utf8');
+  const font = /url\(data:font\/woff2;base64,([^)]+)\)/.exec(html);
+  writeFileSync(join(to, 'archivo.woff2'), Buffer.from(font[1], 'base64'));
   const script = /<script>([\s\S]*?)<\/script>/.exec(html);
   if (!script) throw new Error('The report no longer has one inline script. Update publishReport().');
-  const banner = '<div class="notice"><strong>Sample report</strong> for a made-up record shop. '
-    + '<a href="/docs/quick-start">Set it up for your app</a></div>';
+  const banner = '<section class="notice" aria-label="About this report"><strong>Sample report</strong> for a made-up record shop. '
+    + '<a href="/docs/quick-start">Set it up for your app</a></section>';
   const page = html
     .replace(script[0], () => '<script src="/sample-report/report.js"></script>')
+    // The site's security policy does not allow fonts inside a page either.
+    .replace(font[0], 'url(/sample-report/archivo.woff2)')
     .replace('<title>', '<meta name="robots" content="noindex">\n<link rel="icon" href="/favicon.svg" type="image/svg+xml">\n<title>Sample report: ')
     .replace(/<body[^>]*>/, (body) => `${body}\n${banner}`);
   writeFileSync(join(to, 'index.html'), page);
@@ -156,17 +165,62 @@ function publishReport(from) {
   if (stale.length > 0) console.warn(`Not part of this run, delete by hand: ${stale.join(', ')}`);
 }
 
+/** How a frame of film is cropped: a phone is a bit taller than its picture shows, a desktop is 16:10. */
+const FRAMES = { 390: { width: 156, ratio: 0.6 }, 1280: { width: 416, ratio: 1.6 } };
+
+/** Every shot of the run, as the report has it, plus a small picture of each for the film strip. */
+async function sampleShots(browser, report, approved) {
+  const page = await browser.newPage();
+  await page.goto(pathToFileURL(join(report, 'report.html')).href);
+  const found = await page.$$eval('.shot', (nodes) => nodes.map((node) => {
+    const area = node.querySelector('.pane-current .area')?.dataset;
+    const [x, y] = area?.at.split(',').map(Number) ?? [];
+    const [width, height] = area?.size.split('×').map(Number) ?? [];
+    return {
+      id: node.id,
+      route: node.dataset.route,
+      viewport: parseInt(node.dataset.label.split(' at ').at(-1), 10),
+      status: node.dataset.status,
+      ...(area ? { percent: parseFloat(node.dataset.summary).toFixed(2), selector: area.selector, area: { x, y, width, height } } : {}),
+    };
+  }));
+  await page.close();
+  const images = readdirSync(join(report, 'images'));
+  const approvedImages = readdirSync(approved);
+  const shots = [];
+  // The report lists regressions first. The strip follows the config.
+  for (const { id, ...shot } of found.sort((a, b) => parseInt(a.id, 10) - parseInt(b.id, 10) || a.viewport - b.viewport)) {
+    const name = shot.route.replace(/[^a-z0-9]+/gi, '-').replace(/^-+|-+$/g, '') || 'home';
+    const file = `${id}_current.png`;
+    if (!images.includes(file)) {
+      // The report keeps no picture of a page that matches, so show the approved one: they are the same.
+      const same = shot.status === 'pass' && approvedImages.find((image) => image.replace(/^\d+/, '') === file.replace(/^\d+/, ''));
+      if (same) copyFileSync(join(approved, same), join(report, 'images', file));
+    }
+    if (!existsSync(join(report, 'images', file))) throw new Error(`No screenshot of ${shot.route} at ${shot.viewport} px in the report`);
+    const png = readFileSync(join(report, 'images', file));
+    const height = png.readUInt32BE(20);
+    const { width, ratio } = FRAMES[shot.viewport];
+    const shown = shot.viewport / ratio;
+    // Start a frame where its change can be seen.
+    const from = shot.area ? Math.round(Math.max(0, Math.min(height - shown, shot.area.y + shot.area.height + 60 - shown))) : 0;
+    await writeWebp(browser, png, join(assets, `frame-${name}-${shot.viewport}.webp`), { width, ratio, from });
+    shots.push({ ...shot, name, height, image: `/sample-report/images/${file}`, ...(shot.area ? { from } : {}) });
+  }
+  return shots;
+}
+
 /** What chat apps and social networks show for a link to the site. */
 async function writeShareImage(browser) {
   const page = await browser.newPage({ viewport: { width: 1200, height: 630 } });
   await page.goto(pathToFileURL(join(here, 'share-image.html')).href, { waitUntil: 'load' });
-  const hasFont = await page.evaluate(async () => (await document.fonts.load('600 82px "IBM Plex Sans"')).length > 0);
-  if (!hasFont) throw new Error('Could not load IBM Plex Sans, so public/og-image.png was left as it is.');
+  const hasFont = await page.evaluate(async () => (await document.fonts.load('700 82px Archivo')).length > 0);
+  if (!hasFont) throw new Error('Could not load Archivo, so public/og-image.png was left as it is.');
   await page.screenshot({ path: join(web, 'public/og-image.png') });
   await page.close();
 }
 
-function writeSampleRun({ lines, config: sampleConfig, version }) {
+function writeSampleRun({ lines, config: sampleConfig, version, shots }) {
   const text = lines.map((line) => line.map(([part]) => part).join(''));
   const at = text.findIndex((line) => line.trim() === '/checkout @ 390px');
   const change = /([\d.]+)% of pixels changed \(limit ([\d.]+)%\)/.exec(text[at + 1] ?? '');
@@ -198,6 +252,26 @@ export const SAMPLE_CHANGE = {
   percent: ${quote(change[1])},
   limit: ${quote(change[2])},
 } as const
+
+export type SampleShot = {
+  route: string
+  /** What its pictures are called. */
+  name: string
+  viewport: number
+  /** Height of the screenshot in pixels. */
+  height: number
+  /** The screenshot this run took. */
+  image: string
+  status: 'pass' | 'regression' | 'new'
+  percent?: string
+  selector?: string
+  area?: { x: number; y: number; width: number; height: number }
+  /** Where its frame on the film strip starts, in pixels from the top of the page. */
+  from?: number
+}
+
+/** Every shot of the run, in the order of the config. */
+export const SAMPLE_SHOTS: readonly SampleShot[] = ${JSON.stringify(shots, null, 2)}
 `);
 }
 
@@ -215,16 +289,24 @@ const firstConfig = config(['/', '/checkout', '/delivery']);
 writeFileSync(join(work, 'frontguard.config.ts'), firstConfig);
 await git('add', '-A');
 await git('commit', '-qm', 'Shop');
+// The report names the remote that the baselines are shared on.
+const remote = mkdtempSync(join(tmpdir(), 'frontguard-sample-remote-'));
+await run('git', ['init', '-q', '--bare'], { cwd: remote });
+await git('remote', 'add', 'origin', remote);
+await git('push', '-qu', 'origin', 'main');
 
 const browser = await chromium.launch();
 try {
   let shop = await serve('before');
   await run(process.execPath, [...cli, 'update-baselines', '--confirm-baselines'], { cwd: work });
+  await git('push', '-q', 'origin', 'frontguard-baselines');
   const saved = join(work, 'frontguard-report/images');
   for (const [route, name] of [['_root', 'home'], ['checkout', 'checkout'], ['delivery', 'delivery']]) {
     const file = readdirSync(saved).find((image) => image.includes(`_${route}_390_`));
     await writeWebp(browser, readFileSync(join(saved, file)), join(assets, `baseline-${name}.webp`));
   }
+  const approved = join(work, 'approved');
+  cpSync(saved, approved, { recursive: true });
   const phone = { width: 390, height: 844, scale: 2, fullPage: true };
   await writeWebp(browser, await capture(browser, `${baseUrl}/checkout`, phone), join(assets, 'checkout-approved.webp'));
   await stop(shop);
@@ -237,7 +319,8 @@ try {
 
   const report = join(work, 'frontguard-report');
   const version = readFileSync(join(repo, 'VERSION'), 'utf8').trim();
-  writeSampleRun({ lines: terminalLines(output), config: firstConfig, version });
+  const shots = await sampleShots(browser, report, approved);
+  writeSampleRun({ lines: terminalLines(output), config: firstConfig, version, shots });
   publishReport(report);
   const reportUrl = pathToFileURL(join(report, 'report.html')).href;
   // The report dims the page for a moment to point at the first change, so give it time to settle.

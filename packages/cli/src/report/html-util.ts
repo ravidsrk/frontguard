@@ -19,6 +19,11 @@ export function escapeHtml(str: string): string {
     .replace(/'/g, '&#39;');
 }
 
+/** A page address that breaks after a slash, not inside a name, and reads the same beside Arabic or Hebrew text. */
+export function breakable(path: string): string {
+  return `<bdi>${escapeHtml(path).replace(/(?<=.)\/(?=.)/g, '/<wbr>')}</bdi>`;
+}
+
 export function safeCssToken(value: string): string {
   return value.replace(/[^a-zA-Z0-9_-]/g, '');
 }
@@ -66,7 +71,7 @@ export function pngSize(buffer: Buffer | undefined): { width: number; height: nu
   }
 }
 
-const assetCache = new Map<string, string>();
+const assetCache = new Map<string, Buffer>();
 
 /**
  * Reads a stylesheet or script that is inlined into the report.
@@ -76,17 +81,27 @@ const assetCache = new Map<string, string>();
  * can sit one or two folders below `dist`, so look upward a few levels.
  * A missing file leaves a plain but readable report.
  */
-export function readAsset(name: string): string {
+function readAssetFile(name: string): Buffer {
   const cached = assetCache.get(name);
-  if (cached !== undefined) return cached;
+  if (cached) return cached;
   for (const folder of ['./assets/', './report-assets/', '../report-assets/', '../../report-assets/']) {
     try {
-      const text = readFileSync(new URL(`${folder}${name}`, import.meta.url), 'utf8');
-      assetCache.set(name, text);
-      return text;
+      const file = readFileSync(new URL(`${folder}${name}`, import.meta.url));
+      assetCache.set(name, file);
+      return file;
     } catch {
       // Not in this folder. Try the next one.
     }
   }
-  return '';
+  return Buffer.alloc(0);
+}
+
+export const readAsset = (name: string): string => readAssetFile(name).toString('utf8');
+
+/** The report loads nothing, so its typeface is inside it. It falls back to Helvetica or Arial. */
+export function fontFace(): string {
+  const data = readAssetFile('archivo.woff2').toString('base64');
+  return data
+    ? `@font-face{font-family:Archivo;src:url(data:font/woff2;base64,${data}) format("woff2");font-weight:400 700;font-stretch:75% 100%}`
+    : '';
 }

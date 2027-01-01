@@ -5,19 +5,22 @@
  * which routes are affected by the current set of file changes, so only
  * those pages need to be re-rendered.
  *
- * This is purely an optimization — if anything fails, or the graph cannot
+ * It is off unless `onlyChanged` is on: reading code cannot show everything that a page depends on.
+ * If anything fails, or the graph cannot
  * prove which routes are unaffected, it falls back to rendering ALL routes.
- * Smart filter should never cause missed regressions.
  *
- * Incomplete analysis (render every route, and say why):
- * - a deleted path, because its former dependents can no longer be walked
- * - a `public/` or `static/` file, or an image/font no import edge names
- * - a relative import in a changed file or route entry that did not resolve
- * - a dependency walk that hit its file cap
+ * A page is skipped only on proof that no change reaches it. The proof has these parts, and
+ * without any of them every page is checked, with the reason in the log:
+ * - `app.ts`: the framework has pages with fixed names, and nothing sends an address elsewhere
+ * - `route-files.ts`: the files behind each address
+ * - `parser.ts`: everything that they import, and nothing that did not resolve
+ * - `shared-files.ts`: no code that a page can use without an import leads to a change
+ * - `harmless.ts`: the only files that may change without being in the graph
  *
  * @module graph/filter
  */
 
+import { resolve, sep } from 'node:path';
 import type { Route, FrontguardConfig } from '../core/types.js';
 import { buildDependencyGraph } from './parser.js';
 import {
@@ -26,6 +29,8 @@ import {
   filterAffectedRoutes,
   incompleteAnalysisReason,
 } from './resolver.js';
+import { readApp } from './app.js';
+import { completeGraph, sharedCodeReason } from './shared-files.js';
 import { pinnedDiffBase } from './diff-base.js';
 import { logger } from '../utils/logger.js';
 import { plural } from '../utils/text.js';
@@ -76,8 +81,8 @@ function fallBack(routes: Route[], reason: string): SmartFilterResult {
  * need re-rendering.
  *
  * Flow:
- * 1. Honor an explicit renderer-fingerprint bypass (before the smart-render gate)
- * 2. Check if smart rendering is enabled
+ * 1. Honor an explicit renderer-fingerprint bypass
+ * 2. Check that someone asked for it: `onlyChanged` or `--only-changed`
  * 3. Detect changed files via Git
  * 4. Map routes to their source file entry points
  * 5. Build dependency graph from route entry files
@@ -97,7 +102,6 @@ export async function smartFilter(
   options?: { bypassReason?: string },
 ): Promise<SmartFilterResult> {
   // A browser-build or comparator change makes a scoped render untrustworthy.
-  // Checked before the smart-render gate so the log says why every route ran.
   // The comparison warns about the setup itself, with every field that differs.
   if (options?.bypassReason) return includeAll(routes, options.bypassReason);
 
@@ -106,9 +110,8 @@ export async function smartFilter(
     return includeAll(routes, 'all routes requested; capture settings unchanged');
   }
 
-  // Gate: smart rendering must be enabled
-  if (!config.smartRender) {
-    return includeAll(routes, 'smart rendering disabled');
+  if (!config.onlyChanged) {
+    return includeAll(routes, 'onlyChanged is off');
   }
 
   // Gate: need routes to filter
@@ -131,8 +134,11 @@ export async function smartFilter(
   try {
     const changed = getChangedPaths(process.cwd());
     if (changed.pinnedDiffError) return fallBack(routes, changed.pinnedDiffError);
-    cf = changed.present;
-    removedFiles = changed.removed;
+    if (changed.unknownBase) return fallBack(routes, changed.unknownBase);
+    // The report of an earlier run can lie in the project, also under a name of its own.
+    const report = resolve(config.outputDir ?? 'frontguard-report') + sep;
+    cf = changed.present.filter((file) => !file.startsWith(report));
+    removedFiles = changed.removed.filter((file) => !file.startsWith(report));
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     return fallBack(routes, `could not detect changed files: ${msg}`);
@@ -150,13 +156,21 @@ export async function smartFilter(
     logger.debug(`  ... and ${cf.length - 10} more`);
   }
 
-  // Step 2: Map routes to their source files
+  // Step 2: Map routes to their source files, which only some frameworks make possible
+  const app = readApp(process.cwd());
+  if ('unknown' in app) return includeAll(routes, `${app.unknown}, so every page is checked`);
+  const filesOf = (some: Route[]): Map<string, string[]> => mapRoutesToFiles(some, process.cwd(), config.baseUrl, app.framework);
   let routeFileMap: Map<string, string[]>;
   try {
-    routeFileMap = mapRoutesToFiles(routes, process.cwd());
+    routeFileMap = filesOf(routes);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     return fallBack(routes, `route-to-file mapping failed: ${msg}`);
+  }
+
+  // A click can lead to any page, so what such a route shows is not known.
+  for (const route of routes) {
+    if (route.actions?.some(({ type }) => type === 'click' || type === 'press')) routeFileMap.set(route.path, []);
   }
 
   // Collect all entry files for the dependency graph
@@ -175,6 +189,7 @@ export async function smartFilter(
   let graph: Map<string, Set<string>>;
   try {
     graph = buildDependencyGraph(allEntryFiles, process.cwd());
+    completeGraph(graph, process.cwd(), (path) => filesOf([{ path }]).get(path) ?? []);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     return fallBack(routes, `dependency graph build failed: ${msg}`);
@@ -188,6 +203,8 @@ export async function smartFilter(
     projectDir: process.cwd(),
   });
   if (gap) return fallBack(routes, gap);
+  const shared = sharedCodeReason(cf, allEntryFiles, process.cwd(), graph, app);
+  if (shared) return fallBack(routes, `${shared} — rendering all routes`);
 
   // Step 4: Filter affected routes
   let affected: Route[];

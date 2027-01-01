@@ -2,6 +2,12 @@
 
 ## 0.3.0
 
+### Breaking Changes
+
+- `update-baselines` and `run --update-baselines` need `--confirm-baselines`. Without it they end with exit code 2 and save nothing.
+- `--threshold` takes a ratio, as the config does: write `--threshold 0.01` for 1%. Values above 1 still count as percentages, with a warning. `--threshold 1` is 100%, as it was in 0.2.2, although its help said "percentage". A run warns from 0.5 on.
+- A page without a baseline fails the run with exit code 1. Save the baselines before the first run in CI.
+
 ### Minor Changes
 
 - Raise minimum supported Node.js from 20 to 22 (`engines.node: ">=22"`).
@@ -9,10 +15,17 @@
 - Add `frontguard review`, `frontguard prune-baselines`, `frontguard ignores`, `frontguard guide`, optional text snapshots, horizontal overflow reporting, and CLI OTLP tracing.
 - Add `ai.maxCalls` / `maxOutputTokens` / `timeoutMs`, `aiUsage`, `FRONTGUARD_DEBUG_AI=1`, `eval:ai`, unified BYOK AI transport (`gpt-6-luna` / `claude-sonnet-5-5` / `gemini-3.5-flash-lite`), and opt-in `allowFallback`.
 - Add `-v/--viewports`, `-b/--browsers`, `--all-routes`, and `--docker` to `frontguard update-baselines`, and collect LCP & CLS in the performance budgets plugin.
+- Add the Action input `comment-key` (`FRONTGUARD_COMMENT_KEY`) for several jobs on one pull request, and `perfBudgetFailed`, `fingerprintCheck` and `accessibilityIncomplete` in the JSON report.
 
 ### Patch Changes
 
-- Upgrade to `pixelmatch` 8 (with 16×16 localized window guard), pin Playwright to `1.65.0`, update `@daytona/sdk` to `0.242.0` and `better-sqlite3` to `13.2`, clearing all npm audit advisories.
+- Smart filter: find pages in route groups, behind parameters and under nested layouts, compare with the pull request's target branch, and check every page when a change cannot be traced.
+- Discovery: keep folders such as `docs/api`, read Remix and SvelteKit names as the framework does, and skip linked pages that answer 400 or higher. New pages that a run now finds need a baseline.
+- Baselines: no git hooks, any git language, and safe parallel updates.
+- Fix verification captures the page as the run did, and says why a fix could not be verified.
+- `--docker` reaches `localhost` of the host from the config file. Misspelled flag values exit 2, and unknown settings are named. `doctor` checks the browser revision and accepts `OPENAI_API_KEY` and `ANTHROPIC_API_KEY`.
+- Remove the images of earlier runs from the report folder.
+- Upgrade to `pixelmatch` 8 (with 16×16 localized window guard), pin Playwright to `1.66.1`, update `@daytona/sdk` to `2.19` and `better-sqlite3` to `13.2`, clearing all npm audit advisories.
 - Fix `frontguard monitor` URL validation and abortable polling, `perf-budgets` DCL calculation, `fingerprint` Ladle/Histoire runner tracking, `PluginManager.runHook('onError')`, SQLite `fix-patterns` candidate recording, `doctor` broken-config diagnostics, strict CLI/config validation, lazy `guide` chunking, and GitHub Action / Dockerfiles.
 
 ## 0.2.3 (unreleased — superseded by 0.3.0)

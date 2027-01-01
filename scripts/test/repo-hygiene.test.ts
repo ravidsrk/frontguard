@@ -14,6 +14,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { parse } from 'yaml';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -23,10 +24,12 @@ const SOURCE_FILE = /^(?:packages|apps|integrations)\/[^/]+\/src\//;
  * Deliberate copies, keyed by the copy, with the source file each one mirrors.
  * The web app serves openapi.json and cloud-api bundles the same contract.
  * scripts/sync-openapi.mjs copies the web file onto the cloud-api file, and CI
- * fails when the two differ.
+ * fails when the two differ. The sample report is published next to the font
+ * that the CLI puts inside every report, and `npm run build:sample` writes it.
  */
 const ALLOWED_COPIES: Readonly<Record<string, string>> = {
   'apps/web/public/openapi.json': 'packages/cloud-api/src/openapi.json',
+  'apps/web/public/sample-report/archivo.woff2': 'packages/cli/src/report/assets/archivo.woff2',
 };
 
 /** Tracked files plus untracked files that are not ignored, so a new copy fails before it is committed. */
@@ -119,5 +122,14 @@ describe('repository hygiene (#385)', () => {
     );
 
     expect(dead).toEqual([]);
+  });
+});
+
+describe('agent skill', () => {
+  it('has a header that a strict YAML parser can read', () => {
+    const text = readFileSync(path.join(repoRoot, 'skills/frontguard/SKILL.md'), 'utf8');
+    const header = parse(text.split('---')[1]!) as { name: string; description: string };
+    expect(header.name).toBe('frontguard');
+    expect(header.description).toContain('Visual regression testing');
   });
 });

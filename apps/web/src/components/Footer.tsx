@@ -1,6 +1,7 @@
 import { Link } from '@tanstack/react-router'
 import { REPO_URL } from '../lib/site'
 import { Shield } from './Shield'
+import { ThemeSwitch } from './ThemeSwitch'
 
 type FooterLink = { label: string; to: string } | { label: string; href: string }
 
@@ -8,7 +9,7 @@ const COLUMNS: { head: string; links: FooterLink[] }[] = [
   {
     head: 'Product',
     links: [
-      { label: 'Sample report', href: '/sample-report/index.html' },
+      { label: 'Sample report', href: '/sample-report/' },
       { label: 'Pricing', to: '/pricing' },
       { label: 'Compare', to: '/comparisons' },
       { label: 'Changelog', to: '/changelog' },
@@ -20,7 +21,7 @@ const COLUMNS: { head: string; links: FooterLink[] }[] = [
       { label: 'Quick start', to: '/docs/quick-start' },
       { label: 'Commands', to: '/docs/cli/commands' },
       { label: 'Configuration', to: '/docs/cli/configuration' },
-      { label: 'Test results', to: '/docs/results' },
+      { label: 'Validation results', to: '/docs/results' },
     ],
   },
   {
@@ -53,6 +54,7 @@ export function Footer() {
           </Link>
           <p>Visual regression testing that runs on your machine and in your CI.</p>
           <p className="fg-small">© 2026 Frontguard · MIT License</p>
+          <ThemeSwitch />
         </div>
         {COLUMNS.map((column) => (
           <div key={column.head}>

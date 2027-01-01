@@ -34,15 +34,23 @@ function sign(body: string): string {
   return createHmac('sha1', SECRET).update(body).digest('hex');
 }
 
-function previewPayload(over: Partial<VercelWebhookPayload['payload']['deployment']> = {}): VercelWebhookPayload {
+/** The key belongs to the team of the event below. */
+const KEY = { FRONTGUARD_API_KEY: 'fg_x', FRONTGUARD_SINGLE_TENANT_VERCEL_ID: 'team_acme' };
+
+/** Vercel names the target next to the deployment, not inside it. */
+function previewPayload(
+  over: Partial<VercelWebhookPayload['payload']['deployment']> = {},
+  target: string | null = null,
+): VercelWebhookPayload {
   return {
     type: 'deployment.succeeded',
     createdAt: Date.now(),
     payload: {
+      target,
+      team: { id: 'team_acme' },
       deployment: {
         id: 'dpl_1',
         url: 'my-app-abc123.vercel.app',
-        target: null,
         meta: {
           githubCommitSha: 'abc123',
           githubPrId: '42',
@@ -135,10 +143,12 @@ describe('decideFromWebhook', () => {
     );
     expect(d.git?.branch).toBe('feature/x');
   });
-  it('skips production deployments', () => {
-    const d = decideFromWebhook(previewPayload({ target: 'production' }));
-    expect(d.trigger).toBe(false);
-    expect(d.reason).toMatch(/production/);
+  it.each(['production', 'staging'])('skips %s deployments, wherever the target is', (target) => {
+    for (const payload of [previewPayload({}, target), previewPayload({ target })]) {
+      const d = decideFromWebhook(payload);
+      expect(d.trigger).toBe(false);
+      expect(d.reason).toContain(target);
+    }
   });
   it('ignores unrelated event types', () => {
     const d = decideFromWebhook({ type: 'deployment.created', payload: {} });
@@ -170,6 +180,12 @@ describe('buildGitHubLinkage', () => {
       commitSha: 'abc123',
       branch: 'feature/x',
     });
+  });
+  // R-1153
+  it('names the repository also by its id', () => {
+    const of = (repositoryId?: string) => buildGitHubLinkage({ repoOwner: 'acme', repoSlug: 'web', repositoryId });
+    expect(of('55')).toMatchObject({ repositoryId: 55 });
+    expect([of('x'), of('0'), of()].map((linkage) => 'repositoryId' in linkage!)).toEqual([false, false, false]);
   });
   it('returns undefined when no git metadata is present', () => {
     expect(buildGitHubLinkage(undefined)).toBeUndefined();
@@ -248,6 +264,12 @@ describe('triggerRun', () => {
     expect(body.github).toBeUndefined();
   });
 
+  // R-1127
+  it.each([{}, [], null, 'ok'])('throws on an answer without a run, so that Vercel sends the event again: %j', async (answer) => {
+    const fakeFetch = (async () => Response.json(answer)) as unknown as typeof fetch;
+    await expect(triggerRun({ apiBaseUrl: 'x', apiKey: 'k', previewUrl: 'u' }, fakeFetch)).rejects.toThrow(/no run id/);
+  });
+
   it('throws on a non-ok response', async () => {
     const fakeFetch = (async () => new Response('no', { status: 500 })) as unknown as typeof fetch;
     await expect(
@@ -311,7 +333,7 @@ describe('webhook HTTP handler', () => {
       const res = await app.request(
         '/api/webhook',
         { method: 'POST', body, headers: { 'x-vercel-signature': sign(body) } },
-        { VERCEL_CLIENT_SECRET: SECRET, FRONTGUARD_API_URL: 'https://api.frontguard.dev', FRONTGUARD_API_KEY: 'fg_x' },
+        { VERCEL_CLIENT_SECRET: SECRET, FRONTGUARD_API_URL: 'https://api.frontguard.dev', ...KEY },
       );
       const json = await res.json();
       expect(json.triggered).toBe(true);
@@ -337,7 +359,7 @@ describe('webhook HTTP handler', () => {
         {
           VERCEL_CLIENT_SECRET: SECRET,
           FRONTGUARD_API_URL: 'https://api.frontguard.dev',
-          FRONTGUARD_API_KEY: 'fg_x',
+          ...KEY,
           FRONTGUARD_ROUTES: '/,/about',
         },
       );
@@ -392,7 +414,7 @@ describe('webhook HTTP handler', () => {
     const res = await app.request(
       '/api/webhook',
       { method: 'POST', body, headers: { 'x-vercel-signature': sign(body) } },
-      { VERCEL_CLIENT_SECRET: SECRET, FRONTGUARD_API_URL: 'https://api.frontguard.dev', FRONTGUARD_API_KEY: 'fg_x' },
+      { VERCEL_CLIENT_SECRET: SECRET, FRONTGUARD_API_URL: 'https://api.frontguard.dev', ...KEY },
     );
     expect(res.status).toBe(400);
     expect((await res.json()).error).toMatch(/not allowed/i);
@@ -414,10 +436,10 @@ describe('webhook HTTP handler', () => {
       type: 'deployment.succeeded',
       createdAt: Date.now(),
       payload: {
+        target: null,
         deployment: {
           id: 'dpl_acme',
           url: 'preview-feature-x.acme.com',
-          target: null,
           meta: { githubCommitSha: 'sha_acme', githubOrg: 'acme', githubRepo: 'web' },
         },
         project: { id: 'prj_acme' },
@@ -439,7 +461,7 @@ describe('webhook HTTP handler', () => {
         {
           VERCEL_CLIENT_SECRET: SECRET,
           FRONTGUARD_API_URL: 'https://api.frontguard.dev',
-          FRONTGUARD_API_KEY: 'fg_x',
+          ...KEY,
           KV: kv,
         },
       );
@@ -464,7 +486,8 @@ describe('webhook HTTP handler', () => {
       type: 'deployment.succeeded',
       createdAt: Date.now(),
       payload: {
-        deployment: { id: 'dpl_bad', url: 'http://169.254.169.254/latest/meta-data/', target: null },
+        target: null,
+        deployment: { id: 'dpl_bad', url: 'http://169.254.169.254/latest/meta-data/' },
         project: { id: 'prj_acme' },
         team: { id: 'team_acme' },
       },
@@ -473,7 +496,7 @@ describe('webhook HTTP handler', () => {
     const res = await app.request(
       '/api/webhook',
       { method: 'POST', body, headers: { 'x-vercel-signature': sign(body) } },
-      { VERCEL_CLIENT_SECRET: SECRET, FRONTGUARD_API_URL: 'https://api.frontguard.dev', FRONTGUARD_API_KEY: 'fg_x', KV: kv },
+      { VERCEL_CLIENT_SECRET: SECRET, FRONTGUARD_API_URL: 'https://api.frontguard.dev', ...KEY, KV: kv },
     );
     expect(res.status).toBe(400);
     expect((await res.json()).error).toMatch(/not allowed/i);
@@ -489,7 +512,7 @@ describe('webhook HTTP handler', () => {
     const env = {
       VERCEL_CLIENT_SECRET: SECRET,
       FRONTGUARD_API_URL: 'https://api.frontguard.dev',
-      FRONTGUARD_API_KEY: 'fg_x',
+      ...KEY,
       KV: kv,
     };
     let calls = 0;
@@ -538,10 +561,10 @@ describe('webhook HTTP handler', () => {
       type: 'deployment.succeeded',
       createdAt: Date.now(),
       payload: {
+        target: null,
         deployment: {
           id: 'dpl_personal',
           url: 'preview.personal-app.dev',
-          target: null,
         },
         project: { id: 'prj_personal' },
         team: null,
@@ -563,6 +586,7 @@ describe('webhook HTTP handler', () => {
           VERCEL_CLIENT_SECRET: SECRET,
           FRONTGUARD_API_URL: 'https://api.frontguard.dev',
           FRONTGUARD_API_KEY: 'fg_x',
+          FRONTGUARD_SINGLE_TENANT_VERCEL_ID: 'icfg_personal',
           KV: kv,
         },
       );
@@ -617,7 +641,8 @@ describe('webhook HTTP handler', () => {
       type: 'deployment.succeeded',
       createdAt: Date.now(),
       payload: {
-        deployment: { id: 'dpl_after_revoke', url: 'preview.revoked-acme.com', target: null },
+        target: null,
+        deployment: { id: 'dpl_after_revoke', url: 'preview.revoked-acme.com' },
         project: { id: 'prj_revoke' },
         team: { id: 'team_revoke' },
       },
@@ -628,7 +653,7 @@ describe('webhook HTTP handler', () => {
       {
         VERCEL_CLIENT_SECRET: SECRET,
         FRONTGUARD_API_URL: 'https://api.frontguard.dev',
-        FRONTGUARD_API_KEY: 'fg_x',
+        ...KEY,
         KV: kv,
       },
     );
@@ -644,7 +669,7 @@ describe('webhook HTTP handler', () => {
     const env = {
       VERCEL_CLIENT_SECRET: SECRET,
       FRONTGUARD_API_URL: 'https://api.frontguard.dev',
-      FRONTGUARD_API_KEY: 'fg_x',
+      ...KEY,
       KV: kv,
     };
     let attempt = 0;
@@ -686,14 +711,15 @@ describe('webhook HTTP handler', () => {
       type: 'deployment.succeeded',
       createdAt: Date.now(),
       payload: {
-        deployment: { id: 'dpl_c', url: 'preview.corrupt-acme.com', target: null },
+        target: null,
+        deployment: { id: 'dpl_c', url: 'preview.corrupt-acme.com' },
         project: { id: 'prj_corrupt' },
       },
     });
     const res = await app.request(
       '/api/webhook',
       { method: 'POST', body, headers: { 'x-vercel-signature': sign(body) } },
-      { VERCEL_CLIENT_SECRET: SECRET, FRONTGUARD_API_URL: 'https://api.frontguard.dev', FRONTGUARD_API_KEY: 'fg_x', KV: kv },
+      { VERCEL_CLIENT_SECRET: SECRET, FRONTGUARD_API_URL: 'https://api.frontguard.dev', ...KEY, KV: kv },
     );
     expect(res.status).toBe(400);
   });

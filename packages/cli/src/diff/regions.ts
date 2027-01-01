@@ -147,25 +147,16 @@ export function extractDiffClusters(
   }
 
   const dilated = new Uint8Array(total);
-  for (let x = 0; x < width; x++) {
-    let windowSum = 0;
-    const initEnd = Math.min(height - 1, ry);
-    for (let y = 0; y <= initEnd; y++) {
-      if (horiz[y * width + x] !== 0) windowSum++;
-    }
-    for (let y = 0; y < height; y++) {
-      if (windowSum > 0) {
-        dilated[y * width + x] = 1;
-      }
-      const outY = y - ry;
-      if (outY >= 0 && horiz[outY * width + x] !== 0) {
-        windowSum--;
-      }
-      const inY = y + ry + 1;
-      if (inY < height && horiz[inY * width + x] !== 0) {
-        windowSum++;
-      }
-    }
+  // Row by row, with a sum for each column. Going down each column is far slower on a large picture.
+  const sums = new Int32Array(width);
+  const addRow = (y: number, by: number): void => {
+    for (let x = 0, at = y * width; x < width; x++, at++) sums[x] += horiz[at] * by;
+  };
+  for (let y = 0; y <= Math.min(height - 1, ry); y++) addRow(y, 1);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0, at = y * width; x < width; x++, at++) if (sums[x] > 0) dilated[at] = 1;
+    if (y - ry >= 0) addRow(y - ry, -1);
+    if (y + ry + 1 < height) addRow(y + ry + 1, 1);
   }
 
   // --- Step 2: 8-connected Union-Find labeling -----------------------------
@@ -210,6 +201,12 @@ export function extractDiffClusters(
       const n1 = y > 0 && x > 0 ? labels[prevRowOffset + x - 1] : 0;
       const n2 = y > 0 ? labels[prevRowOffset + x] : 0;
       const n3 = y > 0 && x + 1 < width ? labels[prevRowOffset + x + 1] : 0;
+
+      // The middle of an area.
+      if (n0 > 0 && n0 === n1 && n0 === n2 && n0 === n3) {
+        labels[idx] = n0;
+        continue;
+      }
 
       if (n0 > 0) minLabel = find(n0);
       if (n1 > 0) {

@@ -2,16 +2,15 @@
  * Multi-user review policy and promotion gate for the hosted review design spike (#294).
  *
  * Rules:
- * - Only each reviewer's latest review counts.
- * - One active rejection from any reviewer blocks promotion. Rejecting a single screenshot
- *   counts too, unless the same reviewer accepted it later.
+ * - Only each reviewer's latest review counts, and one active rejection blocks promotion. What the reviewers of a run
+ *   say about the pages that are promoted is worked out in `page-answers.ts`.
  * - Promotion requires explicit human confirmation (`confirmHumanReview: true`, `actorKind: 'human'`).
  * - Judge mode (`judgeMode: true`) and model/agent verdicts cannot supply confirmation.
  * - `axe-core` blocking violations (`#288`) block promotion regardless of visual approvals.
  * - `pixelmatch` remains the sole pass/fail comparator; model text is marked advisory.
  */
 
-import type { Store } from './db/store.js';
+import { isRegression } from './outcome.js';
 
 export type ReviewDecision = 'approve' | 'reject';
 export type ActorKind = 'human' | 'agent' | 'model';
@@ -20,14 +19,6 @@ export interface ShotReviewEvent {
   reviewerId: string;
   decision: ReviewDecision;
   timestampMs: number;
-  comment?: string;
-}
-
-/** A reviewer's decision about a run, as the store keeps it. */
-export interface ReviewRecord {
-  reviewerUserId: string;
-  status: 'approved' | 'rejected';
-  createdAt: string;
   comment?: string;
 }
 
@@ -47,6 +38,10 @@ export interface EvaluatedReviewTally {
 
 export interface PromotionGateInput {
   reviews: readonly ShotReviewEvent[];
+  /** What to call the reviewers in a reason, by id. */
+  names?: ReadonlyMap<string, string>;
+  /** Which pages are rejected and by whom, when the review is about several. It follows the reason. */
+  rejectedPages?: string;
   actorKind: ActorKind;
   confirmHumanReview: boolean;
   judgeMode?: boolean;
@@ -59,6 +54,8 @@ export interface PromotionGateInput {
 export interface PromotionGateResult {
   allowed: boolean;
   reason?: string;
+  /** Nothing but the rejections of other reviewers is in the way. */
+  isRejected?: boolean;
   pixelmatchStatus: PromotionGateInput['pixelmatchStatus'];
   modelNoteAdvisoryOnly: true;
   tally: {
@@ -160,7 +157,8 @@ export function evaluatePromotionGate(input: PromotionGateInput): PromotionGateR
     return {
       ...base,
       allowed: false,
-      reason: `Promotion blocked by rejection from: ${tally.rejections.join(', ')}.`,
+      isRejected: true,
+      reason: `Promotion blocked by rejection from: ${tally.rejections.map((id) => input.names?.get(id) ?? id).join(', ')}.${input.rejectedPages ? ` ${input.rejectedPages}` : ''}`,
     };
   }
 
@@ -179,68 +177,6 @@ export function evaluatePromotionGate(input: PromotionGateInput): PromotionGateR
 }
 
 /**
- * Everything the reviewers have said about a run, for {@link evaluatePromotionGate}: the
- * decision that is being made now, the earlier ones, and the screenshots they rejected.
- */
-export async function reviewEventsForRun(
-  store: Pick<Store, 'listApprovals' | 'listScreenshotDecisions'>,
-  runId: string,
-  decision: ReviewRecord,
-): Promise<ShotReviewEvent[]> {
-  const [earlier, screenshotDecisions] = await Promise.all([
-    store.listApprovals(runId),
-    store.listScreenshotDecisions(runId),
-  ]);
-  return approvalsToReviewEvents([decision, ...earlier, ...standingRejections(screenshotDecisions)]);
-}
-
-/**
- * The rejections of single screenshots that still stand, as review records. A reviewer takes
- * one back by accepting the same screenshot later. Expects the store's order, newest first.
- */
-function standingRejections(
-  decisions: ReadonlyArray<{
-    userId: string;
-    screenshotId: string;
-    decision: 'accepted' | 'rejected';
-    createdAt: string;
-  }>,
-): ReviewRecord[] {
-  const decided = new Set<string>();
-  const standing: ReviewRecord[] = [];
-  for (const { userId, screenshotId, decision, createdAt } of decisions) {
-    const key = `${userId}|${screenshotId}`;
-    if (decided.has(key)) continue;
-    decided.add(key);
-    if (decision === 'rejected') standing.push({ reviewerUserId: userId, status: 'rejected', createdAt });
-  }
-  return standing;
-}
-
-/**
- * Converts review records into chronological {@link ShotReviewEvent} entries for
- * {@link evaluatePromotionGate}. Takes one newest-first list, or several in a row.
- */
-export function approvalsToReviewEvents(approvals: readonly ReviewRecord[]): ShotReviewEvent[] {
-  // Store queries return newest-first; reverse so equal-millisecond timestamps
-  // preserve chronological write order. The sort is stable, so it keeps that.
-  const time = (a: { createdAt: string }): number => Date.parse(a.createdAt) || 0;
-  const ordered = approvals.slice().reverse().sort((a, b) => time(a) - time(b));
-  let lastMs = 0;
-  return ordered.map((a) => {
-    const parsed = Date.parse(a.createdAt);
-    const ts = Number.isFinite(parsed) ? Math.max(parsed, lastMs + 1) : lastMs + 1;
-    lastMs = ts;
-    return {
-      reviewerId: a.reviewerUserId,
-      decision: a.status === 'approved' ? 'approve' : 'reject',
-      timestampMs: ts,
-      comment: a.comment,
-    };
-  });
-}
-
-/**
  * Derives the pixelmatch comparator status for a run. First-capture runs that
  * have no prior baseline (`NO_COMPARISON_ERROR`) map to `'new'` so reviewers
  * can approve initial baselines; real execution failures map to `'error'`.
@@ -249,7 +185,7 @@ export function deriveRunPixelmatchStatus(
   run: {
     status: string;
     error?: string;
-    results?: ReadonlyArray<{ classification?: string; diffPercentage?: number }> | null;
+    results?: ReadonlyArray<{ status: string; diffPercentage?: number }> | null;
   },
   noComparisonError: string,
 ): PromotionGateInput['pixelmatchStatus'] {
@@ -258,7 +194,7 @@ export function deriveRunPixelmatchStatus(
     return 'error';
   }
   const results = run.results ?? [];
-  if (results.some((r) => r.classification === 'regression')) return 'regression';
+  if (results.some(isRegression)) return 'regression';
   if (results.some((r) => (r.diffPercentage ?? 0) > 0)) return 'changed';
   return 'pass';
 }

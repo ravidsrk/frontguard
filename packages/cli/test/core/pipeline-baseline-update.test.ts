@@ -110,6 +110,17 @@ describe('updateBaselines', () => {
     expect(output.completed).not.toHaveBeenCalled();
   });
 
+  it('says in its result which mode each shot shows', async () => {
+    const [shot] = [screenshot()];
+    mocks.renderPages.mockResolvedValue([
+      { ...shot, mode: 'dark' },
+      { ...shot, route: { path: '/', mode: 'sale' } },
+      { ...shot, mode: 'default' },
+    ]);
+    const { diffs } = await updateBaselines(config(), reporter());
+    expect(diffs.map((diff) => diff.mode)).toEqual(['dark', 'sale', undefined]);
+  });
+
   it('returns and reports a machine-readable result for updated baselines', async () => {
     const output = reporter();
 

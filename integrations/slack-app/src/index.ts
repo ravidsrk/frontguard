@@ -56,6 +56,17 @@ export {
   type SubmitRunOptions,
 } from './runs.js';
 
-// Default export is the Hono app, for Cloudflare Workers / Node servers.
+export { resolveCredential, UNREADABLE, type Credential } from './credentials.js';
+export { consumeRunPolls, type RunPollMessage } from './queue.js';
+
 import { createSlackApp } from './handler.js';
-export default createSlackApp();
+import { consumeRunPolls } from './queue.js';
+
+const app = createSlackApp();
+
+// The Worker. Node servers use `createSlackApp()`.
+export default {
+  fetch: app.fetch,
+  queue: (batch: Parameters<typeof consumeRunPolls>[0], env: Parameters<typeof consumeRunPolls>[1]) =>
+    consumeRunPolls(batch, env),
+};

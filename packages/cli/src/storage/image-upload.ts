@@ -20,9 +20,14 @@
  */
 
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
+import { createRequire } from 'node:module';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { ImageUploadConfig } from '../core/types.js';
+import { reachableUrl } from '../utils/docker-host.js';
+
+/** A package of the project. A CLI that is installed globally, as in the GitHub Action and the render image, does not see those. */
+const ofProject = (name: string) => createRequire(join(process.cwd(), 'package.json'))(name);
 
 function sanitizeKeySegment(raw: string, fallback: string): string {
   const cleaned = raw
@@ -225,18 +230,19 @@ export class S3CompatibleUploader implements ImageUploader {
   }> {
     let mod: typeof import('@aws-sdk/client-s3');
     try {
-      mod = await import('@aws-sdk/client-s3');
+      mod = await import('@aws-sdk/client-s3').catch(() => ofProject('@aws-sdk/client-s3'));
     } catch {
       throw new Error(
         'The "@aws-sdk/client-s3" package is required for R2/S3 image upload. ' +
-          'Install it: npm install @aws-sdk/client-s3',
+          'Install it in the folder you run Frontguard in: npm install --save-dev @aws-sdk/client-s3',
       );
     }
 
     if (!this.client) {
       this.client = new mod.S3Client({
         region: this.config.region ?? (this.config.provider === 'r2' ? 'auto' : 'us-east-1'),
-        endpoint: this.config.endpoint,
+        endpoint: this.config.endpoint && reachableUrl(this.config.endpoint),
+        ...(this.bucketInPath() ? { forcePathStyle: true } : {}),
         credentials: {
           accessKeyId: this.accessKeyId,
           secretAccessKey: this.secretAccessKey,
@@ -264,12 +270,22 @@ export class S3CompatibleUploader implements ImageUploader {
     return this.getUrl(key);
   }
 
+  /** A name such as `bucket.localhost` often leads nowhere, and an IP address cannot have one. */
+  private bucketInPath(): boolean {
+    const { endpoint, forcePathStyle } = this.config;
+    return forcePathStyle ?? (endpoint !== undefined && /^https?:\/\/(localhost|[\d.]+|\[[^\]]*\])(?=[:/]|$)/i.test(endpoint));
+  }
+
   getUrl(key: string): string {
     if (this.config.publicUrlPrefix) {
       return `${this.config.publicUrlPrefix.replace(/\/$/, '')}/${key}`;
     }
     if (this.config.provider === 'r2' && this.config.endpoint) {
       return `${this.config.endpoint.replace(/\/$/, '')}/${this.bucket}/${key}`;
+    }
+    if (this.config.endpoint) {
+      const base = this.config.endpoint.replace(/\/$/, '');
+      return this.bucketInPath() ? `${base}/${this.bucket}/${key}` : `${base.replace('://', `://${this.bucket}.`)}/${key}`;
     }
     const region = this.config.region ?? 'us-east-1';
     return `https://${this.bucket}.s3.${region}.amazonaws.com/${key}`;

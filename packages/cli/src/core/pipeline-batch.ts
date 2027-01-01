@@ -12,9 +12,6 @@ import { join } from 'node:path';
 /** Default number of AI calls to run in parallel. */
 export const AI_BATCH_SIZE = 5;
 
-/** Number of comparisons to run in parallel. */
-export const COMPARE_BATCH_SIZE = 5;
-
 /** Number of screenshots to render in each memory-management chunk. */
 export const RENDER_CHUNK_SIZE = 10;
 

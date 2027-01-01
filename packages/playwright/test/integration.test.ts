@@ -1,9 +1,10 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import * as fs from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { chromium, type Browser } from '@playwright/test';
+import { PNG } from 'pngjs';
 import { visualTest } from '../src/visual-test.js';
 
 /**
@@ -84,6 +85,53 @@ describe.skipIf(skipBrowserTests)('visualTest real-browser integration', () => {
     }
   }, 60_000);
 
+  it('loads lazy pictures that are far down the page', async () => {
+    fs.writeFileSync(
+      join(workDir, 'teal.svg'),
+      '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect width="100" height="100" fill="#008080"/></svg>',
+    );
+    const file = join(workDir, 'lazy.html');
+    fs.writeFileSync(file, '<body style="margin:0"><div style="height:6000px"></div><img loading="lazy" src="teal.svg"></body>');
+    const page = await browser.newPage({ viewport: { width: 300, height: 300 } });
+    try {
+      await page.goto(pathToFileURL(file).href);
+      const { baselinePath } = await visualTest(page, 'integration-lazy', { baselineDir, update: true });
+      const png = PNG.sync.read(fs.readFileSync(baselinePath));
+      const at = (6050 * png.width + 50) * 4;
+      expect([...png.data.subarray(at, at + 3)]).toEqual([0, 128, 128]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  it('waits for a lazy frame that draws after it loaded', async () => {
+    const page = await browser.newPage({ viewport: { width: 300, height: 300 } });
+    const html = (body: string) => ({ contentType: 'text/html', body: `<body style="margin:0">${body}` });
+    await page.route('http://app.test/**', async (route) => {
+      const { pathname } = new URL(route.request().url());
+      if (pathname === '/') {
+        await route.fulfill(html('<div style="height:6000px"></div><iframe loading="lazy" src="/widget" style="border:0;display:block"></iframe>'));
+      } else if (pathname === '/widget') {
+        await route.fulfill(html(`<script>onload = async () => {
+          await fetch('/data');
+          document.body.style.background = '#008080';
+        }</script>`));
+      } else {
+        await new Promise((done) => setTimeout(done, 300));
+        await route.fulfill({ body: '{}' });
+      }
+    });
+    try {
+      await page.goto('http://app.test/');
+      const { baselinePath } = await visualTest(page, 'integration-lazy-frame', { baselineDir, update: true });
+      const png = PNG.sync.read(fs.readFileSync(baselinePath));
+      const at = (6050 * png.width + 50) * 4;
+      expect([...png.data.subarray(at, at + 3)]).toEqual([0, 128, 128]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
   it('passes when the page is unchanged', async () => {
     const url = writeHtml('stable.html', 'green');
     const page = await browser.newPage({ viewport: { width: 300, height: 300 } });
@@ -132,6 +180,165 @@ describe.skipIf(skipBrowserTests)('visualTest real-browser integration', () => {
     }
   }, 60_000);
 
+  it('keeps Date() and instanceof Date working while the clock is frozen', async () => {
+    const page = await browser.newPage();
+    try {
+      await page.goto(writeHtml('freeze-date.html', 'teal'));
+      await visualTest(page, 'integration-freeze-date', { baselineDir, freezeTime: true, update: true });
+      expect(await page.evaluate(() => [typeof Date(), new Date() instanceof Date, Date.now()])).toEqual([
+        'string',
+        true,
+        1704067200000,
+      ]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  it('gives the page its clock and random numbers back with restoreAfter', async () => {
+    const page = await browser.newPage();
+    try {
+      await page.goto(writeHtml('restore.html', 'purple'));
+      const random = await page.evaluateHandle(() => Math.random);
+      await visualTest(page, 'integration-restore', {
+        baselineDir,
+        freezeTime: true,
+        seedRandom: true,
+        restoreAfter: true,
+        update: true,
+      });
+      const before = await page.evaluate(() => Date.now());
+      await page.waitForTimeout(60);
+      const after = await page.evaluate(() => Date.now());
+      expect(Math.abs(Date.now() - after)).toBeLessThan(10_000);
+      expect(after).toBeGreaterThan(before);
+      expect(await random.evaluate((real) => real === Math.random)).toBe(true);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  // R-976
+  it('masks what is in an element too, and puts its styles back', async () => {
+    const file = join(workDir, 'inside.html');
+    fs.writeFileSync(file, '<!doctype html><style>.on{visibility:visible;transition:all 9s}</style><body style="margin:0;background:#fff"><section><div class="on" style="height:50px;background:red"></div></section></body>');
+    const page = await browser.newPage({ viewport: { width: 60, height: 60 } });
+    try {
+      await page.goto(pathToFileURL(file).href);
+      const { baselinePath } = await visualTest(page, 'mask-inside', { baselineDir, update: true, mask: ['section'] });
+      expect(PNG.sync.read(fs.readFileSync(baselinePath)).data.every((value) => value === 255)).toBe(true);
+      expect(await page.locator('.on').getAttribute('style')).toBe('height:50px;background:red');
+      expect(await page.locator('section').getAttribute('style')).toBeNull();
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  // R-1002, R-1007
+  // R-1022: an important rule in a layer of the page, or in the style of the element, is stronger than a stylesheet of ours.
+  it.each([
+    ['mask', { mask: ['.card'] }, '', ''],
+    ['redactSensitive', { redactSensitive: ['.card'] }, '', ''],
+    ['mask, important in a layer', { mask: ['.card'] }, '*,*::before{transition:all 5s!important}', ''],
+    ['redactSensitive, important in a layer', { redactSensitive: ['.card'] }, '*,*::before{transition:all 5s!important}', ''],
+    ['mask, important inline', { mask: ['.card'] }, '', 'transition:all 5s!important'],
+    ['both, important inline', { mask: ['.card'], redactSensitive: ['.card'] }, '', 'transition:all 5s!important'],
+  ])('leaves nothing half faded for the next picture after %s', async (name, options, layer, inline) => {
+    const page = await browser.newPage({ viewport: { width: 400, height: 200 } });
+    try {
+      await page.setContent(`<style>@layer one{${layer}} *,*::before{transition:all 5s} .card{background:#06c;color:#fff;font-size:30px} .card::before{content:"!!"}</style>
+        <div class="card"${inline && ` style="${inline}"`}>Price <b${inline && ` style="${inline}"`}>12</b>${'<u>'.repeat(12)}deep${'</u>'.repeat(12)}<i id="host"></i></div>
+        <script>host.attachShadow({ mode: 'open' }).innerHTML = '<style>*{transition:all 5s}</style><u>shadow</u>'</script>`);
+      const before = await page.screenshot();
+      const hidden = await visualTest(page, `faded-${name}`, { baselineDir, ...options });
+      expect((await page.screenshot()).equals(before)).toBe(true);
+      // Nor is it still there in the picture that hides it.
+      const { data, width } = PNG.sync.read(fs.readFileSync(hidden.baselinePath));
+      const colors = new Set<string>();
+      for (let i = 0; i < width * 30 * 4; i += 4) colors.add(data.subarray(i, i + 3).join());
+      expect(colors.size).toBeLessThanOrEqual(2);
+      expect(await page.content()).not.toMatch(/data-frontguard/);
+      expect(await page.locator('.card').getAttribute('style')).toBe(inline || null);
+    } finally {
+      await page.close();
+    }
+  });
+
+  // R-1023
+  it('hides a placeholder that has a transition of its own', async () => {
+    const page = await browser.newPage({ viewport: { width: 300, height: 60 } });
+    try {
+      await page.setContent('<style>body{margin:0} input{width:280px;height:40px;border:0;background:#fff} input::placeholder{transition:all 5s;color:#000}</style><input type="password" placeholder="4242 4242">');
+      const before = await page.screenshot();
+      const hidden = await visualTest(page, 'faded-placeholder', { baselineDir, redactSensitive: true });
+      const { data } = PNG.sync.read(fs.readFileSync(hidden.baselinePath));
+      expect(data.every((value) => value === 255)).toBe(true);
+      expect((await page.screenshot()).equals(before)).toBe(true);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it('covers a masked region at page coordinates on a scrolled page', async () => {
+    const file = join(workDir, 'tall.html');
+    fs.writeFileSync(file, '<!doctype html><body style="margin:0;background:#fff"><div style="height:2000px"></div></body>');
+    const page = await browser.newPage({ viewport: { width: 300, height: 300 } });
+    try {
+      await page.goto(pathToFileURL(file).href);
+      await page.evaluate(() => window.scrollTo(0, 500));
+      const shot = async (name: string, options: object) => {
+        const { baselinePath } = await visualTest(page, name, {
+          baselineDir,
+          update: true,
+          maskRegions: [{ x: 10, y: 100, width: 400, height: 40 }],
+          ...options,
+        });
+        const png = PNG.sync.read(fs.readFileSync(baselinePath));
+        const rows = Array.from({ length: png.height }, (_, y) => y).filter(
+          (y) => png.data[(y * png.width + 20) * 4] === 128,
+        );
+        return { width: png.width, height: png.height, first: rows[0], last: rows.at(-1) };
+      };
+      expect(await shot('mask-page', {})).toEqual({ width: 300, height: 2000, first: 100, last: 139 });
+      // A shot of the visible part counts from its own top edge.
+      expect(await shot('mask-view', { fullPage: false })).toEqual({ width: 300, height: 300, first: 100, last: 139 });
+      expect(await page.locator('[data-frontguard-mask-region]').count()).toBe(0);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  it("leaves requests that are not blocked to the test's own mocks", async () => {
+    const page = await browser.newPage();
+    try {
+      await page.route('**/api', (route) =>
+        route.fulfill({ body: 'mocked', headers: { 'access-control-allow-origin': '*' } }),
+      );
+      await page.goto(writeHtml('mocks.html', 'navy'));
+      // The request has to happen while the capture has its route in place.
+      await page.evaluate(() => {
+        const get = () =>
+          void fetch('http://frontguard.invalid/api').then(
+            async (r) => ((window as { got?: string }).got = await r.text()),
+            () => ((window as { got?: string }).got = 'failed'),
+          );
+        new MutationObserver((_changes, observer) => {
+          observer.disconnect();
+          get();
+        }).observe(document.documentElement, { childList: true, subtree: true });
+      });
+      await visualTest(page, 'integration-mocks', {
+        baselineDir,
+        blockUrls: ['ads.example.com'],
+        maskRegions: [{ x: 0, y: 0, width: 5, height: 5 }],
+        update: true,
+      });
+      await expect.poll(() => page.evaluate(() => (window as { got?: string }).got)).toBe('mocked');
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
   it('offsets component domBoxes by selector origin so component captures attribute accurately', async () => {
     const mkComponentHtml = (btnColor: string) => `<!doctype html><html><head><style>
       body { margin: 0; }
@@ -174,6 +381,53 @@ describe.skipIf(skipBrowserTests)('visualTest real-browser integration', () => {
     }
   }, 60_000);
 
+  // R-1289, R-1293
+  it('leaves what a mask hides out of the text, and stops at a mask that the browser cannot read', async () => {
+    const options = { baselineDir, mask: ['.live'], textSnapshot: { markdown: '#notes' } };
+    const page = await browser.newPage({ viewport: { width: 400, height: 300 } });
+    try {
+      await page.setContent('<p id="notes">a<b class="live">1</b></p>');
+      await visualTest(page, 'masked-text', { ...options, update: true });
+      await page.setContent('<p id="notes">a<b class="live">2</b></p>');
+      expect(await visualTest(page, 'masked-text', options)).toMatchObject({ passed: true, textSnapshots: [{ status: 'match' }] });
+      await expect(visualTest(page, 'masked-text', { ...options, mask: ['.live', 'bad[['] })).rejects.toThrow('mask has a selector that the browser cannot read: bad[[');
+      expect(await page.locator('.live').evaluate((el) => getComputedStyle(el).visibility)).toBe('visible');
+    } finally {
+      await page.close();
+    }
+  });
+
+  it('has no text for an element that is not on the page, and says when a saved one is gone', async () => {
+    const options = { baselineDir, textSnapshot: { markdown: '#notes' } };
+    const page = await browser.newPage({ viewport: { width: 400, height: 300 } });
+    const told = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      await page.setContent('<p>no notes</p>');
+      const began = Date.now();
+      for (const update of [true, false]) {
+        const result = await visualTest(page, 'without-notes', { ...options, update });
+        expect(result.passed).toBe(true);
+        expect(result.textSnapshots).toBeUndefined();
+      }
+      expect(Date.now() - began).toBeLessThan(15_000);
+      expect(told.mock.calls.filter(([line]) => String(line).includes('#notes'))).toHaveLength(1);
+      expect(told.mock.calls.flat().join('\n')).toMatch(/No text of #notes is saved for "without-notes"/);
+
+      await page.setContent('<p id="notes" style="opacity:0">first</p>');
+      await visualTest(page, 'with-notes', { ...options, update: true });
+      await page.setContent('<p style="opacity:0">first</p>');
+      const { textSnapshots } = await visualTest(page, 'with-notes', options);
+      expect(textSnapshots).toEqual([expect.objectContaining({ kind: 'markdown', status: 'mismatch', excerpt: 'was first now nothing, because the page has no #notes' })]);
+      await visualTest(page, 'with-notes', { ...options, update: true });
+      await page.setContent('<p id="notes" style="opacity:0">first</p>');
+      expect((await visualTest(page, 'with-notes', options)).textSnapshots![0]!.excerpt).toBe('was nothing now first');
+      await expect(visualTest(page, 'wrong', { ...options, update: true, textSnapshot: { markdown: 'p[[' } })).rejects.toThrow('The text of p[[ could not be read');
+    } finally {
+      told.mockRestore();
+      await page.close();
+    }
+  }, 60_000);
+
   it('hardens redactSensitive: handles Shadow DOM, isolates invalid selectors, and scrubs text/ARIA snapshots', async () => {
     const secretHtml = `<!doctype html><html><body>
       <div id="app">
@@ -194,11 +448,14 @@ describe.skipIf(skipBrowserTests)('visualTest real-browser integration', () => {
     const page = await browser.newPage({ viewport: { width: 400, height: 300 } });
     try {
       await page.goto(pathToFileURL(file).href);
+      // A selector that hides nothing would show the secret without a word.
+      await expect(visualTest(page, 'redact-wrong', { baselineDir, update: true, redactSensitive: ['p[['] }))
+        .rejects.toThrow('redactSensitive has a selector that the browser cannot read: p[[');
+      expect(fs.readdirSync(baselineDir, { recursive: true }).filter((name) => String(name).includes('redact-wrong'))).toEqual([]);
       const res = await visualTest(page, 'redact-hardened', {
         baselineDir,
         update: true,
-        // Include an intentionally malformed custom selector to prove default redaction still runs
-        redactSensitive: ['input[broken-selector', '[data-custom-secret]'],
+        redactSensitive: ['[data-custom-secret]'],
         captureAriaSnapshot: true,
         textSnapshot: { json: '#app' },
       });
@@ -229,6 +486,35 @@ describe.skipIf(skipBrowserTests)('visualTest real-browser integration', () => {
         token: 'SUPER_SECRET_TOKEN_XYZ',
         shadowPass: 'SHADOW_SECRET_PASS',
       });
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  // R-1056
+  it('says [REDACTED] for a placeholder that the mask had to empty', async () => {
+    const page = await browser.newPage({ viewport: { width: 400, height: 300 } });
+    try {
+      await page.setContent('<style>@layer a{input::placeholder{transition:all 3s!important}}</style><input data-sensitive placeholder="Jane Doe">');
+      const res = await visualTest(page, 'redact-placeholder', { baselineDir, update: true, redactSensitive: true, captureAriaSnapshot: true });
+      expect(res.ariaSnapshot).toContain('textbox "[REDACTED]"');
+      expect(await page.locator('input').getAttribute('placeholder')).toBe('Jane Doe');
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  it('keeps everything in a redacted container out of the saved text, and gives the page back as it was', async () => {
+    const page = await browser.newPage({ viewport: { width: 400, height: 300 } });
+    try {
+      await page.setContent(`<div data-sensitive><label>Name <input value="Jane Doe"></label><img alt="Jane Doe"><button aria-label="Pay 54,000 EUR">Pay</button>
+        <a href="tel:+4915150001111">Call</a></div><svg><text data-sensitive y="20">4111 1111</text></svg>`);
+      const before = await page.locator('body').innerHTML();
+      const res = await visualTest(page, 'redact-container', { baselineDir, update: true, redactSensitive: true, captureAriaSnapshot: true });
+      expect(res.ariaSnapshot).toContain('[REDACTED]');
+      for (const secret of ['Jane Doe', '54,000', '4915150001111', '4111']) expect(res.ariaSnapshot).not.toContain(secret);
+      expect(await page.locator('body').innerHTML()).toBe(before);
+      expect(await page.locator('input').inputValue()).toBe('Jane Doe');
     } finally {
       await page.close();
     }

@@ -83,6 +83,16 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/TeamIdQuery"
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Makes it safe to send a request again. The same key returns the run it first created, without counting another one. With another url or other routes it answers 409.",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
           }
         ],
         "requestBody": {
@@ -162,6 +172,58 @@
           "404": {
             "$ref": "#/components/responses/NotFoundError"
           },
+          "409": {
+            "$ref": "#/components/responses/ConflictError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimitError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/v1/run/validate": {
+      "post": {
+        "operationId": "validateRun",
+        "tags": ["Runs"],
+        "summary": "Check settings without starting a run",
+        "description": "Says whether POST /v1/run would accept this request, except for the limits of the plan. Starts no run and counts nothing. The GitHub App uses it to check a changed configuration in a pull request.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TeamIdQuery"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Whether the settings are valid, and why not.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunValidationResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedError"
+          },
           "429": {
             "$ref": "#/components/responses/RateLimitError"
           },
@@ -184,6 +246,9 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/TeamIdQuery"
+          },
+          {
+            "$ref": "#/components/parameters/LimitQuery"
           }
         ],
         "responses": {
@@ -278,6 +343,7 @@
         "operationId": "deleteRun",
         "tags": ["Runs"],
         "summary": "Delete a run",
+        "description": "A run of a team project can be deleted by an admin or owner, and by the member who started it. Once its screenshots are baselines, that member also has to be a reviewer. Deletes the images first. If one of them cannot be deleted, nothing else is, and the answer is 503: send the request again. A run that did not begin yet does not count against the quota. The GitHub check of a run that did not finish is told that it was deleted.",
         "security": [
           {
             "bearerAuth": []
@@ -313,11 +379,29 @@
           "401": {
             "$ref": "#/components/responses/UnauthorizedError"
           },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenError"
+          },
           "429": {
             "$ref": "#/components/responses/RateLimitError"
           },
           "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
+            "description": "An image could not be deleted, so the run is still there. Send the request again. As plain text, the server is not set up.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["deleted", "error"],
+                  "properties": {
+                    "deleted": { "type": "boolean", "enum": [false] },
+                    "error": { "type": "string" }
+                  }
+                }
+              },
+              "text/plain": {
+                "schema": { "type": "string" }
+              }
+            }
           }
         }
       }
@@ -360,7 +444,7 @@
             }
           },
           "202": {
-            "description": "Run exists but is not completed yet.",
+            "description": "Run is still queued or running. Ask again later.",
             "headers": {
               "X-RateLimit-Limit": {
                 "$ref": "#/components/headers/XRateLimitLimit"
@@ -390,6 +474,23 @@
           "404": {
             "$ref": "#/components/responses/NotFoundError"
           },
+          "410": {
+            "description": "The run failed, so there will be no report. The error says why.",
+            "headers": {
+              "X-RateLimit-Limit": { "$ref": "#/components/headers/XRateLimitLimit" },
+              "X-RateLimit-Remaining": { "$ref": "#/components/headers/XRateLimitRemaining" },
+              "X-RateLimit-Reset": { "$ref": "#/components/headers/XRateLimitReset" }
+            },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" },
+                "example": {
+                  "error": "The run failed",
+                  "status": "failed"
+                }
+              }
+            }
+          },
           "429": {
             "$ref": "#/components/responses/RateLimitError"
           },
@@ -403,7 +504,8 @@
       "post": {
         "operationId": "approveBaseline",
         "tags": ["Runs"],
-        "summary": "Approve baselines for a run",
+        "summary": "Approve a run and make its screenshots the baselines",
+        "description": "Approves the whole run and makes its current screenshots the baselines of this API. There is no way to approve single pages. Pages that were not compared, because their saved baseline is gone, renamed or rejected, are left out and listed in notSaved, unless saveNotCompared is true. Look at them before you save them. A page that another reviewer rejected is left out too, and so is a page whose new screenshot was not stored. If nothing else is left, or another reviewer rejected the whole run, the answer is 409. It never changes the frontguard-baselines git branch that the CLI compares with.",
         "security": [
           {
             "bearerAuth": []
@@ -421,12 +523,18 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "actorKind": { "type": "string", "enum": ["human", "agent"] },
-                  "confirmHumanReview": { "type": "boolean" },
+                  "actorKind": { "type": "string", "enum": ["human", "agent", "model"], "default": "human", "description": "Who decided. Only a person can approve, so any other value is refused with 409." },
+                  "confirmHumanReview": { "type": "boolean", "default": true, "description": "A person has looked at the screenshots. `false` is refused with 409." },
                   "judgeMode": { "type": "boolean" },
                   "axeBlocked": { "type": "boolean" },
-                  "axeViolationSummary": { "type": "string", "maxLength": 500 }
-                }
+                  "axeViolationSummary": { "type": "string", "maxLength": 500 },
+                  "saveNotCompared": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Also saves the screenshots of pages that were not compared."
+                  }
+                },
+                "additionalProperties": false
               }
             }
           }
@@ -466,7 +574,14 @@
             "$ref": "#/components/responses/NotFoundError"
           },
           "409": {
-            "description": "Promotion blocked by review policy, judge mode, or accessibility violations."
+            "description": "The run has not finished yet, or the approval is blocked by review policy, judge mode, or accessibility violations, nothing is left to save, or the run is a check that nothing is compared with any more, such as one of an earlier address of its monitor.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalRefused"
+                }
+              }
+            }
           },
           "429": {
             "$ref": "#/components/responses/RateLimitError"
@@ -487,9 +602,20 @@
             "bearerAuth": []
           }
         ],
+        "parameters": [
+          {
+            "name": "teamId",
+            "in": "query",
+            "required": false,
+            "description": "Shows the usage of this team. By default it is the team that runs of this key count against, or else your personal usage.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
-            "description": "Current month usage counters and static default limits.",
+            "description": "Usage of the current month and the limits of the plan. `teamId` is set when it is the usage of a team.",
             "headers": {
               "X-RateLimit-Limit": {
                 "$ref": "#/components/headers/XRateLimitLimit"
@@ -511,6 +637,9 @@
           },
           "401": {
             "$ref": "#/components/responses/UnauthorizedError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenError"
           },
           "429": {
             "$ref": "#/components/responses/RateLimitError"
@@ -689,6 +818,9 @@
           "401": {
             "$ref": "#/components/responses/UnauthorizedError"
           },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenError"
+          },
           "429": {
             "$ref": "#/components/responses/RateLimitError"
           },
@@ -758,6 +890,9 @@
           },
           "401": {
             "$ref": "#/components/responses/UnauthorizedError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenError"
           },
           "404": {
             "$ref": "#/components/responses/NotFoundError"
@@ -835,6 +970,15 @@
           },
           "402": {
             "$ref": "#/components/responses/PaymentRequiredError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenError"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFoundError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ConflictError"
           },
           "413": {
             "description": "Blob payload exceeds maximum size of 25 MB.",
@@ -948,6 +1092,13 @@
           "402": {
             "$ref": "#/components/responses/PaymentRequiredError"
           },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenError"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFoundError"
+          },
+          "409": { "$ref": "#/components/responses/ConflictError" },
           "429": {
             "$ref": "#/components/responses/RateLimitError"
           },
@@ -1012,6 +1163,7 @@
         "operationId": "updateMonitor",
         "tags": ["Monitors"],
         "summary": "Update a monitor",
+        "description": "Fields that are left out stay as they are. When the address, the pages, the viewports or the project change, the last result is taken back and the next check is due within 15 minutes, whatever the interval. A new address is not compared with screenshots of the earlier one, unless somebody approved them for its project.",
         "security": [
           {
             "bearerAuth": []
@@ -1059,6 +1211,9 @@
           },
           "401": {
             "$ref": "#/components/responses/UnauthorizedError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenError"
           },
           "404": {
             "$ref": "#/components/responses/NotFoundError"
@@ -1179,6 +1334,7 @@
         "operationId": "testMonitorAlert",
         "tags": ["Monitors"],
         "summary": "Send a sample alert for a monitor",
+        "description": "Sends a sample to every channel of the monitor. It is marked as a test alert, and its PagerDuty incident is closed at once.",
         "security": [
           {
             "bearerAuth": []
@@ -1216,6 +1372,9 @@
           },
           "401": {
             "$ref": "#/components/responses/UnauthorizedError"
+          },
+          "402": {
+            "$ref": "#/components/responses/PaymentRequiredError"
           },
           "404": {
             "$ref": "#/components/responses/NotFoundError"
@@ -1429,6 +1588,9 @@
           "401": {
             "$ref": "#/components/responses/UnauthorizedError"
           },
+          "409": {
+            "$ref": "#/components/responses/ConflictError"
+          },
           "429": {
             "$ref": "#/components/responses/RateLimitError"
           },
@@ -1486,12 +1648,14 @@
           "401": {
             "$ref": "#/components/responses/UnauthorizedError"
           },
+          "402": { "$ref": "#/components/responses/PaymentRequiredError" },
           "403": {
             "$ref": "#/components/responses/ForbiddenError"
           },
           "404": {
             "$ref": "#/components/responses/NotFoundError"
           },
+          "409": { "$ref": "#/components/responses/ConflictError" },
           "429": {
             "$ref": "#/components/responses/RateLimitError"
           },
@@ -1625,6 +1789,7 @@
         "operationId": "deleteTeam",
         "tags": ["Teams"],
         "summary": "Delete a team",
+        "description": "Needs the role owner. Cancels a paid subscription first. After the answer nobody can open the team, its projects or their runs any more, and nothing new starts in them. Runs that did not begin yet tell their GitHub checks so. The images and the rest of the runs are deleted in the background, within a few hours.",
         "security": [
           {
             "bearerAuth": []
@@ -1665,6 +1830,23 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFoundError"
+          },
+          "409": {
+            "description": "The team's paid subscription could not be cancelled, so nothing was deleted.",
+            "headers": {
+              "X-RateLimit-Limit": { "$ref": "#/components/headers/XRateLimitLimit" },
+              "X-RateLimit-Remaining": { "$ref": "#/components/headers/XRateLimitRemaining" },
+              "X-RateLimit-Reset": { "$ref": "#/components/headers/XRateLimitReset" }
+            },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" },
+                "example": {
+                  "deleted": false,
+                  "error": "The subscription of team \"Acme\" could not be cancelled, so the team still exists. Try again later. If that does not help, whoever runs this Frontguard has to check its STRIPE_SECRET_KEY, or cancel the subscription at Stripe."
+                }
+              }
+            }
           },
           "429": {
             "$ref": "#/components/responses/RateLimitError"
@@ -1804,6 +1986,7 @@
         "operationId": "revokeTeamInvitation",
         "tags": ["Teams"],
         "summary": "Revoke a pending team invitation",
+        "description": "Needs the role admin or owner.",
         "security": [
           {
             "bearerAuth": []
@@ -1938,7 +2121,8 @@
       "delete": {
         "operationId": "removeTeamMember",
         "tags": ["Teams"],
-        "summary": "Remove a team member",
+        "summary": "Remove a team member, or leave the team yourself",
+        "description": "Everybody can leave, except the last owner. To remove somebody else needs the role admin or owner, and an admin can only remove members and viewers. Their monitors of projects of the team are turned off and leave the project. The alert channels of each hear why within half an hour, and an open PagerDuty incident is replaced by one that says so.",
         "security": [
           {
             "bearerAuth": []
@@ -2175,6 +2359,7 @@
           "404": {
             "$ref": "#/components/responses/NotFoundError"
           },
+          "409": { "$ref": "#/components/responses/ConflictError" },
           "429": {
             "$ref": "#/components/responses/RateLimitError"
           },
@@ -2189,6 +2374,7 @@
         "operationId": "deleteTeamProject",
         "tags": ["Teams"],
         "summary": "Delete a team project",
+        "description": "Needs the role admin or owner, because all runs and baselines of the project go with it. The team activity records it. After the answer nobody can open its runs any more, and nothing new starts in it. Runs that did not begin yet do not count against the quota, and tell their GitHub checks so. The images and the rest of the runs are deleted in the background, within a few hours. A monitor of the project goes on without it.",
         "security": [
           {
             "bearerAuth": []
@@ -2258,6 +2444,12 @@
           },
           {
             "$ref": "#/components/parameters/ProjectIdPath"
+          },
+          {
+            "$ref": "#/components/parameters/LimitQuery"
+          },
+          {
+            "$ref": "#/components/parameters/OffsetQuery"
           }
         ],
         "responses": {
@@ -2418,7 +2610,14 @@
             "$ref": "#/components/responses/NotFoundError"
           },
           "409": {
-            "description": "Promotion blocked by review policy, judge mode, or accessibility violations."
+            "description": "The run has not finished yet, or the approval is blocked by review policy, judge mode, or accessibility violations, nothing is left to save, or the run is a check that nothing is compared with any more, such as one of an earlier address of its monitor.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewRefused"
+                }
+              }
+            }
           },
           "429": {
             "$ref": "#/components/responses/RateLimitError"
@@ -2500,6 +2699,9 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/IdPath"
+          },
+          {
+            "$ref": "#/components/parameters/LimitQuery"
           }
         ],
         "responses": {
@@ -2560,7 +2762,7 @@
             "description": "Usage month in YYYY-MM format. Defaults to the current month.",
             "schema": {
               "type": "string",
-              "pattern": "^\\d{4}-\\d{2}$",
+              "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
               "example": "2026-06"
             }
           }
@@ -2587,6 +2789,9 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/BadRequestError"
+          },
           "401": {
             "$ref": "#/components/responses/UnauthorizedError"
           },
@@ -2607,7 +2812,7 @@
         "operationId": "eraseAccount",
         "tags": ["Account"],
         "summary": "Erase the authenticated account and all owned data",
-        "description": "Permanently deletes the calling user, their runs, baselines, reports, screenshots, CAS blobs, attachments, masks, monitors, API keys, solo teams, and related personal identifiers. Returns erased: false with soleOwnerTeamIds when the user is the sole owner of a multi-member team.",
+        "description": "Permanently deletes the calling user, their runs, baselines, reports, screenshots, CAS blobs, attachments, masks, monitors, API keys, solo teams, and related personal identifiers. Finished runs, monitors and masks of the projects of a team that stays belong to the team: they go over to the other owner who joined first, without the person's attachments, answers and email address. A monitor that alerted only the person alerts the new owner by email from then on, if the address is known, and the activity of the team names each monitor that changed hands. A monitor is turned off then if the team has no paid plan, and its alert channels hear why. Returns erased: false with the reason sole-owner when the user is the only owner of a team with other members. Images are deleted first, then paid subscriptions of solo teams are cancelled at Stripe, then everything else goes. If a step fails, the account stays, `error` says why, and the request can be sent again. What other people ran in a team that goes with the account is out of reach at once, and is deleted in the background, within a few hours.",
         "security": [
           {
             "bearerAuth": []
@@ -2638,11 +2843,32 @@
           "401": {
             "$ref": "#/components/responses/UnauthorizedError"
           },
+          "409": {
+            "description": "The account was not erased, because a team's paid subscription could not be cancelled. `error` says whether its images are gone.",
+            "headers": {
+              "X-RateLimit-Limit": { "$ref": "#/components/headers/XRateLimitLimit" },
+              "X-RateLimit-Remaining": { "$ref": "#/components/headers/XRateLimitRemaining" },
+              "X-RateLimit-Reset": { "$ref": "#/components/headers/XRateLimitReset" }
+            },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/AccountErasureResponse" }
+              }
+            }
+          },
           "429": {
             "$ref": "#/components/responses/RateLimitError"
           },
           "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
+            "description": "Some images could not be deleted, so the account is still there. Send the request again. As plain text, the server is not set up.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/AccountErasureResponse" }
+              },
+              "text/plain": {
+                "schema": { "type": "string" }
+              }
+            }
           }
         }
       }
@@ -2725,16 +2951,27 @@
         "name": "teamId",
         "in": "query",
         "required": false,
-        "description": "Team scope used by run submission and run listing.",
+        "description": "Team scope used by run submission, run listing and uploads. Without it, a paid user's run or upload counts for their only paid team; with several paid teams it is required.",
         "schema": {
           "type": "string"
+        }
+      },
+      "OffsetQuery": {
+        "name": "offset",
+        "in": "query",
+        "required": false,
+        "description": "How many of the newest rows to skip.",
+        "schema": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 0
         }
       },
       "LimitQuery": {
         "name": "limit",
         "in": "query",
         "required": false,
-        "description": "Maximum history rows to return. The route caps this value at 200 and defaults to 50.",
+        "description": "How many of the newest rows to return. A larger number counts as 200.",
         "schema": {
           "type": "integer",
           "minimum": 1,
@@ -2783,7 +3020,18 @@
         }
       },
       "UnauthorizedError": {
-        "description": "Missing or invalid bearer API key. The auth guard returns this before rate-limit headers are set.",
+        "description": "Missing or invalid bearer API key.",
+        "headers": {
+          "X-RateLimit-Limit": {
+            "$ref": "#/components/headers/XRateLimitLimit"
+          },
+          "X-RateLimit-Remaining": {
+            "$ref": "#/components/headers/XRateLimitRemaining"
+          },
+          "X-RateLimit-Reset": {
+            "$ref": "#/components/headers/XRateLimitReset"
+          }
+        },
         "content": {
           "application/json": {
             "schema": {
@@ -2823,9 +3071,11 @@
               "$ref": "#/components/schemas/ErrorResponse"
             },
             "example": {
-              "error": "Monthly run limit reached (500 on the Free plan).",
-              "limit": 500,
-              "current": 500,
+              "error": "Monthly run limit reached (50 on the Free plan). To use the Pro plan of Acme, add ?teamId=team_1 or the projectId of one of its projects.",
+              "reason": "Monthly run limit reached (50 on the Free plan).",
+              "limit": 50,
+              "current": 50,
+              "teams": [{ "id": "team_1", "name": "Acme", "plan": "pro" }],
               "upgradeUrl": "https://frontguard.dev/pricing"
             }
           }
@@ -2880,7 +3130,7 @@
         }
       },
       "ConflictError": {
-        "description": "The requested team membership change violates role invariants.",
+        "description": "The request does not fit what exists, such as a limit that is reached, a key that was used for another request, or the last owner of a team. `error` says which.",
         "headers": {
           "X-RateLimit-Limit": {
             "$ref": "#/components/headers/XRateLimitLimit"
@@ -2914,6 +3164,13 @@
           },
           "X-RateLimit-Reset": {
             "$ref": "#/components/headers/XRateLimitReset"
+          },
+          "Retry-After": {
+            "description": "Seconds until the next request is accepted.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
           }
         },
         "content": {
@@ -2962,6 +3219,18 @@
           "error": {
             "type": "string"
           },
+          "reason": {
+            "type": "string",
+            "description": "The error without how to change the request, to show to people who did not write it."
+          },
+          "about": {
+            "$ref": "#/components/schemas/RefusalSubject"
+          },
+          "setting": {
+            "type": "string",
+            "description": "The setting that leads to the refusal, when another value could be accepted although the refusal is about the account.",
+            "enum": ["projectId"]
+          },
           "details": {
             "type": "object",
             "additionalProperties": {
@@ -2980,6 +3249,25 @@
           "requested": {
             "type": "integer"
           },
+          "teams": {
+            "type": "array",
+            "description": "Paid teams that could pay for this request, when it named none. Send it again with one of them as teamId.",
+            "items": {
+              "type": "object",
+              "required": ["id", "name", "plan"],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "plan": {
+                  "type": "string"
+                }
+              }
+            }
+          },
           "upgradeUrl": {
             "type": "string",
             "format": "uri"
@@ -2996,29 +3284,98 @@
         },
         "additionalProperties": true
       },
+      "RunValidationResponse": {
+        "type": "object",
+        "required": ["valid"],
+        "properties": {
+          "valid": {
+            "type": "boolean"
+          },
+          "status": {
+            "type": "integer",
+            "description": "The status that POST /v1/run would answer with."
+          },
+          "error": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string",
+            "description": "The error without how to change the request and without the names of teams, to show to people who did not write it."
+          },
+          "about": {
+            "$ref": "#/components/schemas/RefusalSubject"
+          },
+          "setting": {
+            "type": "string",
+            "description": "The setting that leads to the refusal, when another value could be accepted although the refusal is about the account.",
+            "enum": ["projectId"]
+          },
+          "teams": {
+            "type": "array",
+            "description": "Paid teams that could pay for this request, when it named none.",
+            "items": {
+              "type": "object",
+              "required": ["id", "name", "plan"],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "plan": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "RefusalSubject": {
+        "type": "string",
+        "enum": ["settings", "address", "account"],
+        "description": "What a refused run is about: its settings, its address, or the account of the API key, which only the owner of the key can change."
+      },
+      "PictureName": {
+        "type": "object",
+        "required": ["route", "viewport", "browser"],
+        "properties": {
+          "route": {
+            "type": "string"
+          },
+          "viewport": {
+            "type": "integer"
+          },
+          "browser": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
       "RunRequest": {
         "type": "object",
+        "description": "What to check. Fields that are not listed here are ignored.",
         "required": ["url"],
         "properties": {
           "url": {
             "type": "string",
             "format": "uri",
-            "description": "Target URL to render. The service also applies server-side render-target safety checks."
+            "pattern": "^[Hh][Tt][Tt][Pp][Ss]:",
+            "description": "Target URL to render. Only `https`, and only public addresses. The service also applies server-side render-target safety checks. The page of this address is tested exactly as given, with its file name, its query and a page behind its hash, such as `#/pricing` or `#!/pricing`. Other hashes, such as `#plans`, are left out. Parameters that carry a secret, such as `token`, are opened, and left out of every answer."
           },
           "routes": {
             "type": "array",
+            "minItems": 1,
             "maxItems": 50,
+            "description": "The pages to test. Without it, that is the page of `url`. `/` is the address itself, and is named after its file, query and hash page, such as `/?plan=pro`. In a folder, such as `https://example.com/shop`, `/cart` is the page `/shop/cart`. Without `projectId` or `github` the run then keeps the origin as its `url` and the whole paths as its `routes`, so that the pages of a site have separate baselines. A path listed twice counts once. Two paths that would share a baseline file, such as `/v1.2` and `/v1_2` or `/about` and `/about/`, are refused with 400. A path can take up to 2048 characters in an address, where letters such as `é` or `ф` take six. A run takes at most 100 screenshots: pages times widths times browsers.",
             "items": {
               "$ref": "#/components/schemas/RunRouteRequest"
-            },
-            "default": [
-              {
-                "path": "/"
-              }
-            ]
+            }
           },
           "viewports": {
             "type": "array",
+            "minItems": 1,
             "maxItems": 6,
             "items": {
               "type": "integer",
@@ -3029,6 +3386,7 @@
           },
           "browsers": {
             "type": "array",
+            "minItems": 1,
             "maxItems": 3,
             "items": {
               "$ref": "#/components/schemas/Browser"
@@ -3053,7 +3411,8 @@
             ]
           },
           "projectId": {
-            "type": "string"
+            "type": "string",
+            "description": "Whose approved baselines the run is compared with: the id of a team project, or the `owner/repo` that `github` names. Any other value is refused with 404. Without it, that is the repository in `github`, or else the origin of `url`, within your account. For previews in changing folders, such as `/pr-7/`, name one of them: then the folder is not part of the page."
           },
           "github": {
             "$ref": "#/components/schemas/GitHubLinkage"
@@ -3064,8 +3423,7 @@
           "installationId": {
             "type": "integer"
           }
-        },
-        "additionalProperties": false
+        }
       },
       "RunRouteRequest": {
         "type": "object",
@@ -3073,14 +3431,14 @@
         "properties": {
           "path": {
             "type": "string",
+            "minLength": 1,
             "example": "/pricing"
           },
           "name": {
             "type": "string",
             "example": "Pricing"
           }
-        },
-        "additionalProperties": false
+        }
       },
       "Browser": {
         "type": "string",
@@ -3091,13 +3449,18 @@
         "required": ["provider"],
         "properties": {
           "provider": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "openai",
+              "anthropic"
+            ]
           },
           "model": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1,
+            "description": "Leave it out for the default model of the provider."
           }
-        },
-        "additionalProperties": false
+        }
       },
       "GitHubLinkage": {
         "type": "object",
@@ -3114,9 +3477,13 @@
           },
           "commitSha": {
             "type": "string"
+          },
+          "repositoryId": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "GitHub's id of the repository. With it the repository keeps its baselines when it is renamed or moved."
           }
-        },
-        "additionalProperties": false
+        }
       },
       "RunQueuedResponse": {
         "type": "object",
@@ -3247,6 +3614,66 @@
           },
           "installationId": {
             "type": "integer"
+          },
+          "hasBaseline": {
+            "type": "boolean",
+            "description": "True when there was a baseline for a page of this run, also if it could not be read."
+          },
+          "notChecked": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Pages that the CLI left out. Not in `results`."
+          },
+          "notCheckedReasons": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Why each page in `notChecked` was left out."
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/RunOutcome"
+          }
+        },
+        "additionalProperties": true
+      },
+      "RunOutcome": {
+        "type": "object",
+        "description": "What a finished run means. `GET /v1/runs/{id}` returns it once `status` is `completed` or `failed`. Show this instead of working it out from `status` and `error`.",
+        "required": ["conclusion", "firstRun", "title", "summary", "total", "regressions", "warnings", "errors"],
+        "properties": {
+          "conclusion": {
+            "type": "string",
+            "enum": ["success", "failure", "neutral"],
+            "description": "`failure`: a regression, a page that could not be compared, or a run that failed as a whole although there is a baseline for one of its pages. `neutral`: nothing was compared, and none of the pages has a baseline yet."
+          },
+          "firstRun": {
+            "type": "boolean",
+            "description": "Nothing was compared, only because no baselines are saved yet. False when a page did not load."
+          },
+          "title": {
+            "type": "string",
+            "description": "One short line, such as `2 visual regressions`."
+          },
+          "summary": {
+            "type": "string",
+            "description": "A few sentences in Markdown, with the pages that were not compared and why."
+          },
+          "total": {
+            "type": "integer"
+          },
+          "regressions": {
+            "type": "integer"
+          },
+          "warnings": {
+            "type": "integer",
+            "description": "Changes below the threshold."
+          },
+          "errors": {
+            "type": "integer",
+            "description": "Screenshots that were not taken or not compared."
           }
         },
         "additionalProperties": true
@@ -3298,6 +3725,10 @@
           "timestamp": {
             "type": "string",
             "format": "date-time"
+          },
+          "error": {
+            "type": "string",
+            "description": "Why the page was not captured or not compared."
           },
           "suggestedFix": {
             "$ref": "#/components/schemas/SuggestedFix"
@@ -3380,6 +3811,11 @@
         "properties": {
           "removed": {
             "type": "boolean"
+          },
+          "monitorsStopped": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "How many of their monitors were on and are turned off now. Only with removed true. The activity of the team has the number too."
           }
         },
         "additionalProperties": false
@@ -3393,6 +3829,13 @@
           },
           "runId": {
             "type": "string"
+          },
+          "notSaved": {
+            "type": "array",
+            "description": "Screenshots of the run that are no baselines after this approval, because their page was not compared, another reviewer rejected it, or its new screenshot was not stored.",
+            "items": {
+              "$ref": "#/components/schemas/PictureName"
+            }
           }
         },
         "additionalProperties": false
@@ -3411,16 +3854,25 @@
             "type": "string",
             "enum": ["current_month"]
           },
+          "plan": {
+            "type": "string",
+            "enum": ["free", "pro", "business"]
+          },
+          "teamId": {
+            "type": "string"
+          },
           "limits": {
             "type": "object",
             "required": ["runs", "screenshots"],
             "properties": {
               "runs": {
-                "type": "integer",
+                "type": ["integer", "null"],
+                "description": "Null means no limit.",
                 "example": 500
               },
               "screenshots": {
-                "type": "integer",
+                "type": ["integer", "null"],
+                "description": "Null means no limit.",
                 "example": 35000
               }
             },
@@ -3547,6 +3999,7 @@
       },
       "MonitorAlerts": {
         "type": "object",
+        "description": "Who hears of a problem. Each channel is told once when a problem appears or changes, also a channel that is added while it is open, and once when it is over.",
         "properties": {
           "slack": {
             "type": "string",
@@ -3554,13 +4007,15 @@
           },
           "email": {
             "type": "array",
+            "maxItems": 10,
             "items": {
               "type": "string",
               "format": "email"
             }
           },
           "pagerduty": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           }
         },
         "additionalProperties": false
@@ -3625,10 +4080,16 @@
           },
           "lastRunAt": {
             "type": "string",
-            "format": "date-time"
+            "format": "date-time",
+            "description": "When the monitor had its last turn. Also a turn that opened no page sets it, for example because the minutes of the plan were used up. The history of the monitor has such a turn with `attempts: 0`."
           },
           "lastStatus": {
-            "type": "string"
+            "type": "string",
+            "description": "What the last check found: `passed`, `regression` or `error`. Missing, like `lastRunAt`, before the first check and after the address, the pages, the viewports or the project changed, until a check has ended."
+          },
+          "notChecked": {
+            "type": "string",
+            "description": "Why Frontguard does not check this monitor now: the plan has no monitoring, its sandbox minutes for this month are used up, or Frontguard turned the monitor off. `lastStatus` is then not up to date. Missing when the monitor is checked, and when somebody paused it."
           },
           "leasedUntil": {
             "type": "string",
@@ -3652,7 +4113,9 @@
           },
           "url": {
             "type": "string",
-            "format": "uri"
+            "format": "uri",
+            "pattern": "^[Hh][Tt][Tt][Pp][Ss]:",
+            "description": "The site. Only `https`, and only public addresses. The route `/` is exactly this address, and is named after its file, its query and a page behind its hash: `/about.html`, `/?plan=pro` or `/#/pricing`. Other hashes are left out. Parameters that carry a secret, such as `token`, are opened, and left out of every answer and alert."
           },
           "projectId": {
             "type": "string",
@@ -3662,14 +4125,18 @@
           "routes": {
             "type": "array",
             "minItems": 1,
+            "maxItems": 50,
+            "description": "Paths that begin with `/`. A path listed twice counts once. Two paths that would share a baseline file, such as `/v1.2` and `/v1_2` or `/about` and `/about/`, are refused with 400. A path can take up to 2048 characters in an address, where letters such as `é` or `ф` take six. A check takes at most 100 screenshots: pages times widths.",
             "items": {
-              "type": "string"
+              "type": "string",
+              "minLength": 1
             },
             "default": ["/"]
           },
           "viewports": {
             "type": "array",
             "minItems": 1,
+            "maxItems": 6,
             "items": {
               "type": "integer",
               "minimum": 320,
@@ -3679,7 +4146,7 @@
           },
           "intervalMinutes": {
             "type": "integer",
-            "minimum": 5,
+            "minimum": 15,
             "maximum": 10080,
             "default": 60
           },
@@ -3710,23 +4177,29 @@
           },
           "url": {
             "type": "string",
-            "format": "uri"
+            "format": "uri",
+            "pattern": "^[Hh][Tt][Tt][Pp][Ss]:",
+            "description": "The site. Only `https`, and only public addresses. When it changes, the route of the old address becomes the page of the new one. Answers leave out secrets such as `token`, so send them again with a new address."
           },
           "projectId": {
-            "type": "string",
+            "type": ["string", "null"],
             "minLength": 1,
-            "description": "Optional team project ID to scope this monitor's baselines and runs."
+            "description": "Team project ID to scope this monitor's baselines and runs. With `null`, the monitor leaves its project and goes on in your own account."
           },
           "routes": {
             "type": "array",
             "minItems": 1,
+            "maxItems": 50,
+            "description": "Paths that begin with `/`. A path listed twice counts once. Two paths that would share a baseline file, such as `/v1.2` and `/v1_2` or `/about` and `/about/`, are refused with 400. A path can take up to 2048 characters in an address, where letters such as `é` or `ф` take six. A check takes at most 100 screenshots: pages times widths.",
             "items": {
-              "type": "string"
+              "type": "string",
+              "minLength": 1
             }
           },
           "viewports": {
             "type": "array",
             "minItems": 1,
+            "maxItems": 6,
             "items": {
               "type": "integer",
               "minimum": 320,
@@ -3735,7 +4208,7 @@
           },
           "intervalMinutes": {
             "type": "integer",
-            "minimum": 5,
+            "minimum": 15,
             "maximum": 10080
           },
           "alertThreshold": {
@@ -3788,6 +4261,27 @@
           "type": {
             "type": "string",
             "enum": ["baseline", "current", "diff"]
+          },
+          "comparedWith": {
+            "type": ["string", "null"],
+            "description": "The run whose picture this one was compared with. Null when there was none, missing in old checks."
+          },
+          "answer": {
+            "type": "string",
+            "enum": ["yes", "no", "needed"],
+            "description": "The last answer of a reviewer. `needed` when the page still differs after a no."
+          },
+          "rejected": {
+            "type": "boolean",
+            "description": "No later check is compared with this picture."
+          },
+          "first": {
+            "type": "boolean",
+            "description": "The first picture of the page."
+          },
+          "leftOut": {
+            "type": "boolean",
+            "description": "The run is approved without this picture."
           }
         },
         "additionalProperties": false
@@ -3812,6 +4306,10 @@
           },
           "userId": {
             "type": "string"
+          },
+          "runId": {
+            "type": "string",
+            "description": "The run of this check. Left out when the check never started one, or the run was deleted."
           },
           "status": {
             "type": "string",
@@ -4098,11 +4596,14 @@
           },
           "githubLogin": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 100
+            "pattern": "^@?[A-Za-z0-9][A-Za-z0-9_-]{0,38}$",
+            "description": "The GitHub login, such as `octocat`. An `@` in front of it is left out.",
+            "example": "octocat"
           },
           "role": {
-            "$ref": "#/components/schemas/TeamRole"
+            "type": "string",
+            "enum": ["admin", "member", "viewer"],
+            "default": "member"
           }
         },
         "anyOf": [
@@ -4148,6 +4649,7 @@
         "properties": {
           "token": {
             "type": "string",
+            "minLength": 1,
             "example": "inv_xxx"
           }
         },
@@ -4248,6 +4750,75 @@
         },
         "additionalProperties": false
       },
+      "ApprovalRefused": {
+        "type": "object",
+        "required": ["approved", "runId", "error", "tally"],
+        "properties": {
+          "approved": {
+            "type": "boolean",
+            "enum": [false]
+          },
+          "runId": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string",
+            "description": "Why the baselines stay as they are."
+          },
+          "tally": {
+            "type": "object",
+            "description": "The ids of the people who have approved and rejected the run.",
+            "required": ["approvals", "rejections"],
+            "properties": {
+              "approvals": {
+                "type": "array",
+                "items": { "type": "string" }
+              },
+              "rejections": {
+                "type": "array",
+                "items": { "type": "string" }
+              }
+            }
+          }
+        }
+      },
+      "ReviewRefused": {
+        "type": "object",
+        "required": ["reviewed", "status", "error"],
+        "properties": {
+          "reviewed": {
+            "type": "boolean",
+            "enum": [false]
+          },
+          "status": {
+            "type": "string",
+            "enum": ["approved", "rejected"]
+          },
+          "promoted": {
+            "type": "boolean",
+            "enum": [false]
+          },
+          "error": {
+            "type": "string",
+            "description": "Why the answer does not count. A rejection is refused only while the run has not finished, and has neither promoted nor tally."
+          },
+          "tally": {
+            "type": "object",
+            "description": "The ids of the people who have approved and rejected the run.",
+            "required": ["approvals", "rejections"],
+            "properties": {
+              "approvals": {
+                "type": "array",
+                "items": { "type": "string" }
+              },
+              "rejections": {
+                "type": "array",
+                "items": { "type": "string" }
+              }
+            }
+          }
+        }
+      },
       "BaselineReviewRequest": {
         "type": "object",
         "required": ["status"],
@@ -4262,10 +4833,14 @@
           },
           "actorKind": {
             "type": "string",
-            "enum": ["human", "agent"]
+            "enum": ["human", "agent", "model"],
+            "default": "human",
+            "description": "Who decided. Only a person can approve, so any other value is refused with 409."
           },
           "confirmHumanReview": {
-            "type": "boolean"
+            "type": "boolean",
+            "default": true,
+            "description": "A person has looked at the screenshots. An approval with `false` is refused with 409."
           },
           "judgeMode": {
             "type": "boolean"
@@ -4276,6 +4851,11 @@
           "axeViolationSummary": {
             "type": "string",
             "maxLength": 500
+          },
+          "saveNotCompared": {
+            "type": "boolean",
+            "default": false,
+            "description": "Also saves the screenshots of pages that were not compared."
           }
         },
         "additionalProperties": false
@@ -4324,6 +4904,13 @@
           },
           "approval": {
             "$ref": "#/components/schemas/BaselineApproval"
+          },
+          "notSaved": {
+            "type": "array",
+            "description": "Screenshots of the run that are no baselines after this approval, because their page was not compared, another reviewer rejected it, or its new screenshot was not stored.",
+            "items": {
+              "$ref": "#/components/schemas/PictureName"
+            }
           }
         },
         "additionalProperties": false
@@ -4403,7 +4990,7 @@
         "properties": {
           "month": {
             "type": "string",
-            "pattern": "^\\d{4}-\\d{2}$"
+            "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
           },
           "runsCount": {
             "type": "integer"
@@ -4487,7 +5074,13 @@
           "runs": { "type": "integer", "minimum": 0 },
           "baselines": { "type": "integer", "minimum": 0 },
           "reports": { "type": "integer", "minimum": 0 },
-          "reason": { "type": "string" }
+          "reason": {
+            "type": "string",
+            "description": "Why the account was not erased: sole-owner, subscription-active or blob-delete-failed."
+          },
+          "error": {
+            "type": "string"
+          }
         },
         "additionalProperties": false
       }

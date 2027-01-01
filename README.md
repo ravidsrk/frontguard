@@ -4,7 +4,7 @@
 
 Frontguard takes screenshots of your app and compares them with the ones you approved. When a page looks different, the check fails and a report shows you what changed. It runs on your machine and in CI, without an account. Pixels decide the result. Notes from an AI model are optional.
 
-[Website](https://frontguard.dev) · [Docs](https://frontguard.dev/docs) · [Quick start](https://frontguard.dev/docs/quick-start) · [Try a sample report](https://frontguard.dev/sample-report/index.html)
+[Website](https://frontguard.dev) · [Docs](https://frontguard.dev/docs) · [Quick start](https://frontguard.dev/docs/quick-start) · [Try a sample report](https://frontguard.dev/sample-report/)
 
 [![CI](https://github.com/ravidsrk/frontguard/actions/workflows/ci.yml/badge.svg)](https://github.com/ravidsrk/frontguard/actions/workflows/ci.yml)
 [![npm: @frontguard/cli](https://img.shields.io/npm/v/@frontguard/cli?label=%40frontguard%2Fcli)](https://www.npmjs.com/package/@frontguard/cli)
@@ -19,7 +19,7 @@ Frontguard takes screenshots of your app and compares them with the ones you app
 | :--- | :--- | :--- |
 | Check whole pages, on your machine and on every pull request | [`@frontguard/cli`](https://www.npmjs.com/package/@frontguard/cli) takes the routes you list or finds them, also from Storybook, Ladle or Histoire | The `frontguard-baselines` git branch, away from your code |
 | Check one component inside a Playwright test | [`@frontguard/playwright`](https://www.npmjs.com/package/@frontguard/playwright) adds `await visualTest(page, name)` for after a login, a click or a mocked response | The `__visual_baselines__/` folder |
-| Let a coding agent look at the result | [`@frontguard/mcp`](https://www.npmjs.com/package/@frontguard/mcp) lets Claude Code, Cursor or Windsurf read which elements changed | Nowhere: it reads `./frontguard-report/report.json`, without a cloud key |
+| Let a coding agent look at the result | [`@frontguard/mcp`](https://www.npmjs.com/package/@frontguard/mcp) lets Claude Code, Cursor or another MCP client read which elements changed | Nowhere: it reads `./frontguard-report/report.json`, without a cloud key |
 
 ## Quick Start
 
@@ -40,9 +40,9 @@ npx -p @frontguard/cli frontguard doctor
 git add frontguard.config.ts .gitignore && git commit -m "Add Frontguard"
 ```
 
-Check the `routes` in `frontguard.config.ts` before you go on. Without a framework it knows, `init` guesses `/`, `/about` and `/contact`, and a route that does not exist saves its 404 page as the baseline without a warning.
+Check the `routes` in `frontguard.config.ts` before you go on. Without a framework it knows, `init` writes only `/`, so add the pages that matter. A page that answers with an error is never saved as a baseline. If you listed it, `update-baselines` stops and names it.
 
-`--ci` is optional. `frontguard init --ci` also writes a GitHub workflow that checks every pull request, now or later. It needs a `package.json` with a start script, and one lockfile. With more than one, set `packageManager` in `package.json`.
+`--ci` is optional. `frontguard init --ci` also writes a GitHub workflow that checks every pull request, now or later. It needs a `package.json` with a start script, and one lockfile. With more than one, set `packageManager` in `package.json`. For an app in a folder of the repository, run it in that folder. Each app gets a workflow of its own.
 
 ### 2. Start your app
 
@@ -87,13 +87,13 @@ This is a real run on a small sample shop, where a CSS change made the Pay butto
 
     /checkout @ 390px
     3.86% of pixels changed (limit 10%)
-    Within the limit, but packed into one spot: 256 of 256 pixels in a 16×16 square (limit 64)
+    Within the limit, but packed into one spot: 256 of 256 pixels in 16×16 (limit 64)
     button.pay 314×55px at (38, 851)
     Similarity: SSIM 96.8% · Chroma SSIM 3.0% · CW-SSIM 0.0%
 
     /checkout @ 1280px
     1.51% of pixels changed (limit 10%)
-    Within the limit, but packed into one spot: 256 of 256 pixels in a 16×16 square (limit 64)
+    Within the limit, but packed into one spot: 256 of 256 pixels in 16×16 (limit 64)
     button.pay 316×56px at (804, 399)
     Similarity: SSIM 98.8% · Chroma SSIM 3.0% · CW-SSIM 0.0%
 
@@ -111,7 +111,7 @@ This is a real run on a small sample shop, where a CSS change made the Pay butto
 
 The report opens on the first change, with the approved screenshot and the new one next to each other. Say whether each change is right, and it gives you the command to run.
 
-<a href="https://frontguard.dev/sample-report/index.html"><img src="./apps/web/src/assets/sample/report.webp" alt="The report for that run. It shows the checkout page before and after, with a red outline around the Pay button, and asks: Did you mean to change this?" width="840"></a>
+<a href="https://frontguard.dev/sample-report/"><img src="./apps/web/src/assets/sample/report.webp" alt="The report for that run. It shows the checkout page before and after, with a red outline around the Pay button, and asks: Did you mean to change this?" width="840"></a>
 
 > **Full documentation:** [frontguard.dev/docs](https://frontguard.dev/docs) · [Quick Start](https://frontguard.dev/docs/quick-start) · [CLI Configuration](https://frontguard.dev/docs/cli/configuration) · [Playwright API](https://frontguard.dev/docs/playwright/api) · [MCP Server](https://frontguard.dev/docs/integrations/mcp)
 
@@ -119,7 +119,7 @@ The report opens on the first change, with the approved screenshot and the new o
 
 On the default compare path, pixel comparison is the pass/fail signal. A screenshot fails when more than 10% of its pixels changed (`threshold: 0.1`), for the whole app or with a limit of its own per page. It also fails when a smaller change is packed into one spot, like a button that lost its color: more than 64 of the 256 pixels in any 16×16 square. Scattered speckle below that passes.
 
-A pixel counts as changed when its color moved by more than `0.1` on a scale where 1 is black against white. Playwright's own default is `0.2`.
+A pixel counts as changed when its color moved by more than `0.1` on a scale where 1 is black against white. Playwright's own default is `0.2`. In a large even area a much smaller step counts too, from 4 of the 255 levels of a color, such as white to `#fafafa`. Soft shadows, thin lines and icons with a slightly different color are listed as changed, and do not fail the run. A page over the limit is also only listed when the shapes are the same and no color changed clearly, such as a soft gradient that moved by a few levels.
 
 Model classification is optional, advisory and unmeasured. With your own API key, Frontguard can ask a model to describe each change, and the answer never changes the result. Experimental `frontguard run --mode judge --experimental` is a separate opt-in whose notes are advisory too: [docs/judge-protocol.md](docs/judge-protocol.md).
 
@@ -251,7 +251,7 @@ export default {
 }
 ```
 
-Requests to the providers' own APIs ask for schema-constrained JSON. Custom `baseUrl` endpoints get the same prompt without a schema. Each run's JSON report includes `aiUsage`: one record per model call (tokens, latency, attempts, outcome). Set `FRONTGUARD_DEBUG_AI=1` to write each request (images replaced by size and hash) and raw response to `.frontguard-debug/ai/`. Check a model before switching to it with `npm run eval:ai --workspace=packages/cli -- --provider <name> --model <id>`.
+Requests to the providers' own APIs ask for schema-constrained JSON. Custom `baseUrl` endpoints get the same prompt without a schema. Each run's JSON report includes `aiUsage`: one record per model call (tokens, latency, attempts, outcome). Set `FRONTGUARD_DEBUG_AI=1` to write each request (images replaced by size and hash) and raw response to `.frontguard-debug/ai/`. Compare a model with the current default before switching to it with `npm run eval:ai --workspace=packages/cli -- --provider <name> --compare <id>`. [AGENT_PLATFORM.md](AGENT_PLATFORM.md) says how the models were chosen.
 
 ### 5. Let a coding agent read the report
 
@@ -264,7 +264,7 @@ npx -p @frontguard/cli frontguard run --output json > frontguard-report/report.j
 
 Refresh this file after each comparison. Exit 1 can still produce a regression report; investigate exit 2 before using the report.
 
-Add `@frontguard/mcp` to `.mcp.json` (Claude Code, Cursor, or Windsurf). In local report mode, it reads `./frontguard-report/report.json` directly with zero Cloud API setup:
+Add `@frontguard/mcp` to `.mcp.json` (Claude Code) or `.cursor/mcp.json` (Cursor). Another MCP client has a file of its own. In local report mode, it reads `./frontguard-report/report.json` directly with zero Cloud API setup:
 
 ```json
 {
@@ -286,7 +286,7 @@ Two more, `promote_baseline` and `accept_baseline`, are registered only when `FR
 
 ### 6. Check accessibility, speed and third-party scripts
 
-Frontguard ships a 9-hook plugin pipeline (`setup`, `beforeDiscover`, `afterDiscover`, `beforeRender`, `afterRender`, `afterCompare`, `afterRun`, `onError`, `teardown`) and built-in plugins for accessibility, performance budgets and third-party scripts. The accessibility plugin audits route/viewport pairs after screenshot capture. Its Chromium page uses the same storage state, color scheme, viewport height, wait, and route actions as the capture:
+Frontguard ships a 9-hook plugin pipeline (`setup`, `beforeDiscover`, `afterDiscover`, `beforeRender`, `afterRender`, `afterCompare`, `afterRun`, `onError`, `teardown`) and built-in plugins for accessibility, performance budgets and third-party scripts. Your config imports them, so add the CLI to your project first with `npm install -D @frontguard/cli`. The accessibility plugin audits route/viewport pairs after screenshot capture. Its Chromium page uses the same storage state, color scheme, viewport height, wait, and route actions as the capture:
 
 ```typescript
 // frontguard.config.ts
@@ -308,7 +308,7 @@ export default {
 };
 ```
 
-`failOnViolation: true` also refuses `frontguard update-baselines` and `frontguard review` when a violation is at or above `impact`, including when the pixel status is not a regression, and when an audit does not complete. The report lists those violations beside the pixel result, says the baselines were not written, and does not call them accepted. It does not change the pixel status. A clean audit leaves a pixel regression as a regression.
+`failOnViolation: true` makes the run exit with 2 when a violation is at or above `impact`. It also refuses `frontguard update-baselines` and `frontguard review` then, including when the pixel status is not a regression, and when an audit does not complete. The report lists those violations beside the pixel result, says the baselines were not written, and does not call them accepted. It does not change the pixel status. A clean audit leaves a pixel regression as a regression.
 
 ### 7. Use it in a merge queue
 
@@ -324,9 +324,9 @@ jobs:
 
 A workflow-level `paths:` filter on that required check skips the job when the queue commit does not touch those paths, and the queue stays pending. Do not put `paths:` on a required Frontguard check.
 
-Queue runs compare against the shared latest `frontguard-baselines` branch until [#306](https://github.com/ravidsrk/frontguard/issues/306). They do not auto-pass. `update-baselines: true` on `merge_group` exits 2 and pushes nothing, even if `allow-baseline-writes` is `true`.
+Queue runs compare against the shared latest `frontguard-baselines` branch. They do not auto-pass. `update-baselines: true` on `merge_group` exits 2 and pushes nothing, even if `allow-baseline-writes` is `true`.
 
-Capture the PR head SHA (`github.event.pull_request.head.sha` on pull requests, `github.event.merge_group.head_sha` in the queue). Check out with `fetch-depth: 0`. smartFilter's `git diff <base>...HEAD` needs that base commit in the clone; `fetch-depth: 1` does not include it. On `merge_group` the Action passes `--all-routes` and, when the payload has one, sets `FRONTGUARD_DIFF_BASE` from `github.event.merge_group.base_sha`.
+Capture the PR head SHA (`github.event.pull_request.head.sha` on pull requests, `github.event.merge_group.head_sha` in the queue). Check out with `fetch-depth: 0`. A run needs the history to tell a page of an unmerged branch from a page that is gone, and `onlyChanged` needs the base commit; `fetch-depth: 1` includes neither. On `merge_group` the Action passes `--all-routes` and, when the payload has one, sets `FRONTGUARD_DIFF_BASE` from `github.event.merge_group.base_sha`.
 
 ## CLI Commands & Flags Reference
 
@@ -337,8 +337,9 @@ Capture the PR head SHA (`github.event.pull_request.head.sha` on pull requests, 
 | `frontguard doctor`                  | Diagnose environment readiness (Node, Playwright, browsers, config, git)                |
 | `frontguard guide [topic] [--json]`  | Print offline reference guides (`setup`, `diffing`, `mcp`, `playwright`, `ci`)          |
 | `frontguard update-baselines --confirm-baselines` | Accept current screenshots as new baselines. Exits 2 and writes nothing without the flag. |
+| `frontguard update-baselines --undo --confirm-baselines` | Take back the last save. It adds a commit; run it again to go one save further back. |
 | `frontguard review --confirm-baselines` | Accept failing, new, and missing shots one at a time. `--from` copies a CI report byte for byte and exits 2 when this machine has another system or browser than CI. |
-| `frontguard prune-baselines`         | List baselines your config no longer uses; add `--apply` to remove them                 |
+| `frontguard prune-baselines`         | List baselines your config no longer uses, or whose pages are gone; add `--apply` to remove them, and `--confirm-gone` when most pages are gone on purpose and the config has no `routes` |
 | `frontguard ignores`                 | Audit configured ignore rules and flag stale entries past `--older-than <days>`          |
 | `frontguard monitor`                 | Monitor live production URLs for visual regressions                                     |
 | `frontguard accept-fix <id>`         | Mark a suggested fix as accepted (improves future suggestions)                          |
@@ -350,20 +351,21 @@ Capture the PR head SHA (`github.event.pull_request.head.sha` on pull requests, 
 
 ### Key `frontguard run` Flags
 
-- `--url <url>` — Override `baseUrl` from `frontguard.config.ts` (for preview or staging deployments)
+- `--url <url>` — Override `baseUrl` from `frontguard.config.ts` (for preview or staging deployments), or the address of your stories when the config compares those
 - `--threshold <ratio>` — Changed-pixel ratio threshold on a `0–1` scale (`0.01` = 1%)
 - `--wait-for-stability` — Wait for consecutive animation frames to converge before capturing
 - `--redact-sensitive` — Redact password, payment, and `[data-frontguard-redact]` inputs and scrub DOM snapshots before capture
 - `--color-scheme <scheme>` — Emulate `light` or `dark` `prefers-color-scheme`. Compares against the same baseline file as the default scheme unless named capture modes (`modes` in `frontguard.config.ts`) are configured, and warns when the stored scheme differs. The warning does not change the exit code.
-- `--freeze-time [timestamp]` — Freeze `Date.now()` / `new Date()` (boolean default, epoch ms, or ISO 8601 date string)
-- `--seed-random [seed]` — Seed `Math.random()` with a deterministic PRNG (`true` or numeric seed)
+- `--freeze-time [timestamp]` — Freeze `Date.now()` / `new Date()` (epoch ms or an ISO 8601 date; January 1, 2024 without a value)
+- `--seed-random [seed]` — Seed `Math.random()` with a deterministic PRNG (a number; 42 without a value)
 - `--block-urls <patterns...>` — Abort matching third-party / analytics / ad request URLs during render
 - `--output <console|json>` — Emit human-readable console report or structured JSON to stdout
-- `--all-routes` — Render every discovered route. Skips smartFilter for this run and leaves animation freeze and font waiting on. The merge-queue Action passes it on `merge_group`.
+- `--only-changed` — Skip pages that your changed files do not seem to reach. Faster, but it can miss a change.
+- `--all-routes` — Check every page, also when the config has `onlyChanged`. The merge-queue Action passes it on `merge_group`.
 
 ## Built in the Open
 
-The MIT-licensed repository contains the CLI, optional AI pipeline, cloud API source, integrations, MCP server, and Docker renderer source. The local CLI is the supported product path. Hosted, MCP, GitHub App, and Docker Compose onboarding remain pre-release; see the [August 2026 launch audit](./docs/archive/launch-audit-2026-08.md) for the acceptance work it left open.
+The MIT-licensed repository contains the CLI, optional AI pipeline, cloud API source, integrations, MCP server, and Docker renderer source. The local CLI is the supported product path. The MCP server needs 0.3.0. The hosted API, the GitHub App, and Docker Compose onboarding remain pre-release; see the [August 2026 launch audit](./docs/archive/launch-audit-2026-08.md) for the acceptance work it left open.
 
 AI is optional; without it, the CLI performs local pixel comparison and writes local reports. Cloud source and the [self-host guide](https://frontguard.dev/docs/self-host) are available for evaluation, not as a verified production quick start.
 
@@ -373,10 +375,11 @@ AI is optional; without it, the CLI performs local pixel comparison and writes l
 |---|:---:|:---:|:---:|:---:|:---:|:---:|
 | Open source | ✅ MIT | ❌ | ◐ | ✅ | ◐ (read-only) | ✅ MIT |
 | CLI-first | ✅ | ❌ | ❌ | ✅ | ✅ | ✅ |
-| **AI change classification** | ✅ optional | ◐ | ❌ | ❌ | ❌ | ❌ |
-| AI fix verification | ◐ experimental | ❌ | ❌ | ❌ | ❌ | ❌ |
+| **AI change classification** | ✅ optional | ✅ paid plans | ❌ | ❌ | ❌ | ❌ |
+| AI fix verification | ◐ experimental | ◐ beta | ◐ beta | ❌ | ❌ | ❌ |
 | Multi-render consensus | ◐ configurable | ◐ | ◐ | ❌ | ❌ | ◐ |
-| Runs without a hosted service | ✅ | ❌ | ❌ | ✅ | ◐ | ◐ |
+| MCP server for coding agents | ◐ pre-release | ✅ | ✅ beta | ❌ | ❌ | ✅ |
+| Runs without a hosted service | ✅ | ❌ | ❌ | ✅ | ◐ | ◐ unsupported |
 | Free tier | Forever (CLI) | 5k screenshots/mo | 5k snapshots/mo | Free | Sunset | 5k screenshots/mo |
 | Hosted entry | Waitlist | $199/mo | $179/mo | n/a | n/a | $100/mo |
 | Project status | Active | Active | Active | Low activity observed | Sunset; team joined Figma | Active |
@@ -408,11 +411,11 @@ apps/
 
 ## Telemetry
 
-Anonymous usage telemetry is **off by default**. Nothing is sent unless you opt in with `FRONTGUARD_TELEMETRY=1` or `telemetry: true` in config.
+Anonymous usage telemetry is **off by default**. Nothing is sent unless you do two things: opt in with `FRONTGUARD_TELEMETRY=1` or `telemetry: true` in config, and set `FRONTGUARD_TELEMETRY_ENDPOINT` to a collector of your own. There is no default collector.
 
 Opt out with any of `--no-telemetry`, `FRONTGUARD_TELEMETRY=0`, `DO_NOT_TRACK=1`, or `telemetry: false`.
 
-When enabled, the CLI POSTs one JSON event to `https://telemetry.frontguard.dev/v1/events` (override with `FRONTGUARD_TELEMETRY_ENDPOINT`). Fields: `command`, `version`, `routes`, `regressions`, `aiProvider`, `antiFlake`, `ci`, `durationMs`, `errorType`, `ts`. No URLs, paths, screenshots, or keys. The HTTP peer can see the source IP. There is no published retention period for the default collector.
+With both, `run`, `init`, `doctor`, `monitor` and `plugin install` each POST one JSON event to your collector. Fields: `command`, `version`, `routes`, `regressions`, `aiProvider`, `antiFlake`, `ci`, `durationMs`, `errorType`, `ts`. No URLs, paths, screenshots, or keys. The collector can see the source IP.
 
 Full schema: [docs/telemetry.md](./docs/telemetry.md).
 
@@ -431,9 +434,10 @@ FRONTGUARD_DEBUG_AI=1 # optional: dump each model request/response to .frontguar
 # Local Report Mode for @frontguard/mcp (explicit opt-in; required to read a local JSON report)
 FRONTGUARD_LOCAL_REPORT=./frontguard-report/report.json
 
-# Opt-in anonymous usage telemetry (off by default unless set)
+# Opt-in usage events, sent to a collector of your own (nothing is sent without both)
 FRONTGUARD_TELEMETRY=1
-FRONTGUARD_TELEMETRY_ENDPOINT=https://telemetry.frontguard.dev/v1/events
+FRONTGUARD_TELEMETRY_ENDPOINT=https://my-collector.example.com/events
+# Turns them off again, whatever else is set
 DO_NOT_TRACK=1
 
 # Optional OTLP traces (off unless set; counts only, no screenshots)

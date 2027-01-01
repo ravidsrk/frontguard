@@ -3,7 +3,7 @@
  *
  * - `GET    /v1/keys`      → list the caller's keys (hashes masked).
  * - `POST   /v1/keys`      → mint a new key (plaintext returned once).
- * - `DELETE /v1/keys/:hash`→ revoke a key by its hash prefix.
+ * - `DELETE /v1/keys/:id`  → revoke a key by its listed id or whole hash.
  *
  * Mounted before the global `/v1/*` guard, so this router runs its own auth
  * (resolving the caller from their bearer key). In dev mode any token maps to a
@@ -13,14 +13,23 @@
  */
 
 import { Hono } from 'hono';
+import { z } from 'zod';
 import type { Bindings } from '../db/factory.js';
 import { getStore, isProduction } from '../db/factory.js';
 import type { Store } from '../db/store.js';
 import { allocateDemoUserId } from '../auth/demo-user.js';
-import { generateApiKey, hashKey, MAX_KEYS_PER_USER } from '../auth/keys.js';
+import { hashKey, issueApiKey, keyId, MAX_KEYS_PER_USER } from '../auth/keys.js';
+import { readJson } from '../json-body.js';
 import { clientIpFromHeaders, enforceRateLimit } from '../rate-limit.js';
 
 type Variables = { store: Store; userId: string };
+
+const createKeySchema = z.object({
+  name: z
+    .string()
+    .transform((name) => name.trim().slice(0, 100) || 'API key')
+    .default('API key'),
+});
 
 export const keyRoutes = new Hono<{ Bindings: Bindings; Variables: Variables }>();
 
@@ -46,6 +55,7 @@ keyRoutes.use('*', async (c, next) => {
       return c.json({ error: 'Invalid API key' }, 401);
     }
     userId = record.userId;
+    await store.touchApiKey(await hashKey(apiKey), new Date().toISOString());
   } else {
     userId = await allocateDemoUserId(store, apiKey);
     if (!(await store.getUser(userId))) {
@@ -66,7 +76,7 @@ keyRoutes.get('/', async (c) => {
   const keys = await store.listApiKeys(c.get('userId'));
   return c.json({
     keys: keys.map((k) => ({
-      id: k.keyHash.slice(0, 12),
+      id: keyId(k.keyHash),
       name: k.name,
       createdAt: k.createdAt,
       lastUsedAt: k.lastUsedAt ?? null,
@@ -82,44 +92,38 @@ keyRoutes.post('/', async (c) => {
   if (await store.accountWritesClosed(userId)) {
     return c.json({ error: 'Account erasure is in progress' }, 409);
   }
-  const body = (await c.req.json().catch(() => ({}))) as { name?: string };
-  const name = (body.name ?? 'API key').slice(0, 100);
+  // A body is optional, but one that is sent must make sense.
+  const parsed = createKeySchema.safeParse(await readJson(c.req));
+  if (!parsed.success) return c.json({ error: 'The body must be an object, with an optional name as text' }, 400);
+  const { name } = parsed.data;
 
-  const existingKeys = await store.listApiKeys(userId);
-  if (existingKeys.length >= MAX_KEYS_PER_USER) {
+  const issued = await issueApiKey(store, userId, name);
+  if (!issued) {
     return c.json(
       { error: 'API key limit reached', limit: MAX_KEYS_PER_USER },
       429,
     );
   }
 
-  const apiKey = generateApiKey();
-  const keyHash = await hashKey(apiKey);
-  await store.createApiKey({
-    keyHash,
-    userId: c.get('userId'),
-    name,
-    createdAt: new Date().toISOString(),
-  });
-
   return c.json(
     {
-      id: keyHash.slice(0, 12),
+      id: issued.id,
       name,
-      apiKey,
+      apiKey: issued.apiKey,
       note: 'Store this key securely — it will not be shown again.',
     },
     201,
   );
 });
 
-// DELETE /v1/keys/:id — revoke a key by its hash prefix.
+// DELETE /v1/keys/:id — revoke a key by the id from the list, or by its whole hash.
 keyRoutes.delete('/:id', async (c) => {
   const store = c.get('store');
-  const prefix = c.req.param('id');
+  const id = c.req.param('id');
   const keys = await store.listApiKeys(c.get('userId'));
-  const match = keys.find((k) => k.keyHash.startsWith(prefix));
-  if (!match) return c.json({ error: 'Key not found' }, 404);
+  // Anything shorter could match, and revoke, another key.
+  const [match, ...others] = keys.filter((k) => k.keyHash === id || keyId(k.keyHash) === id);
+  if (!match || others.length > 0) return c.json({ error: 'Key not found' }, 404);
   const deleted = await store.deleteApiKey(match.keyHash, c.get('userId'));
   return c.json({ deleted });
 });

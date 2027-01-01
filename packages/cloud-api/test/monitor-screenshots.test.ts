@@ -1,13 +1,12 @@
 import { describe, it, expect } from 'vitest';
 import {
-  routeToSlug,
   matchRouteFromSlug,
   buildMonitorScreenshotRefs,
   parseMonitorScreenshots,
   baselineRestoreFromRefs,
   promoteRefsForBaselineStorage,
 } from '../src/monitor-screenshots.js';
-import { screenshotKey } from '../src/storage/screenshots.js';
+import { routeToSlug, screenshotKey } from '../src/storage/screenshots.js';
 
 describe('monitor-screenshots (REL-2 route round-trip)', () => {
   it('matches nested routes by slug without reverse-sanitizing', () => {

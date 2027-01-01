@@ -3,26 +3,37 @@
  *
  * Two ratios matter: 80% (yellow warning) and 95% (red critical). We email
  * once per tier per month so a user near the cap doesn't get re-spammed on
- * every run. State lives in `usage_alert_state`.
+ * every run. State lives in `usage_alert_state`, for a team in `team_usage.alert_tier`.
  *
  * @module billing/spend-cap
  */
 
-import type { Store, User } from '../db/store.js';
+import { currentMonth, type Store, type User } from '../db/store.js';
 import { highestPlanId, type Plan, type PlanId } from './plans.js';
 import { sendUsageWarningEmail, type AlertEnv, type AlertDeliveryResult } from '../alerts/index.js';
 
 /**
- * Recomputes a user's denormalized `users.plan` from all teams they currently
+ * Recomputes the denormalized `users.plan` of these people from all teams they currently
  * own so cancelling or leaving one team never downgrades an owner who still
  * has another active paid team.
+ *
+ * Reads the teams again after writing: a plan that changed in between may have been
+ * written before this older one.
  */
-export async function syncUserPlanFromTeams(store: Store, userId: string): Promise<PlanId> {
-  const teams = await store.listTeamsForUser(userId);
-  const ownedPlans = teams.filter((t) => t.role === 'owner').map((t) => t.plan);
-  const effective = highestPlanId(ownedPlans);
-  await store.updateUserPlan(userId, effective);
-  return effective;
+export async function syncUserPlanFromTeams(store: Store, ...userIds: string[]): Promise<void> {
+  const written = new Map<string, PlanId>();
+  for (;;) {
+    const reads = await store.readPayers(userIds, [], currentMonth());
+    const outdated = new Map<PlanId, string[]>();
+    for (const id of userIds) {
+      const plan = highestPlanId((await reads.listTeamsForUser(id)).filter((t) => t.role === 'owner').map((t) => t.plan));
+      if (written.get(id) === plan) continue;
+      written.set(id, plan);
+      outdated.set(plan, [...(outdated.get(plan) ?? []), id]);
+    }
+    if (outdated.size === 0) return;
+    for (const [plan, ids] of outdated) await store.updateUserPlan(ids, plan);
+  }
 }
 
 /** The thresholds we alert at, in ascending order. */
@@ -77,25 +88,26 @@ export async function evaluateSpendCap(
       : (await store.getUsage(user.id, month)).runsCount;
   const tier = highestTierCrossed(runsCount, limit);
   if (tier === 0) return { reason: 'unchanged', tier: 0 };
+  const usage = { plan: plan.name, tier, used: runsCount, limit };
 
-  const state = await store.getUsageAlertState(user.id, month);
-  if (state && state.lastTier >= tier) {
-    // Already alerted at this (or a higher) tier this month — don't re-spam.
-    return { reason: 'unchanged', tier };
+  if (teamId && plan.id !== 'free') {
+    // The pool is the team's, so its owners hear about it, once and not once per member.
+    const members = await store.listMembers(teamId);
+    const owners = await store.getUsers(members.filter((m) => m.role === 'owner').map((m) => m.userId));
+    const emails = owners.flatMap((owner) => owner.email ?? []);
+    const recipients = emails.length > 0 ? emails : user.email ? [user.email] : [];
+    if (recipients.length === 0) return { reason: 'no-email', tier };
+    if (!(await store.claimTeamUsageWarning(teamId, month, tier))) return { reason: 'unchanged', tier };
+    const delivery = await sendUsageWarningEmail(env, recipients, usage, fetchImpl);
+    if (!delivery.ok) await store.releaseTeamUsageWarning(teamId, month, tier);
+    return { reason: 'sent', tier, delivery };
   }
 
-  if (!user.email) {
-    // Persist the tier so we won't keep retrying when there's no inbox.
-    await store.setUsageAlertState({ userId: user.id, month, lastTier: tier, lastAlertAt: now.toISOString() });
-    return { reason: 'no-email', tier };
-  }
-
-  const delivery = await sendUsageWarningEmail(
-    env,
-    [user.email],
-    { plan: plan.name, tier, used: runsCount, limit },
-    fetchImpl,
-  );
-  await store.setUsageAlertState({ userId: user.id, month, lastTier: tier, lastAlertAt: now.toISOString() });
+  // First the claim, because several runs can start at the same time. Without an address it stands too, so that nobody tries again.
+  if (!(await store.claimUsageWarning(user.id, month, tier, now.toISOString()))) return { reason: 'unchanged', tier };
+  if (!user.email) return { reason: 'no-email', tier };
+  const delivery = await sendUsageWarningEmail(env, [user.email], usage, fetchImpl);
+  // One that did not go out is tried again with the next run.
+  if (!delivery.ok) await store.releaseUsageWarning(user.id, month, tier);
   return { reason: 'sent', tier, delivery };
 }

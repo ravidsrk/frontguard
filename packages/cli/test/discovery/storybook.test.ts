@@ -347,6 +347,11 @@ describe('Storybook threshold parameters', () => {
     expect(normalizeFrontguardParams({ threshold: 0 })).toEqual({ threshold: 0 });
     expect(normalizeFrontguardParams({ threshold: 1 })).toEqual({ threshold: 1 });
   });
+
+  it('keeps both kinds of ignore rules, and drops one that names nothing', () => {
+    const ignore = [{ selector: '.x' }, { rect: { x: 0, y: 0, width: 375, height: 400 } }];
+    expect(normalizeFrontguardParams({ ignore: [...ignore, null, {}, { rect: { x: 1 } }] })).toEqual({ ignore });
+  });
 });
 
 describe('STORYBOOK_READY_SCRIPT', () => {

@@ -1,30 +1,34 @@
-import { Daytona, Image } from '@daytona/sdk';
-import { FRONTGUARD_CLI_VERSION } from './daytona-runner.js';
+import { Daytona } from '@daytona/sdk';
+import { Image } from '@daytona/sdk/v0';
+import {
+  FRONTGUARD_SNAPSHOT as SNAPSHOT_NAME,
+  INSTALL_CLI_COMMAND,
+  SANDBOX_IMAGE,
+  installBrowsersCommand,
+} from './daytona-runner.js';
 
 // ---------------------------------------------------------------------------
 // Snapshot management — pre-bake a sandbox with Playwright + Frontguard
 // ---------------------------------------------------------------------------
 
-const SNAPSHOT_NAME = 'frontguard-playwright-v1';
-
 /**
- * Creates a Daytona snapshot with Playwright + Chromium + Frontguard
+ * Creates a Daytona snapshot with Playwright, its browsers and Frontguard
  * pre-installed. Sandboxes created from this snapshot skip the ~60s
  * install step and boot in sub-100ms.
  *
  * Run this once (or on version bumps) via:
- *   npx tsx cloud/api/src/snapshot.ts
+ *   npx tsx packages/cloud-api/src/snapshot-cli.ts create
  */
 export async function createFrontguardSnapshot(): Promise<string> {
-  const daytona = new Daytona();
+  const daytona = new Daytona().v0;
 
   console.log('Creating Frontguard snapshot...');
 
   // Build a custom image with Playwright baked in
-  const image = Image.base('node:22-bookworm')
+  const image = Image.base(SANDBOX_IMAGE)
     .runCommands(
-      `npm install -g @frontguard/cli@${FRONTGUARD_CLI_VERSION}`,
-      'npx playwright install --with-deps chromium',
+      INSTALL_CLI_COMMAND,
+      installBrowsersCommand(['chromium', 'firefox', 'webkit']),
       'mkdir -p /home/daytona/output',
     );
 
@@ -57,7 +61,7 @@ export async function createFrontguardSnapshot(): Promise<string> {
  * Lists available Frontguard snapshots
  */
 export async function listSnapshots(): Promise<void> {
-  const daytona = new Daytona();
+  const daytona = new Daytona().v0;
   const result = await daytona.snapshot.list();
 
   console.log(`Found ${result.total} snapshots:`);
@@ -71,10 +75,10 @@ export async function listSnapshots(): Promise<void> {
  * Deletes the Frontguard snapshot (for rebuilding)
  */
 export async function deleteFrontguardSnapshot(): Promise<void> {
-  const daytona = new Daytona();
+  const daytona = new Daytona().v0;
   const snapshot = await daytona.snapshot.get(SNAPSHOT_NAME);
   await daytona.snapshot.delete(snapshot);
   console.log(`✅ Snapshot "${SNAPSHOT_NAME}" deleted.`);
 }
 
-// CLI entrypoint — run via: npx tsx cloud/api/src/snapshot-cli.ts [create|list|delete]
+// CLI entrypoint — run via: npx tsx packages/cloud-api/src/snapshot-cli.ts [create|list|delete]

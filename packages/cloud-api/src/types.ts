@@ -7,7 +7,8 @@ export interface Run {
   browsers: string[];
   /** Maximum changed-pixel ratio from 0 to 1. */
   threshold: number;
-  ai: { provider: string; model: string } | null;
+  /** Without a `model`, the CLI uses its default for the provider. */
+  ai: { provider: string; model?: string } | null;
   createdAt: string;
   completedAt?: string;
   duration?: number;
@@ -17,15 +18,64 @@ export interface Run {
   baselinesApproved?: boolean;
   projectId?: string;
   error?: string;
+  /** Set when there was a baseline for a page of this run, also if it could not be read. Without one it is a first run. */
+  hasBaseline?: boolean;
+  /** Pages that the CLI did not check, by their names, and why. */
+  notChecked?: string[];
+  notCheckedReasons?: Record<string, string>;
   /** CI linkage forwarded by the GitHub/Vercel integrations (Tasks 7.1/7.2). */
   github?: {
     owner: string;
     repo: string;
     prNumber?: number;
     commitSha?: string;
+    /** Of GitHub. It stays when the repository is renamed. */
+    repositoryId?: number;
   };
   checkRunId?: number;
   installationId?: number;
+}
+
+/** An address and its pages with the secrets that their names leave out, such as `?token=`. Never show or log it. */
+export interface Opens {
+  url: string;
+  /** One for each route, in the same order. */
+  paths: string[];
+}
+
+/**
+ * What a run reserved and who waits for it. Stored with the run so that another
+ * Worker invocation can do the work or refund it. Never returned by the API.
+ */
+export interface RunJob {
+  /** Set when the run counts against a paid team's pool instead of the user's quota. */
+  teamId?: string;
+  /** Month (`YYYY-MM`) the quota was taken from. */
+  month: string;
+  screenshots: number;
+  aiCalls: number;
+  allowAi: boolean;
+  opens?: Opens;
+  checkRunId?: number;
+  installationId?: number;
+}
+
+/** Where a run came from, stored beside it. Never returned by the API. */
+export interface RunOrigin {
+  /** The monitor that made it. Such runs are deleted with their monitor. */
+  monitorId?: string;
+  /** Chosen by the client. Its user has at most one run with it. */
+  idempotencyKey?: string;
+}
+
+/** A stored run with its owner and job. */
+export interface StoredRun {
+  run: Run;
+  userId: string;
+  /** Missing on runs created before jobs were stored. */
+  job?: RunJob;
+  /** Its GitHub check still waits for the result. */
+  isCheckDue?: true;
 }
 
 /**
@@ -61,6 +111,8 @@ export interface RunResult {
   diffPercentage: number;
   classification?: string;
   timestamp: string;
+  /** Why the page was not captured or not compared. */
+  error?: string;
   /** AI-generated fix for this diff, when an `ai` provider produced one. */
   suggestedFix?: SuggestedFix;
 }

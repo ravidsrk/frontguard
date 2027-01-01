@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import {
   buildImageKey,
   createUploader,
@@ -7,7 +7,9 @@ import {
   S3CompatibleUploader,
   type ImageUploader,
 } from '../../src/storage/image-upload.js';
-import { mkdtempSync, rmSync, existsSync, readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -143,6 +145,31 @@ describe('createUploader factory', () => {
   });
 });
 
+// R-938: a CLI that is installed globally, as in the Action and the render image.
+describe('the S3 package of the project', () => {
+  afterEach(() => {
+    vi.doUnmock('@aws-sdk/client-s3');
+    vi.resetModules();
+    vi.restoreAllMocks();
+  });
+
+  it('is used when the CLI has none of its own', async () => {
+    const dir = tmp();
+    const place = join(dir, 'node_modules', '@aws-sdk', 'client-s3');
+    vi.spyOn(process, 'cwd').mockReturnValue(dir);
+    vi.doMock('@aws-sdk/client-s3', () => { throw new Error('not here'); });
+    vi.resetModules();
+    const { createUploader: create } = await import('../../src/storage/image-upload.js');
+    const upload = () => create({ provider: 's3', bucket: 'b', accessKeyId: 'AK', secretAccessKey: 'SK' }).upload('k.png', Buffer.from('a'));
+    await expect(upload()).rejects.toThrow('Install it in the folder you run Frontguard in: npm install --save-dev @aws-sdk/client-s3');
+    mkdirSync(place, { recursive: true });
+    writeFileSync(join(place, 'index.js'), "exports.S3Client = class { async send(cmd) { require('node:fs').writeFileSync(__dirname + '/sent', cmd.input.Key); } };\nexports.PutObjectCommand = exports.DeleteObjectCommand = class { constructor(input) { this.input = input; } };");
+    expect(await upload()).toContain('k.png');
+    expect(readFileSync(join(place, 'sent'), 'utf8')).toBe('k.png');
+    rmSync(dir, { recursive: true, force: true });
+  });
+});
+
 describe('S3CompatibleUploader.getUrl', () => {
   it('uses publicUrlPrefix when provided', () => {
     const u = new S3CompatibleUploader({
@@ -164,6 +191,38 @@ describe('S3CompatibleUploader.getUrl', () => {
       secretAccessKey: 'SK',
     });
     expect(u.getUrl('k.png')).toBe('https://mybucket.s3.eu-west-1.amazonaws.com/k.png');
+  });
+
+  // The link has to be where the file went, or pull requests show broken pictures.
+  it.each([
+    ['https://nyc3.example.com', undefined, 'https://mybucket.nyc3.example.com/a/k.png'],
+    ['https://example.com/s3/', undefined, 'https://mybucket.example.com/s3/a/k.png'],
+    ['https://minio.example.com/', true, 'https://minio.example.com/mybucket/a/k.png'],
+  ])('links to the endpoint %s (path style: %s)', (endpoint, forcePathStyle, link) => {
+    const u = new S3CompatibleUploader({
+      provider: 's3', bucket: 'mybucket', endpoint, forcePathStyle, accessKeyId: 'AK', secretAccessKey: 'SK',
+    });
+    expect(u.getUrl('a/k.png')).toBe(link);
+  });
+
+  it.each(['127.0.0.1', 'localhost'])('uploads to a server on %s and links to the same file', async (host) => {
+    const files: string[] = [];
+    const server = createServer((request, response) => {
+      files.push(`${request.method} http://${request.headers.host}${request.url!.replace(/\?.*/, '')}`);
+      request.resume().on('end', () => response.end());
+    });
+    await new Promise<void>((done) => server.listen(0, host, done));
+    try {
+      const endpoint = `http://${host}:${(server.address() as AddressInfo).port}`;
+      const u = new S3CompatibleUploader({
+        provider: 's3', bucket: 'mybucket', endpoint, accessKeyId: 'AK', secretAccessKey: 'SK',
+      });
+      const link = await u.upload('a/k.png', Buffer.from('x'));
+      expect(link).toBe(`${endpoint}/mybucket/a/k.png`);
+      expect(files).toEqual([`PUT ${link}`]);
+    } finally {
+      server.close();
+    }
   });
 });
 

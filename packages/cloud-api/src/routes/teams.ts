@@ -12,7 +12,7 @@
  * - `POST   /v1/teams/:id/invitations`     → invite a member (admin+).
  * - `POST   /v1/teams/invitations/accept`  → accept an invite (any auth'd user).
  * - `PATCH  /v1/teams/:id/members/:userId` → change role (admin+).
- * - `DELETE /v1/teams/:id/members/:userId` → remove member (admin+).
+ * - `DELETE /v1/teams/:id/members/:userId` → remove member (admin+), or leave (yourself).
  * - `GET/POST/DELETE /v1/teams/:id/projects` → project management (member+).
  *
  * @module routes/teams
@@ -20,6 +20,8 @@
 
 import { Hono } from "hono";
 import { z } from "zod";
+import { readJson } from "../json-body.js";
+import { fieldErrorsOf } from "../request-schemas.js";
 import type { Bindings } from "../db/factory.js";
 import type { Store } from "../db/store.js";
 import { currentMonth } from "../db/store.js";
@@ -27,30 +29,20 @@ import {
   can,
   roleAtLeast,
   type Capability,
+  type Team,
   type TeamRole,
 } from "../db/teams.js";
 import { sendInviteEmail } from "../teams/invite-email.js";
-import {
-  INVITE_TTL_MS,
-  invitationIsExpired,
-  userMatchesInvitation,
-} from "../teams/invitation-match.js";
+import { INVITE_TTL_MS } from "../teams/invitation-match.js";
+import { acceptInvitation } from "../teams/accept-invitation.js";
+import { cannotCancel, endTeamSubscription } from "../billing/cancel.js";
 import { getPlan, checkLimit } from "../billing/plans.js";
-import { syncUserPlanFromTeams } from "../billing/spend-cap.js";
 import type { AlertEnv } from "../alerts/index.js";
-import {
-  purgeProjectRunBlobs,
-  purgeTeamRunBlobs,
-} from "../storage/purge-team-blobs.js";
-import { promoteRunCurrentScreenshotsToBaseline } from "../storage/persist-screenshots.js";
-import type { R2Bucket } from "../storage/screenshots.js";
-import {
-  deriveRunPixelmatchStatus,
-  evaluatePromotionGate,
-  reviewEventsForRun,
-} from "../review-policy.js";
-import { NO_COMPARISON_ERROR } from "../processor.js";
-import { clampLimit } from "../limits.js";
+import { newStop } from "../db/monitors.js";
+import { OWNER_NOT_IN_TEAM } from "../stop-reasons.js";
+import { beginDeletion } from "../deletions.js";
+import { approveRun, NOT_FINISHED, rejectRun, whyNoAnswerCounts } from "../approve-run.js";
+import { MAX_PROJECTS_PER_TEAM, clampLimit, clampOffset } from "../limits.js";
 
 type Variables = { store: Store; userId: string };
 
@@ -58,6 +50,13 @@ export const teamRoutes = new Hono<{
   Bindings: Bindings;
   Variables: Variables;
 }>();
+
+/** What members see of a team. When Stripe last wrote is only for the order of its messages. */
+function shown<T extends Team | null>(team: T): T {
+  if (!team) return team;
+  const { stripeLastEventCreated: _created, ...rest } = team;
+  return rest as T;
+}
 
 /** Best-effort activity recorder — never blocks the request on failure. */
 async function logActivity(
@@ -106,21 +105,26 @@ async function requireCap(
   return { ok: true, role };
 }
 
-const createTeamSchema = z.object({ name: z.string().min(1).max(100) });
-const inviteSchema = z
-  .object({
+/** Somebody who is not in a team hears the same as when there is none. */
+const refused = (status: 403 | 404): string => (status === 404 ? "Team not found" : "Forbidden");
+
+export const createTeamSchema = z.strictObject({ name: z.string().min(1).max(100) });
+export const inviteSchema = z
+  .strictObject({
     email: z.email().optional(),
-    githubLogin: z.string().min(1).max(100).optional(),
+    // Nobody could use an invitation for "https://github.com/octocat".
+    githubLogin: z.string().regex(/^@?[A-Za-z0-9][A-Za-z0-9_-]{0,38}$/, "expected a GitHub login such as octocat").transform((login) => login.replace("@", "")).optional(),
     role: z.enum(["admin", "member", "viewer"]).default("member"),
   })
   .refine((d) => !!d.email || !!d.githubLogin, {
     message: "Either email or githubLogin is required",
   });
-const roleSchema = z.object({
+export const acceptSchema = z.strictObject({ token: z.string().min(1) });
+export const roleSchema = z.strictObject({
   role: z.enum(["owner", "admin", "member", "viewer"]),
 });
-const reviewerSchema = z.object({ reviewer: z.boolean() });
-const reviewSchema = z.object({
+export const reviewerSchema = z.strictObject({ reviewer: z.boolean() });
+export const reviewSchema = z.strictObject({
   status: z.enum(["approved", "rejected"]),
   comment: z.string().max(2000).optional(),
   actorKind: z.enum(["human", "agent", "model"]).optional(),
@@ -128,8 +132,9 @@ const reviewSchema = z.object({
   judgeMode: z.boolean().optional(),
   axeBlocked: z.boolean().optional(),
   axeViolationSummary: z.string().max(500).optional(),
+  saveNotCompared: z.boolean().optional(),
 });
-const projectSchema = z.object({
+export const projectSchema = z.strictObject({
   name: z.string().min(1).max(100),
   repoUrl: z.url().optional(),
   config: z.string().optional(),
@@ -137,13 +142,13 @@ const projectSchema = z.object({
 
 teamRoutes.post("/", async (c) => {
   const parsed = createTeamSchema.safeParse(
-    await c.req.json().catch(() => ({})),
+    await readJson(c.req),
   );
   if (!parsed.success)
     return c.json(
       {
         error: "Invalid team",
-        details: z.flattenError(parsed.error).fieldErrors,
+        details: fieldErrorsOf(parsed.error),
       },
       400,
     );
@@ -162,12 +167,12 @@ teamRoutes.post("/", async (c) => {
   await logActivity(store, team.id, userId, "team.created", team.id, {
     name: team.name,
   });
-  return c.json({ ...team, role: "owner" }, 201);
+  return c.json({ ...shown(team), role: "owner" }, 201);
 });
 
 teamRoutes.get("/", async (c) => {
   const teams = await c.get("store").listTeamsForUser(c.get("userId"));
-  return c.json({ teams, total: teams.length });
+  return c.json({ teams: teams.map(shown), total: teams.length });
 });
 
 teamRoutes.get("/:id", async (c) => {
@@ -180,38 +185,36 @@ teamRoutes.get("/:id", async (c) => {
     store.listMembers(id),
     store.listProjects(id),
   ]);
-  return c.json({ team, members, projects, role: guard.role });
+  return c.json({ team: shown(team), members, projects, role: guard.role });
 });
 
 teamRoutes.patch("/:id", async (c) => {
   const store = c.get("store");
   const id = c.req.param("id");
   const guard = await requireCap(store, id, c.get("userId"), "manage_team");
-  if (!guard.ok) return c.json({ error: "Forbidden" }, guard.status);
+  if (!guard.ok) return c.json({ error: refused(guard.status) }, guard.status);
   const parsed = createTeamSchema
     .partial()
-    .safeParse(await c.req.json().catch(() => ({})));
-  if (!parsed.success) return c.json({ error: "Invalid update" }, 400);
+    .safeParse(await readJson(c.req));
+  if (!parsed.success) return c.json({ error: "Invalid update", details: fieldErrorsOf(parsed.error) }, 400);
   await store.updateTeam(id, parsed.data);
-  return c.json(await store.getTeam(id));
+  return c.json(shown(await store.getTeam(id)));
 });
 
 teamRoutes.delete("/:id", async (c) => {
   const store = c.get("store");
   const id = c.req.param("id");
   const guard = await requireCap(store, id, c.get("userId"), "manage_team");
-  if (!guard.ok) return c.json({ error: "Forbidden" }, guard.status);
-  const owners = (await store.listMembers(id)).filter((m) => m.role === "owner");
-  await purgeTeamRunBlobs(
-    store,
-    id,
-    c.env?.SCREENSHOTS as R2Bucket | undefined,
-  );
+  if (!guard.ok) return c.json({ error: refused(guard.status) }, guard.status);
+  const team = await store.getTeam(id);
+  const problem = team && cannotCancel(c.env, team);
+  if (problem) return c.json({ deleted: false, error: problem }, 409);
+  // First, because nobody could cancel it any more. A checkout that is paid from here on is cancelled by the webhook.
+  const blocked = await endTeamSubscription(c.env, store, id);
+  if (blocked) return c.json({ deleted: false, error: blocked }, 409);
   const deleted = await store.deleteTeam(id);
   if (deleted) {
-    for (const owner of owners) {
-      await syncUserPlanFromTeams(store, owner.userId);
-    }
+    await beginDeletion(c.env, store);
   }
   return c.json({ deleted });
 });
@@ -220,7 +223,7 @@ teamRoutes.get("/:id/invitations", async (c) => {
   const store = c.get("store");
   const id = c.req.param("id");
   const guard = await requireCap(store, id, c.get("userId"), "manage_members");
-  if (!guard.ok) return c.json({ error: "Forbidden" }, guard.status);
+  if (!guard.ok) return c.json({ error: refused(guard.status) }, guard.status);
   const invitations = await store.listInvitations(id);
   return c.json({
     invitations: invitations.map(({ token: _token, ...rest }) => rest),
@@ -233,7 +236,7 @@ teamRoutes.delete("/:id/invitations/:invitationId", async (c) => {
   const id = c.req.param("id");
   const invitationId = c.req.param("invitationId");
   const guard = await requireCap(store, id, c.get("userId"), "manage_members");
-  if (!guard.ok) return c.json({ error: "Forbidden" }, guard.status);
+  if (!guard.ok) return c.json({ error: refused(guard.status) }, guard.status);
   const revoked = await store.revokeInvitation(invitationId, id);
   if (revoked) {
     await logActivity(store, id, c.get("userId"), "invitation.revoked", invitationId);
@@ -245,13 +248,13 @@ teamRoutes.post("/:id/invitations", async (c) => {
   const store = c.get("store");
   const id = c.req.param("id");
   const guard = await requireCap(store, id, c.get("userId"), "manage_members");
-  if (!guard.ok) return c.json({ error: "Forbidden" }, guard.status);
-  const parsed = inviteSchema.safeParse(await c.req.json().catch(() => ({})));
+  if (!guard.ok) return c.json({ error: refused(guard.status) }, guard.status);
+  const parsed = inviteSchema.safeParse(await readJson(c.req));
   if (!parsed.success)
     return c.json(
       {
         error: "Invalid invitation",
-        details: z.flattenError(parsed.error).fieldErrors,
+        details: fieldErrorsOf(parsed.error),
       },
       400,
     );
@@ -334,51 +337,11 @@ teamRoutes.post("/:id/invitations", async (c) => {
 teamRoutes.post("/invitations/accept", async (c) => {
   const store = c.get("store");
   const userId = c.get("userId");
-  if (await store.accountWritesClosed(userId)) {
-    return c.json({ error: "Account erasure in progress" }, 409);
-  }
-  const body = (await c.req.json().catch(() => ({}))) as { token?: string };
-  if (!body.token) return c.json({ error: "Missing token" }, 400);
-
-  const pending = await store.getInvitationByToken(body.token);
-  if (!pending || pending.acceptedAt) {
-    return c.json({ error: "Invalid or already-accepted invitation" }, 404);
-  }
-  if (invitationIsExpired(pending)) {
-    return c.json({ error: "Invitation expired" }, 404);
-  }
-  const user = await store.getUser(userId);
-  if (!userMatchesInvitation(user, pending)) {
-    return c.json({ error: "Invitation is not for this user" }, 403);
-  }
-
-  const inv = await store.acceptInvitation(
-    body.token,
-    new Date().toISOString(),
-  );
-  if (!inv)
-    return c.json({ error: "Invalid or already-accepted invitation" }, 404);
-
-  // Never downgrade an existing higher-ranked membership via a forwarded invite.
-  const existing = await store.getMember(inv.teamId, userId);
-  if (existing && roleAtLeast(existing.role, inv.role)) {
-    await logActivity(store, inv.teamId, userId, "member.joined", userId, {
-      role: existing.role,
-      note: "kept existing higher role",
-    });
-    return c.json({ joined: true, teamId: inv.teamId, role: existing.role });
-  }
-
-  await store.addMember({
-    teamId: inv.teamId,
-    userId,
-    role: inv.role,
-    createdAt: existing?.createdAt ?? new Date().toISOString(),
-  });
-  await logActivity(store, inv.teamId, userId, "member.joined", userId, {
-    role: inv.role,
-  });
-  return c.json({ joined: true, teamId: inv.teamId, role: inv.role });
+  const parsed = acceptSchema.safeParse(await readJson(c.req));
+  if (!parsed.success) return c.json({ error: "Missing token", details: fieldErrorsOf(parsed.error) }, 400);
+  const result = await acceptInvitation(store, userId, parsed.data.token);
+  if (!result.ok) return c.json({ error: result.error }, result.status);
+  return c.json({ joined: true, teamId: result.team.id, role: result.role });
 });
 
 teamRoutes.patch("/:id/members/:userId", async (c) => {
@@ -386,9 +349,9 @@ teamRoutes.patch("/:id/members/:userId", async (c) => {
   const id = c.req.param("id");
   const actorId = c.get("userId");
   const guard = await requireCap(store, id, actorId, "manage_members");
-  if (!guard.ok) return c.json({ error: "Forbidden" }, guard.status);
-  const parsed = roleSchema.safeParse(await c.req.json().catch(() => ({})));
-  if (!parsed.success) return c.json({ error: "Invalid role" }, 400);
+  if (!guard.ok) return c.json({ error: refused(guard.status) }, guard.status);
+  const parsed = roleSchema.safeParse(await readJson(c.req));
+  if (!parsed.success) return c.json({ error: "Invalid role", details: fieldErrorsOf(parsed.error) }, 400);
   const targetUserId = c.req.param("userId");
   const newRole = parsed.data.role as TeamRole;
 
@@ -399,35 +362,24 @@ teamRoutes.patch("/:id/members/:userId", async (c) => {
   const target = await store.getMember(id, targetUserId);
   if (!target) return c.json({ error: "Member not found" }, 404);
 
-  // The actor must strictly outrank both the target's current role and the
-  // new role they want to assign. Equal-rank actors (e.g. admin->admin) and
-  // any attempt to grant/modify an owner are rejected unless the actor is owner.
-  if (!roleAtLeast(guard.role, target.role) || guard.role === target.role) {
+  // Owners manage everyone, other owners included. Others must outrank the target,
+  // and nobody can assign a role above their own.
+  if (guard.role !== "owner" && roleAtLeast(target.role, guard.role)) {
     return c.json(
       { error: "You cannot modify a member of equal or higher rank" },
       403,
     );
   }
-  if (
-    !roleAtLeast(guard.role, newRole) ||
-    (newRole === "owner" && guard.role !== "owner")
-  ) {
+  if (!roleAtLeast(guard.role, newRole)) {
     return c.json(
       { error: "You cannot assign a role higher than your own" },
       403,
     );
   }
 
-  // Never demote the last remaining owner.
-  if (target.role === "owner" && newRole !== "owner") {
-    const owners = (await store.listMembers(id)).filter(
-      (m) => m.role === "owner",
-    );
-    if (owners.length <= 1)
-      return c.json({ error: "A team must have at least one owner" }, 409);
+  if (!(await store.updateMemberRole(id, targetUserId, newRole))) {
+    return c.json({ error: "A team must have at least one owner" }, 409);
   }
-
-  await store.updateMemberRole(id, targetUserId, newRole);
   await logActivity(store, id, actorId, "member.role_changed", targetUserId, {
     role: newRole,
   });
@@ -438,9 +390,9 @@ teamRoutes.patch("/:id/members/:userId/reviewer", async (c) => {
   const store = c.get("store");
   const id = c.req.param("id");
   const guard = await requireCap(store, id, c.get("userId"), "manage_members");
-  if (!guard.ok) return c.json({ error: "Forbidden" }, guard.status);
-  const parsed = reviewerSchema.safeParse(await c.req.json().catch(() => ({})));
-  if (!parsed.success) return c.json({ error: "Invalid reviewer flag" }, 400);
+  if (!guard.ok) return c.json({ error: refused(guard.status) }, guard.status);
+  const parsed = reviewerSchema.safeParse(await readJson(c.req));
+  if (!parsed.success) return c.json({ error: "Invalid reviewer flag", details: fieldErrorsOf(parsed.error) }, 400);
   const targetUserId = c.req.param("userId");
   const member = await store.getMember(id, targetUserId);
   if (!member) return c.json({ error: "Member not found" }, 404);
@@ -462,52 +414,45 @@ teamRoutes.delete("/:id/members/:userId", async (c) => {
   const store = c.get("store");
   const id = c.req.param("id");
   const actorId = c.get("userId");
-  const guard = await requireCap(store, id, actorId, "manage_members");
-  if (!guard.ok) return c.json({ error: "Forbidden" }, guard.status);
   const targetUserId = c.req.param("userId");
+  const guard = await requireCap(
+    store,
+    id,
+    actorId,
+    targetUserId === actorId ? "view" : "manage_members",
+  );
+  if (!guard.ok) return c.json({ error: refused(guard.status) }, guard.status);
   const target = await store.getMember(id, targetUserId);
   if (!target) return c.json({ removed: false });
 
-  // Cannot remove a member of equal or higher rank (self-removal of a
-  // non-owner is allowed since you never outrank-or-equal... so guard self too).
+  // Members may leave. Owners remove anyone, others only members they outrank.
   if (
     targetUserId !== actorId &&
-    (!roleAtLeast(guard.role, target.role) || guard.role === target.role)
+    guard.role !== "owner" &&
+    roleAtLeast(target.role, guard.role)
   ) {
     return c.json(
       { error: "You cannot remove a member of equal or higher rank" },
       403,
     );
   }
-  // Never remove the last remaining owner.
-  if (target.role === "owner") {
-    const owners = (await store.listMembers(id)).filter(
-      (m) => m.role === "owner",
-    );
-    if (owners.length <= 1)
-      return c.json({ error: "A team must have at least one owner" }, 409);
-  }
-
+  // Listed first, so that nobody is removed when that fails.
+  const teamProjects = new Set((await store.listProjects(id)).map((p) => p.id));
+  const linked = (await store.listMonitors(targetUserId)).filter((m) => m.projectId && teamProjects.has(m.projectId));
+  const monitorsStopped = linked.filter((m) => m.enabled).length;
   const removed = await store.removeMember(id, targetUserId);
-  if (removed) {
-    // Pause and unlink any monitors owned by the removed member targeting this
-    // team's projects so cron ticks cannot continue reading team baselines.
-    const teamProjects = await store.listProjects(id);
-    const teamProjectIds = new Set(teamProjects.map((p) => p.id));
-    if (teamProjectIds.size > 0) {
-      const memberMonitors = await store.listMonitors(targetUserId);
-      for (const m of memberMonitors) {
-        if (m.projectId && teamProjectIds.has(m.projectId)) {
-          await store.updateMonitor(m.id, { enabled: false, projectId: undefined });
-        }
-      }
-    }
-    if (target.role === "owner") {
-      await syncUserPlanFromTeams(store, targetUserId);
-    }
-    await logActivity(store, id, actorId, "member.removed", targetUserId);
+  if (!removed && target.role === "owner") {
+    return c.json({ error: "A team must have at least one owner" }, 409);
   }
-  return c.json({ removed });
+  if (removed) {
+    // Stop the member's monitors of this team's projects, so that cron ticks cannot continue reading
+    // team baselines. Their channels hear it at the next tick.
+    await store.stopMonitors(linked.map((m) => m.id), newStop(OWNER_NOT_IN_TEAM, new Date())).catch((err: unknown) =>
+      console.error(`[teams] the monitors of removed member ${targetUserId} are stopped by their next checks`, err),
+    );
+    await logActivity(store, id, actorId, "member.removed", targetUserId, { monitorsStopped });
+  }
+  return c.json({ removed, ...(removed ? { monitorsStopped } : {}) });
 });
 
 teamRoutes.get("/:id/projects", async (c) => {
@@ -527,16 +472,19 @@ teamRoutes.post("/:id/projects", async (c) => {
     return c.json({ error: "Account erasure in progress" }, 409);
   }
   const guard = await requireCap(store, id, userId, "run_tests");
-  if (!guard.ok) return c.json({ error: "Forbidden" }, guard.status);
-  const parsed = projectSchema.safeParse(await c.req.json().catch(() => ({})));
+  if (!guard.ok) return c.json({ error: refused(guard.status) }, guard.status);
+  const parsed = projectSchema.safeParse(await readJson(c.req));
   if (!parsed.success)
     return c.json(
       {
         error: "Invalid project",
-        details: z.flattenError(parsed.error).fieldErrors,
+        details: fieldErrorsOf(parsed.error),
       },
       400,
     );
+  if ((await store.listProjects(id)).length >= MAX_PROJECTS_PER_TEAM) {
+    return c.json({ error: `A team can have up to ${MAX_PROJECTS_PER_TEAM} projects` }, 409);
+  }
   const project = {
     id: crypto.randomUUID(),
     teamId: id,
@@ -556,17 +504,14 @@ teamRoutes.delete("/:id/projects/:projectId", async (c) => {
   const store = c.get("store");
   const id = c.req.param("id");
   const projectId = c.req.param("projectId");
-  const guard = await requireCap(store, id, c.get("userId"), "run_tests");
-  if (!guard.ok) return c.json({ error: "Forbidden" }, guard.status);
+  const guard = await requireCap(store, id, c.get("userId"), "delete_projects");
+  if (!guard.ok) return c.json({ error: guard.status === 403 ? "Only an admin or owner of the team can delete a project" : refused(guard.status) }, guard.status);
   const project = await store.getProjectById(projectId);
-  if (project && project.teamId === id) {
-    await purgeProjectRunBlobs(
-      store,
-      projectId,
-      c.env?.SCREENSHOTS as R2Bucket | undefined,
-    );
-  }
   const deleted = await store.deleteProject(projectId, id);
+  if (deleted) {
+    await logActivity(store, id, c.get("userId"), "project.deleted", projectId, { name: project?.name });
+    await beginDeletion(c.env, store);
+  }
   return c.json({ deleted });
 });
 
@@ -582,9 +527,7 @@ teamRoutes.get("/:teamId/projects/:projectId/runs", async (c) => {
   if (!project || project.teamId !== teamId)
     return c.json({ error: "Project not found" }, 404);
   const limit = clampLimit(c.req.query("limit"), 50, 200);
-  const rawOffset = Number(c.req.query("offset") ?? 0);
-  const offset = Number.isFinite(rawOffset) && rawOffset >= 0 ? Math.floor(rawOffset) : 0;
-  const runs = await store.listProjectRuns(projectId, limit, offset);
+  const runs = await store.listProjectRuns(projectId, limit, clampOffset(c.req.query("offset")));
   return c.json({ runs, total: runs.length });
 });
 
@@ -611,7 +554,7 @@ teamRoutes.post(
     const teamId = c.req.param("teamId");
     const userId = c.get("userId");
     const guard = await requireCap(store, teamId, userId, "run_tests");
-    if (!guard.ok) return c.json({ error: "Forbidden" }, guard.status);
+    if (!guard.ok) return c.json({ error: refused(guard.status) }, guard.status);
 
     const projectId = c.req.param("projectId");
     const runId = c.req.param("runId");
@@ -632,83 +575,39 @@ teamRoutes.post(
       );
     }
 
-    const parsed = reviewSchema.safeParse(await c.req.json().catch(() => ({})));
+    const parsed = reviewSchema.safeParse(await readJson(c.req));
     if (!parsed.success)
       return c.json(
         {
           error: "Invalid review",
-          details: z.flattenError(parsed.error).fieldErrors,
+          details: fieldErrorsOf(parsed.error),
         },
         400,
       );
 
-    const approval = {
-      id: crypto.randomUUID(),
-      runId,
-      projectId,
-      reviewerUserId: userId,
-      status: parsed.data.status,
-      comment: parsed.data.comment,
-      createdAt: new Date().toISOString(),
-    };
-
-    if (parsed.data.status === "approved") {
-      const gate = evaluatePromotionGate({
-        reviews: await reviewEventsForRun(store, runId, approval),
-        actorKind: parsed.data.actorKind ?? "human",
-        confirmHumanReview: parsed.data.confirmHumanReview ?? true,
-        judgeMode: parsed.data.judgeMode ?? false,
-        axeBlocked: parsed.data.axeBlocked ?? false,
-        axeViolationSummary: parsed.data.axeViolationSummary,
-        pixelmatchStatus: deriveRunPixelmatchStatus(run, NO_COMPARISON_ERROR),
-      });
-
-      if (!gate.allowed) {
-        await logActivity(
-          store,
-          teamId,
-          userId,
-          "baseline.approval_blocked",
-          runId,
-          { projectId, reason: gate.reason, tally: gate.tally },
-        );
+    const { status, ...options } = parsed.data;
+    if (status === "approved") {
+      const result = await approveRun(store, run, userId, options);
+      if (!result.approved) {
         return c.json(
           {
             reviewed: false,
-            status: parsed.data.status,
+            status,
             promoted: false,
-            error: gate.reason,
-            tally: gate.tally,
+            error: result.reason,
+            tally: result.tally,
           },
           409,
         );
       }
-
-      await store.addApproval(approval);
-      await store.updateRun(runId, { baselinesApproved: true });
-      await promoteRunCurrentScreenshotsToBaseline(store, runId);
-    } else {
-      await store.addApproval(approval);
-      if (run.baselinesApproved) {
-        await store.updateRun(runId, { baselinesApproved: false });
-      }
+      const { approval, notSaved } = result;
+      return c.json({ reviewed: true, status, approval, notSaved }, 201);
     }
 
-    await logActivity(
-      store,
-      teamId,
-      userId,
-      parsed.data.status === "approved"
-        ? "baseline.approved"
-        : "baseline.rejected",
-      runId,
-      { projectId, comment: parsed.data.comment },
-    );
-
-    return c.json(
-      { reviewed: true, status: parsed.data.status, approval },
-      201,
-    );
+    const reason = await whyNoAnswerCounts(store, run);
+    if (reason === NOT_FINISHED) return c.json({ reviewed: false, status, error: reason }, 409);
+    const approval = await rejectRun(store, run, userId, options);
+    return c.json({ reviewed: true, status, approval }, 201);
   },
 );
 
@@ -752,6 +651,7 @@ teamRoutes.get("/:id/usage", async (c) => {
   const guard = await requireCap(store, id, c.get("userId"), "view");
   if (!guard.ok) return c.json({ error: "Team not found" }, guard.status);
   const month = c.req.query("month") || currentMonth();
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return c.json({ error: "month must look like 2026-06" }, 400);
   const usage = await store.getTeamUsage(id, month);
   return c.json(usage);
 });

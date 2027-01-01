@@ -10,6 +10,24 @@ Where a competitor's page would not load (403 / 404 / auth wall) the gap is
 called out so a future pass can fill it. Marketing claims and documented
 behaviour are kept separate.
 
+## Changes since then
+
+Re-checked on 24 December 2026, on the vendors' own pages. The rest of this document is a snapshot of June.
+
+| Section | What changed | Source |
+|---|---|---|
+| 1.1 Percy | Prices are public: from $199/month billed yearly for 10,000 screenshots, then $0.036 each (Desktop) | https://www.browserstack.com/pricing?product=percy |
+| 1.1 Percy | Has MCP tools, including build approval, and a beta plugin in which your coding agent fixes and re-runs | https://www.browserstack.com/docs/browserstack-mcp-server/tools/percy, https://www.browserstack.com/docs/percy/ai-agents/visual-testing-plugin |
+| 1.1 Percy | BrowserStack sells single sign-on in an enterprise add-on, on request. The page does not say that it covers Percy, and does not name SAML (read on 26 December 2026) | https://www.browserstack.com/pricing?product=percy |
+| 1.2 Chromatic | Has an MCP server and agent skills, both beta | https://www.chromatic.com/docs/mcp/, https://www.chromatic.com/blog/chromatic-for-agents-beta/ |
+| 1.3 Applitools | Lists prices: Starter from $667/month billed yearly. Its MCP server also resolves differences | https://applitools.com/pricing/, https://applitools.com/whats-new/ |
+| 1.4 Argos | An extra screenshot costs $0.003, or $0.0015 from Storybook | https://argos-ci.com/changelog/2026-12-18-lower-screenshot-pricing |
+| 1.4 Argos | Has an official remote MCP server that can approve and reject | https://argos-ci.com/changelog/2026-07-20-mcp-server |
+| 1.4 Argos | SAML is an add-on of $200/month on Pro. Self-hosting is not officially supported | https://argos-ci.com/changelog/2026-07-21-saml-sso-addon, https://argos-ci.com/docs |
+| 1.7 BackstopJS | `--docker` makes screenshots more alike across systems | https://www.npmjs.com/package/backstopjs |
+| 2, row 5 | The pull request comments of Argos and Chromatic are documented as counts and links, not pictures. We found no page that shows pictures for Percy | https://argos-ci.com/docs/learn/review-workflow/pull-request-comments, https://www.chromatic.com/blog/chromatic-changelog-april-2026/ |
+| 2, row 13 and 8 | Frontguard now checks Storybook and has an MCP server | this repository |
+
 ---
 
 ## 1. Competitive landscape

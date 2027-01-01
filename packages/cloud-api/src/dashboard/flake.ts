@@ -49,8 +49,10 @@ export function flakeTier(score: number): FlakeTier {
   return 'red';
 }
 
-/** Renders an Argos-style flake badge: dot + score. */
+const TIER_BADGE: Record<FlakeTier, string> = { green: 'ok', yellow: 'warn', red: 'err' };
+
+/** The score, with the sign of its tier. */
 export function renderFlakeBadge(score: number): string {
   const tier = flakeTier(score);
-  return `<span class="flake flake-${tier}" title="Stability score: ${score}/100"><span class="flake-dot"></span>${score}</span>`;
+  return `<span class="badge ${TIER_BADGE[tier]} flake-${tier}">${score} of 100</span>`;
 }

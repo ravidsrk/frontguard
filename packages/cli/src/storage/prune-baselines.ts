@@ -14,11 +14,15 @@ import { join, relative, resolve, sep } from 'node:path';
 import { createHash } from 'node:crypto';
 import { resolveRouteModes } from '../core/config.js';
 import { isNamedMode, parseBaselineManifest } from '../core/fingerprint.js';
-import type { BaselineManifest, CaptureModeConfig, RouteEntry } from '../core/types.js';
-import { baselineStoragePath } from './git-orphan.js';
+import type { BaselineManifest, CaptureModeConfig, RouteEntry, SavedFrom } from '../core/types.js';
+import { isHttpUrl, slashForms } from '../discovery/story-url.js';
+import { BASELINE_GIT_ARGS, gitEnv } from '../utils/git.js';
+import { baselineStoragePaths, projectPrefix } from './baseline-path.js';
+import { BASELINE_BRANCH } from './baseline-state.js';
+import { baselineRemote, gitIn } from './saved-from.js';
 
 const GIT_MAX_BUFFER = 64 * 1024 * 1024;
-const BRANCH = 'frontguard-baselines';
+const BRANCH = BASELINE_BRANCH;
 const VALID_BROWSERS = new Set(['chromium', 'firefox', 'webkit']);
 const SAFE_MODE_RE = /^[a-zA-Z0-9_-]+$/;
 
@@ -28,6 +32,10 @@ export interface PruneShot {
   browser: string;
   mode?: string;
   sha256: string;
+  /** The folder it was saved from, when the manifest says so. */
+  folder?: string;
+  /** The commit it was first saved from, when the manifest says so. */
+  savedFrom?: SavedFrom;
 }
 
 export interface ApprovalByteRecord {
@@ -50,6 +58,14 @@ export interface PrunePlan {
   /** Tip the plan was read from. Apply refuses if the branch no longer points here. */
   tipId?: string;
   staleShots: PruneShot[];
+  /** Why some of them are stale, when the app did not say so. */
+  staleReasons?: Map<PruneShot, string>;
+  /** Shots of whole URLs. `frontguard monitor` saves those, and the config does not declare them. */
+  monitoredShots?: PruneShot[];
+  /** Shots that another app in this repository saved. Its own config declares them. */
+  elsewhereShots?: PruneShot[];
+  /** Shots that stay for another reason. */
+  keptShots?: { shot: PruneShot; why: string }[];
   dropCommitIds: string[];
   keepCommitIdsOldestFirst: string[];
   keptForApproval: string[];
@@ -57,11 +73,11 @@ export interface PrunePlan {
   unreachableApprovalHashes: string[];
 }
 
+/** The baseline of a shot. `/docs` and `/docs/` share one, as in a run. */
 export function targetKey(shot: Pick<PruneShot, 'route' | 'viewport' | 'browser' | 'mode'>): string {
   const mode = isNamedMode(shot.mode) ? shot.mode.trim() : '';
-  return mode
-    ? `${shot.route}\0${shot.viewport}\0${mode}\0${shot.browser}`
-    : `${shot.route}\0${shot.viewport}\0${shot.browser}`;
+  const page = isHttpUrl(shot.route) ? shot.route : slashForms(shot.route).sort()[0];
+  return [page, shot.viewport, ...(mode ? [mode] : []), shot.browser].join('\0');
 }
 
 export function parseSnapshotKey(
@@ -147,6 +163,7 @@ export function shotsFromManifest(manifest: BaselineManifest | null): PruneShot[
   if (!manifest?.routes) return [];
   const shots: PruneShot[] = [];
   for (const [route, info] of Object.entries(manifest.routes)) {
+    const folder = info?.folder ? { folder: info.folder } : {};
     const snapshots = info?.snapshots;
     if (snapshots && Object.keys(snapshots).length > 0) {
       for (const [key, snapshot] of Object.entries(snapshots)) {
@@ -158,6 +175,8 @@ export function shotsFromManifest(manifest: BaselineManifest | null): PruneShot[
           browser: parsed.browser,
           ...(parsed.mode ? { mode: parsed.mode } : {}),
           sha256: snapshot.sha256,
+          ...(snapshot.savedFrom ? { savedFrom: snapshot.savedFrom } : {}),
+          ...folder,
         });
       }
       continue;
@@ -168,7 +187,7 @@ export function shotsFromManifest(manifest: BaselineManifest | null): PruneShot[
     for (const viewport of info?.viewports ?? []) {
       if (!Number.isInteger(viewport) || viewport <= 0) continue;
       for (const browser of browsers) {
-        shots.push({ route, viewport, browser, sha256: info?.sha256 ?? '' });
+        shots.push({ route, viewport, browser, sha256: info?.sha256 ?? '', ...folder });
       }
     }
   }
@@ -249,7 +268,14 @@ export function planBaselinePrune(input: {
   declared: ReadonlySet<string>;
   declaredComplete: boolean;
   discoveryIncomplete: boolean;
+  /** Why it is not known which pages are gone. */
+  staleUnknownReason?: string;
   isMergeBaseAncestor: (sourceCommitSha: string) => boolean | 'unknown';
+  isElsewhere?: (shot: PruneShot) => boolean;
+  /** Why an undeclared shot stays. */
+  keepReason?: (shot: PruneShot) => string | undefined;
+  /** Why it goes, when the app did not say so. */
+  staleReason?: (shot: PruneShot) => string | undefined;
   filtered: boolean;
   sharded: boolean;
 }): PrunePlan {
@@ -362,14 +388,25 @@ export function planBaselinePrune(input: {
 
   let staleSkippedReason: string | undefined;
   let staleShots: PruneShot[] = [];
+  let monitoredShots: PruneShot[] = [];
+  let elsewhereShots: PruneShot[] = [];
+  let keptShots: { shot: PruneShot; why: string }[] = [];
   if (input.discoveryIncomplete) {
     staleSkippedReason =
-      'Stale-shot removal skipped: route discovery is configured, so this command cannot see every declared target.';
+      'Stale-shot removal skipped: a plugin can add pages to the discovery, so this command cannot see every declared target.';
   } else if (!input.declaredComplete) {
     staleSkippedReason =
-      'Stale-shot removal skipped: the config has no complete route and viewport list, so missing entries are not treated as deleted.';
+      input.staleUnknownReason ?? 'Stale-shot removal skipped: the config has no complete route and viewport list, so missing entries are not treated as deleted.';
   } else {
-    staleShots = tip.shots.filter((shot) => !input.declared.has(targetKey(shot)));
+    const undeclared = tip.shots.filter((shot) => !input.declared.has(targetKey(shot)));
+    elsewhereShots = undeclared.filter((shot) => input.isElsewhere?.(shot) === true);
+    staleShots = undeclared.filter((shot) => (!isHttpUrl(shot.route) || hasLogin(shot.route)) && !elsewhereShots.includes(shot));
+    keptShots = staleShots.flatMap((shot) => {
+      const why = hasLogin(shot.route) ? undefined : input.keepReason?.(shot);
+      return why ? [{ shot, why }] : [];
+    });
+    staleShots = staleShots.filter((shot) => !keptShots.some((kept) => kept.shot === shot));
+    monitoredShots = undeclared.filter((shot) => isHttpUrl(shot.route) && !hasLogin(shot.route));
   }
 
   const keepCommitIdsOldestFirst = [...input.commitsNewestFirst]
@@ -386,6 +423,10 @@ export function planBaselinePrune(input: {
     staleSkippedReason: blockedReason ? undefined : staleSkippedReason,
     tipId: blockedReason ? undefined : tip.id,
     staleShots: blockedReason ? [] : staleShots,
+    staleReasons: new Map(staleShots.flatMap((shot) => { const why = input.staleReason?.(shot); return why ? [[shot, why] as const] : []; })),
+    monitoredShots: blockedReason ? [] : monitoredShots,
+    elsewhereShots: blockedReason ? [] : elsewhereShots,
+    keptShots: blockedReason ? [] : keptShots,
     dropCommitIds: blockedReason ? [] : dropCommitIds,
     keepCommitIdsOldestFirst: blockedReason ? [] : keepCommitIdsOldestFirst,
     keptForApproval,
@@ -393,6 +434,11 @@ export function planBaselinePrune(input: {
     unreachableApprovalHashes,
   };
 }
+
+/** Whether the name of a page is an address with a login. No page is called that any more. */
+export const hasLogin = (page: string): boolean => /^https?:\/\/[^/?#]*@/i.test(page);
+
+const MAX_KEPT = 20;
 
 export function formatPrunePlan(plan: PrunePlan, apply: boolean): string {
   const lines: string[] = [];
@@ -410,8 +456,25 @@ export function formatPrunePlan(plan: PrunePlan, apply: boolean): string {
     lines.push('Stale shots removed from the tip:');
     for (const shot of plan.staleShots) {
       const modeTag = shot.mode ? ` (${shot.mode})` : '';
-      lines.push(`  ${shot.route} ${shot.viewport}${modeTag} ${shot.browser} ${shot.sha256}`);
+      const why = plan.staleReasons?.get(shot);
+      lines.push(`  ${shot.route} ${shot.viewport}${modeTag} ${shot.browser} ${shot.sha256}${why ? `, because ${why}` : ''}`);
     }
+  }
+
+  if (plan.monitoredShots?.length) {
+    const pages = [...new Set(plan.monitoredShots.map((shot) => shot.route))];
+    lines.push('Kept, because frontguard monitor compares with them:', ...pages.map((page) => `  ${page}`));
+  }
+
+  if (plan.elsewhereShots?.length) {
+    const pages = new Set(plan.elsewhereShots.map((shot) => `  ${shot.route} (${shot.folder})`));
+    lines.push('Kept, because another folder saved them:', ...pages);
+  }
+
+  for (const why of new Set(plan.keptShots?.map((kept) => kept.why))) {
+    const pages = [...new Set(plan.keptShots!.filter((kept) => kept.why === why).map(({ shot }) => `  ${shot.route}`))];
+    // The stories of another config can be hundreds.
+    lines.push(`Kept, because ${why}:`, ...pages.slice(0, MAX_KEPT), ...(pages.length > MAX_KEPT ? [`  and ${pages.length - MAX_KEPT} more`] : []));
   }
 
   if (plan.dropCommitIds.length === 0) {
@@ -444,10 +507,11 @@ export function formatPrunePlan(plan: PrunePlan, apply: boolean): string {
 }
 
 function gitText(repoDir: string, args: readonly string[]): string {
-  return execFileSync('git', args, {
+  return execFileSync('git', [...BASELINE_GIT_ARGS, ...args], {
     cwd: repoDir,
     encoding: 'utf8',
     maxBuffer: GIT_MAX_BUFFER,
+    env: gitEnv(),
     stdio: ['ignore', 'pipe', 'pipe'],
   }).trim();
 }
@@ -456,6 +520,7 @@ function gitBuffer(repoDir: string, args: readonly string[]): Buffer {
   return execFileSync('git', args, {
     cwd: repoDir,
     maxBuffer: GIT_MAX_BUFFER,
+    env: gitEnv(),
     stdio: ['ignore', 'pipe', 'pipe'],
   });
 }
@@ -478,16 +543,6 @@ function refExists(repoDir: string, ref: string): boolean {
   }
 }
 
-/** Local branch, remote-tracking ref only, or neither. Prune never creates the branch. */
-export function baselineBranchState(
-  repoDir: string,
-  branch = BRANCH,
-): 'local' | 'remote-only' | 'absent' {
-  if (refExists(repoDir, `refs/heads/${branch}`)) return 'local';
-  if (refExists(repoDir, `refs/remotes/origin/${branch}`)) return 'remote-only';
-  return 'absent';
-}
-
 /**
  * Stale shots whose PNG path is not also the path of a shot that stays.
  * Sanitized routes can collide (`/foo?a` and `/foo_a`), and deleting the shared
@@ -497,15 +552,20 @@ export function staleFilesToDelete(
   stale: readonly PruneShot[],
   retained: readonly PruneShot[],
 ): PruneShot[] {
-  const retainedPaths = new Set(retained.map((shot) => storagePath(shot)));
-  return stale.filter((shot) => !retainedPaths.has(storagePath(shot)));
+  return stale.filter((shot) => stalePaths([shot], retained).length > 0);
 }
 
-function storagePath(shot: PruneShot): string {
+/** Every file that a stale shot can have, under its current and its older names. */
+function stalePaths(stale: readonly PruneShot[], retained: readonly PruneShot[]): string[] {
+  const retainedPaths = new Set(retained.flatMap(storagePaths));
+  return [...new Set(stale.flatMap(storagePaths))].filter((path) => !retainedPaths.has(path));
+}
+
+function storagePaths(shot: PruneShot): string[] {
   if (!VALID_BROWSERS.has(shot.browser)) {
     throw new Error(`Invalid baseline browser in prune plan: "${shot.browser}"`);
   }
-  return baselineStoragePath(shot.route, shot.viewport, shot.browser as 'chromium', shot.mode);
+  return baselineStoragePaths(shot.route, shot.viewport, shot.browser as 'chromium', shot.mode);
 }
 
 function showOptional(repoDir: string, spec: string): string | null {
@@ -514,6 +574,7 @@ function showOptional(repoDir: string, spec: string): string | null {
       cwd: repoDir,
       encoding: 'utf8',
       maxBuffer: GIT_MAX_BUFFER,
+      env: gitEnv(),
       stdio: ['ignore', 'pipe', 'pipe'],
     });
   } catch (err) {
@@ -522,7 +583,16 @@ function showOptional(repoDir: string, spec: string): string | null {
   }
 }
 
-export function readBaselineCommits(repoDir: string, branch = BRANCH): BaselineHistoryCommit[] {
+export function tipManifest(repoDir: string, project?: string, branch = BRANCH): BaselineManifest | null {
+  const raw = showOptional(repoDir, `${branch}:${projectPrefix(project)}manifest.json`);
+  return raw === null ? null : parseBaselineManifest(raw);
+}
+
+export function readBaselineCommits(
+  repoDir: string,
+  branch = BRANCH,
+  project?: string,
+): BaselineHistoryCommit[] {
   if (!refExists(repoDir, `refs/heads/${branch}`)) return [];
   let listed: string;
   try {
@@ -539,17 +609,18 @@ export function readBaselineCommits(repoDir: string, branch = BRANCH): BaselineH
   for (const line of newestFirst) {
     const [id, ...parents] = line.split(/\s+/);
     if (!id) continue;
-    const manifestRaw = showOptional(repoDir, `${id}:manifest.json`);
+    const manifestRaw = showOptional(repoDir, `${id}:${projectPrefix(project)}manifest.json`);
     const manifest = manifestRaw === null ? null : parseBaselineManifest(manifestRaw);
     const shots = shotsFromManifest(manifest);
     const hashes = new Set<string>();
-    const tree = gitText(repoDir, ['ls-tree', '-r', id]);
+    const tree = gitText(repoDir, ['ls-tree', '-r', '--full-tree', id]);
     for (const entry of tree.split('\n')) {
       if (entry.length === 0) continue;
       const tab = entry.indexOf('\t');
       if (tab < 0) continue;
       const file = entry.slice(tab + 1);
-      if (!file.startsWith('baselines/') || !file.endsWith('.png')) continue;
+      // Every app's images: they all share this history.
+      if (!/^(projects\/[^/]+\/)?baselines\/.+\.png$/.test(file)) continue;
       const oid = entry.slice(0, tab).split(/\s+/)[2];
       if (!oid) continue;
       let digest = blobDigest.get(oid);
@@ -590,11 +661,11 @@ export function readBaselineCommits(repoDir: string, branch = BRANCH): BaselineH
 }
 
 export function mergeBaseCommit(repoDir: string): string {
-  const ks = ['origin/HEAD', 'origin/main', 'main', 'origin/master', 'master'];
-  for (const name of ks) {
+  const remote = baselineRemote(gitIn(repoDir)) ?? 'origin';
+  for (const name of [`${remote}/HEAD`, `${remote}/main`, 'main', `${remote}/master`, 'master']) {
     try {
-      if (name === 'origin/HEAD') {
-        const ref = gitText(repoDir, ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD']);
+      if (name === `${remote}/HEAD`) {
+        const ref = gitText(repoDir, ['symbolic-ref', '--short', `refs/remotes/${name}`]);
         return gitText(repoDir, ['merge-base', 'HEAD', ref]);
       }
       gitText(repoDir, ['rev-parse', '--verify', '--quiet', name]);
@@ -603,7 +674,11 @@ export function mergeBaseCommit(repoDir: string): string {
       // Try the next default-branch name.
     }
   }
-  return gitText(repoDir, ['rev-parse', 'HEAD']);
+  try {
+    return gitText(repoDir, ['rev-parse', '--verify', '--quiet', 'HEAD']);
+  } catch {
+    throw new Error('This branch has no commit yet, so Frontguard cannot tell which baselines are still in use. Commit your project once, then run this again.');
+  }
 }
 
 function repositoryIsShallow(repoDir: string): boolean {
@@ -656,6 +731,7 @@ function commitTree(repoDir: string, tree: string, parent: string | undefined, m
     encoding: 'utf8',
     input: message.endsWith('\n') ? message : `${message}\n`,
     maxBuffer: GIT_MAX_BUFFER,
+    env: gitEnv(),
     stdio: ['pipe', 'pipe', 'pipe'],
   }).trim();
 }
@@ -682,6 +758,7 @@ function rewriteKeptCommits(
       cwd: repoDir,
       encoding: 'utf8',
       maxBuffer: GIT_MAX_BUFFER,
+      env: gitEnv(),
     });
     parent = commitTree(repoDir, tree, parent, message);
   }
@@ -695,14 +772,16 @@ function removeStaleShots(
   branch: string,
   stale: readonly PruneShot[],
   expectedTip: string,
+  project?: string,
 ): void {
   if (stale.length === 0) return;
+  const prefix = projectPrefix(project);
   const scratch = mkdtempSync(join(tmpdir(), 'frontguard-prune-'));
   chmodSync(scratch, 0o700);
   const worktree = join(scratch, 'wt');
   gitText(repoDir, ['worktree', 'add', '--detach', worktree, expectedTip]);
   try {
-    const manifestRaw = showOptional(worktree, 'HEAD:manifest.json');
+    const manifestRaw = showOptional(worktree, `HEAD:${prefix}manifest.json`);
     const manifest = manifestRaw === null ? null : parseBaselineManifest(manifestRaw);
     if (!manifest) {
       throw new Error('The baseline tip has no manifest.json. Refusing to delete shots.');
@@ -710,7 +789,7 @@ function removeStaleShots(
     const tipShots = shotsFromManifest(manifest);
     const staleKeys = new Set(stale.map((shot) => targetKey(shot)));
     const retained = tipShots.filter((shot) => !staleKeys.has(targetKey(shot)));
-    const baselinesRoot = resolve(worktree, 'baselines');
+    const baselinesRoot = resolve(worktree, prefix, 'baselines');
     const assertUnderBaselines = (relPath: string): void => {
       const full = resolve(worktree, relPath);
       const rel = relative(baselinesRoot, full);
@@ -718,8 +797,8 @@ function removeStaleShots(
         throw new Error(`Refusing to delete path outside baselines/: ${relPath}`);
       }
     };
-    for (const shot of staleFilesToDelete(stale, retained)) {
-      const png = storagePath(shot);
+    for (const path of stalePaths(stale, retained)) {
+      const png = prefix + path;
       assertUnderBaselines(png);
       gitText(worktree, ['rm', '-f', '--ignore-unmatch', '--', png]);
       for (const suffix of ['.aria.txt', '.json', '.md']) {
@@ -729,8 +808,8 @@ function removeStaleShots(
       }
     }
     const next = manifestWithoutStaleShots(manifest, stale);
-    writeFileSync(join(worktree, 'manifest.json'), `${JSON.stringify(next, null, 2)}\n`);
-    gitText(worktree, ['add', '-A']);
+    writeFileSync(join(worktree, prefix, 'manifest.json'), `${JSON.stringify(next, null, 2)}\n`);
+    gitText(worktree, ['add', '-A', '--force']);
     let clean = true;
     try {
       gitText(worktree, ['diff', '--cached', '--quiet']);
@@ -781,6 +860,7 @@ export function applyBaselinePrune(
   repoDir: string,
   plan: PrunePlan,
   branch = BRANCH,
+  project?: string,
 ): void {
   if (plan.blockedReason || plan.unreachableApprovalHashes.length > 0) {
     throw new Error(plan.blockedReason ?? 'Refusing to prune approved image bytes.');
@@ -802,5 +882,5 @@ export function applyBaselinePrune(
   if (plan.dropCommitIds.length > 0) {
     expected = rewriteKeptCommits(repoDir, branch, plan.keepCommitIdsOldestFirst, expected);
   }
-  removeStaleShots(repoDir, branch, plan.staleShots, expected);
+  removeStaleShots(repoDir, branch, plan.staleShots, expected, project);
 }

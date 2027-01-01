@@ -7,9 +7,8 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import type { CallToolResult, Tool } from '@modelcontextprotocol/sdk/types.js';
+import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
+import type { CallToolResult, Tool } from '@modelcontextprotocol/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createServer } from '../src/index.js';
@@ -119,7 +118,7 @@ describe('tool semantics (#383)', () => {
         const description = tools.get('verify_css_patch')?.description ?? '';
         expect(description).toMatch(/^Statically check/);
         expect(description).toMatch(/renders nothing/);
-        expect(description).toMatch(/re-run `frontguard run` to confirm the pixels/);
+        expect(description).toMatch(/re-run `npx -p @frontguard\/cli frontguard run` with the same options as before to confirm the pixels/);
         expect(description).not.toMatch(/\bapply\b.*recommend|recommendation/i);
         expect(tools.get('verify_css_patch')?.title).toBe('Statically check a candidate CSS patch');
       } finally {
@@ -153,7 +152,7 @@ describe('tool semantics (#383)', () => {
           nextStep: VERIFY_CSS_PASS_NEXT_STEP,
         });
         expect(VERIFY_CSS_PASS_NEXT_STEP).toBe(
-          'Apply the patch locally and re-run `frontguard run` to confirm the pixels.',
+          'Apply the patch locally and re-run `npx -p @frontguard/cli frontguard run` with the same options as before to confirm the pixels, and write the report file again if you read one.',
         );
         expect(textOf(res)).not.toMatch(/recommendation|"apply"/);
       } finally {
@@ -294,7 +293,7 @@ describe('tool semantics (#383)', () => {
 
   describe('list_regressions', () => {
     it('has no branch input and does not advertise one', async () => {
-      expect(Object.keys(listRegressionsInputSchema)).toEqual(['pr_id', 'repo', 'limit', 'cursor']);
+      expect(Object.keys(listRegressionsInputSchema.shape)).toEqual(['pr_id', 'repo', 'limit', 'cursor']);
       const { client, tools, close } = await connect();
       try {
         const tool = tools.get('list_regressions');

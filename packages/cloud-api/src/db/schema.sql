@@ -8,7 +8,8 @@ CREATE TABLE IF NOT EXISTS users (
   github_login TEXT,
   email TEXT,
   plan TEXT NOT NULL DEFAULT 'free',
-  created_at TEXT NOT NULL
+  created_at TEXT NOT NULL,
+  former_names TEXT              -- JSON array of earlier addresses and logins, in lower case, so that an erasure finds them
 );
 
 CREATE TABLE IF NOT EXISTS api_keys (
@@ -35,10 +36,21 @@ CREATE TABLE IF NOT EXISTS runs (
   error TEXT,
   version INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL,
-  completed_at TEXT
+  completed_at TEXT,
+  project_slug TEXT,             -- owner/repo or site origin of a run without a registered project
+  started_at TEXT,
+  job TEXT,                      -- JSON blob: what the run reserved, never returned
+  monitor_id TEXT,               -- the monitor that made it, kept when the monitor is deleted
+  idempotency_key TEXT,
+  check_due TEXT                 -- its GitHub check waits for the result; when it was last tried
 );
 CREATE INDEX IF NOT EXISTS idx_runs_user ON runs(user_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_runs_project ON runs(project_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_runs_project_slug ON runs(user_id, project_slug, created_at);
+CREATE INDEX IF NOT EXISTS idx_runs_status ON runs(status, created_at);
+CREATE INDEX IF NOT EXISTS idx_runs_monitor ON runs(monitor_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_runs_idempotency ON runs(user_id, idempotency_key);
+CREATE INDEX IF NOT EXISTS idx_runs_check_due ON runs(check_due) WHERE check_due IS NOT NULL;
 
 -- Screenshots (metadata only — images live in R2) -------------------------
 CREATE TABLE IF NOT EXISTS screenshots (
@@ -50,7 +62,11 @@ CREATE TABLE IF NOT EXISTS screenshots (
   type TEXT NOT NULL,            -- baseline, current, diff
   r2_key TEXT NOT NULL,
   size_bytes INTEGER,
-  created_at TEXT NOT NULL
+  created_at TEXT NOT NULL,
+  left_out INTEGER NOT NULL DEFAULT 0, -- 1: the approval of the run leaves this picture out
+  accepted_in TEXT,              -- the run in which somebody accepted the look that this page was compared with
+  width INTEGER,                 -- of the picture, so that a page keeps its room while it loads
+  height INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_screenshots_run ON screenshots(run_id);
 
@@ -74,8 +90,12 @@ CREATE TABLE IF NOT EXISTS teams (
   stripe_subscription_id TEXT,
   stripe_last_event_created INTEGER NOT NULL DEFAULT 0,
   version INTEGER NOT NULL DEFAULT 0,
-  created_at TEXT NOT NULL
+  created_at TEXT NOT NULL,
+  deleted_at TEXT                -- nobody can see it: it only has projects whose runs are still to be deleted
 );
+CREATE INDEX IF NOT EXISTS idx_teams_deleted ON teams(deleted_at) WHERE deleted_at IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_teams_stripe_subscription ON teams(stripe_subscription_id);
+CREATE INDEX IF NOT EXISTS idx_teams_stripe_customer ON teams(stripe_customer_id);
 
 CREATE TABLE IF NOT EXISTS team_members (
   team_id TEXT NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
@@ -120,8 +140,20 @@ CREATE TABLE IF NOT EXISTS team_usage (
   diffs_used INTEGER NOT NULL DEFAULT 0,
   ai_calls_used INTEGER NOT NULL DEFAULT 0,
   updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  alert_tier INTEGER NOT NULL DEFAULT 0, -- highest usage warning already sent: 0, 80, 95
   PRIMARY KEY (team_id, month)
 );
+
+-- What each member used of the pool.
+CREATE TABLE IF NOT EXISTS team_member_usage (
+  team_id TEXT NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  month TEXT NOT NULL,
+  runs_count INTEGER NOT NULL DEFAULT 0,
+  screenshots_count INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (team_id, user_id, month)
+);
+CREATE INDEX IF NOT EXISTS idx_team_member_usage_user ON team_member_usage(user_id);
 
 -- Baseline approvals (review workflow, Task 8.1) --------------------------
 CREATE TABLE IF NOT EXISTS baseline_approvals (
@@ -134,6 +166,8 @@ CREATE TABLE IF NOT EXISTS baseline_approvals (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_baseline_approvals_run ON baseline_approvals(run_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_baseline_approvals_project ON baseline_approvals(project_id);
+CREATE INDEX IF NOT EXISTS idx_baseline_approvals_reviewer ON baseline_approvals(reviewer_user_id);
 
 -- Team activity feed (Task 8.1) -------------------------------------------
 CREATE TABLE IF NOT EXISTS team_activity (
@@ -146,6 +180,7 @@ CREATE TABLE IF NOT EXISTS team_activity (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_team_activity_team ON team_activity(team_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_team_activity_user ON team_activity(user_id);
 
 -- Monitors (scheduled production checks, Task 6.1) ------------------------
 CREATE TABLE IF NOT EXISTS monitors (
@@ -163,10 +198,14 @@ CREATE TABLE IF NOT EXISTS monitors (
   last_run_at TEXT,
   last_status TEXT,
   leased_until TEXT,
+  changed_at TEXT,               -- last resume or change of what is checked: a check is due
+  address_since TEXT,            -- last change of the address: no older picture is a baseline
+  unfinished_checks INTEGER NOT NULL DEFAULT 0, -- checks that began since the last one with a result
   version INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_monitors_user ON monitors(user_id);
+CREATE INDEX IF NOT EXISTS idx_monitors_project ON monitors(project_id);
 CREATE INDEX IF NOT EXISTS idx_monitors_due ON monitors(enabled, last_run_at);
 CREATE INDEX IF NOT EXISTS idx_monitors_lease ON monitors(leased_until);
 
@@ -186,18 +225,61 @@ CREATE TABLE IF NOT EXISTS monitor_runs (
 );
 CREATE INDEX IF NOT EXISTS idx_monitor_runs_monitor ON monitor_runs(monitor_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_monitor_runs_user ON monitor_runs(user_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_monitor_runs_run ON monitor_runs(run_id);
 
 -- Alert state per monitor (dedup + snooze, Task 6.2) ----------------------
 CREATE TABLE IF NOT EXISTS monitor_alert_state (
   monitor_id TEXT PRIMARY KEY REFERENCES monitors(id) ON DELETE CASCADE,
   last_fingerprint TEXT,         -- hash of the last alerted regression set
   last_alert_at TEXT,
-  snoozed_until TEXT             -- ISO timestamp until which alerts are suppressed
+  snoozed_until TEXT,            -- ISO timestamp until which alerts are suppressed
+  told TEXT,                     -- JSON: what each channel was told, and the open PagerDuty incidents
+  stop TEXT,                     -- JSON: why Frontguard stopped checking the monitor
+  news TEXT,                     -- JSON: what its channels are to know now, and when the next try is
+  telling_until TEXT             -- ISO timestamp until which one Worker alone tells them
+);
+
+-- Pages of a monitor that somebody said no to. A check in which they still differ needs a yes.
+CREATE TABLE IF NOT EXISTS monitor_pages_awaiting_yes (
+  monitor_id TEXT NOT NULL REFERENCES monitors(id) ON DELETE CASCADE,
+  page TEXT NOT NULL,            -- viewport and route
+  run_id TEXT NOT NULL,          -- the run of the no. Once the monitor has left it, a yes to it ends only this no
+  since TEXT NOT NULL,           -- time of the last no
+  PRIMARY KEY (monitor_id, page, run_id)
+);
+
+-- Pages that were compared, saved or answered about before. Without a usable baseline they need a yes: they are not new.
+CREATE TABLE IF NOT EXISTS known_pages (
+  history TEXT NOT NULL,         -- project id, monitor id, or user id and site
+  page TEXT NOT NULL,            -- viewport, browser and route
+  project_id TEXT REFERENCES team_projects(id) ON DELETE CASCADE,
+  monitor_id TEXT REFERENCES monitors(id) ON DELETE CASCADE,
+  user_id TEXT REFERENCES users(id) ON DELETE CASCADE,
+  PRIMARY KEY (history, page)
+);
+CREATE INDEX IF NOT EXISTS idx_known_pages_project ON known_pages(project_id);
+CREATE INDEX IF NOT EXISTS idx_known_pages_monitor ON known_pages(monitor_id);
+CREATE INDEX IF NOT EXISTS idx_known_pages_user ON known_pages(user_id);
+
+-- The name under which the runs of a GitHub repository are kept. It stays when the repository is renamed or moved.
+CREATE TABLE IF NOT EXISTS repositories (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  github_id INTEGER NOT NULL,
+  name TEXT NOT NULL,            -- owner/repo at its first run, with its id when an earlier repository had that name
+  PRIMARY KEY (user_id, github_id),
+  UNIQUE (user_id, name)
+);
+
+-- A name for this database, made when it is first needed. Stripe metadata carries it.
+-- Delete the row in a copy that serves as another installation.
+CREATE TABLE IF NOT EXISTS installation (
+  only_row INTEGER PRIMARY KEY CHECK (only_row = 1),
+  id TEXT NOT NULL
 );
 
 -- Ignore-region masks (Task 15.5) ----------------------------------------
 -- A saved rectangle (in image coordinates relative to a route+viewport)
--- that diff comparisons should ignore. Scoped to the owning user so private.
+-- that diff comparisons should ignore. Without a scope it applies to all sites of its owner.
 CREATE TABLE IF NOT EXISTS masks (
   id TEXT PRIMARY KEY,
   user_id TEXT NOT NULL REFERENCES users(id),
@@ -208,10 +290,12 @@ CREATE TABLE IF NOT EXISTS masks (
   width INTEGER NOT NULL,
   height INTEGER NOT NULL,
   label TEXT,
-  created_at TEXT NOT NULL
+  created_at TEXT NOT NULL,
+  scope TEXT                     -- project id, owner/repo or site origin
 );
 CREATE INDEX IF NOT EXISTS idx_masks_user ON masks(user_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_masks_match ON masks(user_id, route, viewport);
+CREATE INDEX IF NOT EXISTS idx_masks_scope ON masks(scope, route, viewport);
 
 -- Per-diff baseline decisions (Task 15.4) ---------------------------------
 -- Bulk-approve / reject decisions made in the diff viewer. One row per
@@ -226,6 +310,7 @@ CREATE TABLE IF NOT EXISTS screenshot_decisions (
 );
 CREATE INDEX IF NOT EXISTS idx_screenshot_decisions_run ON screenshot_decisions(run_id);
 CREATE INDEX IF NOT EXISTS idx_screenshot_decisions_shot ON screenshot_decisions(screenshot_id);
+CREATE INDEX IF NOT EXISTS idx_screenshot_decisions_user ON screenshot_decisions(user_id);
 
 -- Run attachments (Task 15.6) ---------------------------------------------
 -- Trace bundles, DOM snapshots, console logs, and other artifacts produced
@@ -241,6 +326,7 @@ CREATE TABLE IF NOT EXISTS run_attachments (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_run_attachments_run ON run_attachments(run_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_run_attachments_r2_key ON run_attachments(r2_key);
 
 -- Spend-cap alert state (Task 15.7) ---------------------------------------
 -- Tracks the highest usage-warning tier already emailed per (user, month)
@@ -269,12 +355,14 @@ CREATE TABLE IF NOT EXISTS background_failures (
 );
 CREATE INDEX IF NOT EXISTS idx_background_failures_source ON background_failures(kind, source_id);
 CREATE INDEX IF NOT EXISTS idx_background_failures_created ON background_failures(created_at);
+CREATE INDEX IF NOT EXISTS idx_background_failures_user ON background_failures(user_id);
 
 -- Account erasure write lock ----------------------------------------------
 -- Set before blob deletion so a run still in flight does not put new PNGs.
 CREATE TABLE IF NOT EXISTS account_write_locks (
   user_id TEXT PRIMARY KEY,
-  closed_at TEXT NOT NULL
+  closed_at TEXT NOT NULL,
+  sweep_due TEXT                 -- when to delete the images of an erased account again
 );
 
 -- Finished runs parked while an erasure lock is held. Applied if writes reopen.
@@ -285,6 +373,15 @@ CREATE TABLE IF NOT EXISTS pending_run_updates (
   updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_pending_run_updates_user ON pending_run_updates(user_id);
+
+-- Checks that GitHub still waits for although the account of their run was erased. Deleted once they are told, and after a day.
+CREATE TABLE IF NOT EXISTS checks_of_erased_runs (
+  run_id TEXT PRIMARY KEY,
+  run TEXT NOT NULL,             -- JSON blob: the repository, commit and check, and what the check says
+  due TEXT NOT NULL,             -- when to tell it, or when it was last tried
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_checks_of_erased_runs_due ON checks_of_erased_runs(due);
 
 -- Stripe webhook idempotency ledger ---------------------------------------
 CREATE TABLE IF NOT EXISTS stripe_webhook_events (

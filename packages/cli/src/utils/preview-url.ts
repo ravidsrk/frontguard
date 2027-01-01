@@ -11,7 +11,9 @@
  * @module utils/preview-url
  */
 
+import { signedIn } from './local-https.js';
 import { logger } from './logger.js';
+import { reachableUrl } from './docker-host.js';
 import { isHttpUrl } from '../discovery/story-url.js';
 
 // ---------------------------------------------------------------------------
@@ -99,7 +101,7 @@ function normalizeUrl(raw: string, needsHttps: boolean): string {
   // Strip trailing slash
   url = url.replace(/\/+$/, '');
 
-  return url;
+  return reachableUrl(url);
 }
 
 // ---------------------------------------------------------------------------
@@ -119,10 +121,12 @@ function normalizeUrl(raw: string, needsHttps: boolean): string {
  *   7. AMPLIFY_URL (AWS Amplify)
  *   8. SURGE_URL (Surge)
  *
+ * @param byPerson - Only takes FRONTGUARD_URL, which a person sets, and not what a host says about the app
  * @returns Normalized URL string or null if no platform detected.
  */
-export function detectPreviewUrl(): string | null {
+export function detectPreviewUrl(byPerson = false): string | null {
   for (const platform of PLATFORMS) {
+    if (byPerson && !platform.envVars.includes('FRONTGUARD_URL')) continue;
     for (const envVar of platform.envVars) {
       const value = process.env[envVar];
       if (value && value.trim().length > 0) {
@@ -166,10 +170,16 @@ export async function waitForUrl(
 
   for (let attempt = 1; attempt <= ma; attempt++) {
     try {
-      const response = await fetch(url, {
-        method: 'HEAD',
-        signal: AbortSignal.timeout(10_000),
-      });
+      const { url: address, headers } = signedIn(url);
+      const login = headers.authorization ? { headers } : {};
+      const request = (method: 'HEAD' | 'GET') =>
+        fetch(address, { method, ...login, signal: AbortSignal.timeout(10_000) });
+      let response = await request('HEAD');
+      // Some servers know no HEAD and answer 404, 405 or 501. Ask as a browser does.
+      if ((response.status >= 400 && response.status < 500) || response.status === 501) {
+        response = await request('GET');
+        await response.body?.cancel();
+      }
 
       if (response.status >= 200 && response.status < 400) {
         logger.info(`✓ URL is ready (HTTP ${response.status}) after attempt ${attempt}/${ma}`);

@@ -17,10 +17,12 @@ import {
   CLASSIFICATION_SYSTEM_PROMPT,
   DEFAULT_AI_MODELS,
   callModel,
+  comparisonImages,
+  describeView,
   parseModelJson,
   resolveApiKey,
-  toModelImage,
   validateClassification,
+  withViewNote,
   type AIProviderName,
   type CallModelOptions,
 } from '../../cli/src/diff/ai-provider.js';
@@ -110,13 +112,9 @@ export async function analyzeWithAI(
   }
 
   try {
-    const apiKey = resolveApiKey(provider, env);
+    const apiKey = resolveApiKey(provider, env, options.baseUrl);
     aiCallsUsed += 1;
-    const images = [
-      toModelImage(baselineBuffer, 'baseline'),
-      toModelImage(currentBuffer, 'current'),
-      ...(diffBuffer ? [toModelImage(diffBuffer, 'diff')] : []),
-    ];
+    const { images, view } = comparisonImages(baselineBuffer, currentBuffer, diffBuffer);
     const imageNote =
       images.length >= 3
         ? 'Image 1: baseline, Image 2: current, Image 3: pixel diff overlay.'
@@ -127,7 +125,7 @@ export async function analyzeWithAI(
         model,
         apiKey,
         system: CLASSIFICATION_SYSTEM_PROMPT,
-        userText: `Analyze these screenshots from a Playwright visual test. ${imageNote}`,
+        userText: `Analyze these screenshots from a Playwright visual test. ${imageNote}${view ? ` They show ${describeView(view)}, around the change.` : ''}`,
         images,
         schema: CLASSIFICATION_SCHEMA,
         baseUrl: options.baseUrl,
@@ -139,7 +137,8 @@ export async function analyzeWithAI(
       deps,
     );
     const parsed = parseModelJson(response.text, { structured: response.structured, provider });
-    return { ai: validateClassification(parsed, provider) };
+    const ai = validateClassification(parsed, provider);
+    return { ai: { ...ai, explanation: withViewNote(ai.explanation, view) } };
   } catch (err) {
     const e =
       err instanceof AIAnalysisError ? err : new AIAnalysisError(err instanceof Error ? err.message : String(err));

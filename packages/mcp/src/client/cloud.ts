@@ -35,7 +35,11 @@ export interface CloudRunResult {
   viewport: number;
   /** Browser engine (chromium/firefox/webkit). Disambiguates multi-browser runs. */
   browser?: string;
+  /** Capture mode, such as `dark`, when the page was captured in more than one. */
+  mode?: string;
   status: string;
+  /** Only in a local report: the shot was compared with a design, and `tolerance` is the limit from 0 to 1. */
+  design?: { tolerance: number };
   diffPercentage: number;
   classification?: string;
   explanation?: string;
@@ -44,6 +48,10 @@ export interface CloudRunResult {
   /** Stable id assigned by the cloud-api when present; we synthesize one otherwise. */
   diffId?: string;
   clusters?: CloudDiffCluster[];
+  /** Only in a local report: height of the whole page, when only its top was captured. */
+  truncatedHeight?: number;
+  /** Only in a local report: pixels that a part of the page hides, because it scrolls for itself. */
+  hiddenBelow?: number;
 }
 
 export interface CloudSuggestedFix {
@@ -60,6 +68,7 @@ export interface CloudHorizontalOverflow {
   route: string;
   viewport: number;
   browser?: string;
+  mode?: string;
   innerWidth: number;
   scrollWidth: number;
   /** True only when a visible unclipped box passes the right edge. */
@@ -83,6 +92,22 @@ export interface CloudRun {
   baselinesApproved?: boolean;
   /** Present on CLI JSON reports. Does not change pixel status. */
   horizontalOverflow?: CloudHorizontalOverflow[];
+  /** Only in a local report: why the accessibility check fails the run. */
+  accessibilityFailure?: string;
+  /** Only in a local report: this run saved baselines, so its `new` results have one now. */
+  baselineUpdate?: boolean;
+  /** Only in a local report: the run compared no pages, because it captured none or judged them instead. */
+  nothingCompared?: 'no-shots' | 'judged';
+  /** Only in a local report: how the setup differs from the baselines, when that fails the run. */
+  setupMismatch?: string[];
+  /** Only in a local report: a page over its performance budget fails the run. */
+  perfBudgetFailed?: boolean;
+  /** Only in a local report: pages are captured up to this many pixels. */
+  maxHeight?: number;
+  /** Only in a local report: pages that the run left out. */
+  notChecked?: string[];
+  /** Why it left a page out, when `onlyChanged` is not the reason. */
+  notCheckedReasons?: Record<string, string>;
   projectId?: string;
   error?: string;
   github?: {
@@ -103,6 +128,14 @@ export interface CloudApproveResponse {
   runId: string;
   /** Present when the cloud-api explicitly reports whether screenshots were promoted. */
   screenshotsPromoted?: boolean;
+  /** Pictures that are no baselines after this approval, because their pages were not compared, another reviewer rejected them or their new screenshots were not stored. */
+  notSaved?: NotSaved[];
+}
+
+export interface NotSaved {
+  route: string;
+  viewport: number;
+  browser: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -126,29 +159,48 @@ export const ERROR_BODY_LIMIT = 300;
 
 const MAX_ERROR_READ_BYTES = 64 * 1024;
 
+// Same list as `packages/cli/src/utils/redact.ts`. A token never starts inside a
+// word, so `/risk-assessment-…` and `.task-list-…` are left alone.
+const TOKEN_PREFIXES = [
+  'sk-(?:proj-|ant-)?[a-zA-Z0-9_-]{20,}',
+  'sk_(?:live|test)_[a-zA-Z0-9]{20,}',
+  'anthropic-[a-zA-Z0-9_-]{20,}',
+  'AIza[0-9A-Za-z_-]{20,}',
+  'fg_[a-zA-Z0-9_-]{8,}',
+  'figd_[a-zA-Z0-9_-]{16,}',
+  'github_pat_[a-zA-Z0-9_]{22,}',
+  'gh[pousr]_[a-zA-Z0-9]{36,}',
+  'glpat-[a-zA-Z0-9_-]{20,}',
+  'xai-[a-zA-Z0-9]{20,}',
+  '(?:AKIA|ASIA)[0-9A-Z]{16}',
+  'xox[bpors]-[a-zA-Z0-9-]{10,}',
+  'vercel_[a-zA-Z0-9_-]{24,}',
+];
 const SECRET_PATTERNS: readonly RegExp[] = [
-  /sk-proj-[a-zA-Z0-9_-]{20,}/g,
-  /sk-ant-[a-zA-Z0-9_-]{20,}/g,
-  /sk_(?:live|test)_[a-zA-Z0-9]{20,}/g,
-  /sk-[a-zA-Z0-9_-]{20,}/g,
-  /anthropic-[a-zA-Z0-9_-]{20,}/g,
-  /AIza[0-9A-Za-z_-]{20,}/g,
-  /fg_[a-zA-Z0-9_-]{8,}/g,
-  /figd_[a-zA-Z0-9_-]{16,}/g,
-  /github_pat_[a-zA-Z0-9_]{22,}/g,
-  /gh[psou]_[a-zA-Z0-9]{36,}/g,
-  /glpat-[a-zA-Z0-9_-]{20,}/g,
-  /xai-[a-zA-Z0-9]{20,}/g,
-  /AKIA[0-9A-Z]{16}/g,
-  /xox[bpors]-[a-zA-Z0-9-]{10,}/g,
-  /vercel_[a-zA-Z0-9_-]{24,}/g,
+  new RegExp(`(?<![a-zA-Z0-9])(?:${TOKEN_PREFIXES.join('|')})`, 'g'),
   /\b(?:Bearer|Basic)\s+[a-zA-Z0-9_\-/.+=]{12,}/gi,
 ];
 
 const KV_SECRET_RE =
   /((?:x-api-key|x-goog-api-key|authorization|api[_-]?key|token|secret|password)["']?\s*[:=]\s*["']?)[a-zA-Z0-9_\-/.+=]{12,}(["']?)/gi;
 
-const URL_USERINFO_RE = /(https?:\/\/)([^/\s@]+@)/gi;
+/** `acme.com`, `localhost:3000`, and text after it. Then no login begins here. */
+const HOST = String.raw`(?:(?:[\p{L}\p{N}_-]+\.)+[\p{L}\p{N}_-]+|localhost)(?::\d{1,5})?[,;|&\\?#]|[\w-]+:\d{1,5}[?#]`;
+
+/** Some `signs`, also with an `@` between them when no host follows it. */
+const withAt = (signs: string): string => `${signs}(?:@(?!${HOST})${signs})*`;
+
+/**
+ * The login of an address, such as `https://user:pass@host`. It is followed by free text in a snapshot, as in
+ * `"url":"https://acme.com","email":"hi@acme.com"`. So a name alone ends where a word does, and only a password
+ * can have other signs, but never a quote or a bracket. A password can have an `@` too.
+ * This is a copy from `packages/cli/src/utils/redact.ts`.
+ */
+const URL_USERINFO_RE = new RegExp(
+  String.raw`\b([a-z][a-z0-9+.-]{0,30}:\/\/)(?!${HOST})(?:${withAt(String.raw`[^\s/?#"'\x60<>()[\]{},;|&\\:@]*`)}:` +
+    String.raw`${withAt(String.raw`[^\s/"'\x60<>()[\]{}@]*`)}|[\p{L}\p{N}._~%+=!$-]+)@`,
+  'giu',
+);
 const URL_QUERY_SECRET_RE = /([?&](?:key|api_key|apikey|token|access_token|secret)=)[^&\s"'<>]+/gi;
 
 /** Redact tokens, API keys, URL userinfo, and an optional literal secret from text. */
@@ -448,6 +500,7 @@ export class CloudClient {
           );
         }
         const msg = redactSecrets(err instanceof Error ? err.message : String(err), secret);
+        if (this.mode === 'local-report') throw new Error(msg);
         throw new Error(`Frontguard cloud-api ${method} ${path} failed: ${msg}`);
       }
 
@@ -503,6 +556,9 @@ export class CloudClient {
 // Local CLI report resolution & read-only adapter
 // ---------------------------------------------------------------------------
 
+const HOW_TO_WRITE =
+  'Write it from your project directory with `mkdir -p frontguard-report` and `npx -p @frontguard/cli frontguard run --output json > frontguard-report/report.json`, and set FRONTGUARD_LOCAL_REPORT to that file.';
+
 function resolveReportFileFromPath(candidatePath: string): string {
   let st;
   try {
@@ -510,7 +566,7 @@ function resolveReportFileFromPath(candidatePath: string): string {
   } catch (err) {
     const code = (err as NodeJS.ErrnoException)?.code;
     if (code === 'ENOENT') {
-      throw new Error(`Local Frontguard report not found at "${candidatePath}".`);
+      throw new Error(`Local Frontguard report not found at "${candidatePath}". ${HOW_TO_WRITE}`);
     }
     throw err;
   }
@@ -540,7 +596,7 @@ function resolveReportFileFromPath(candidatePath: string): string {
       }
     }
     throw new Error(
-      `No report.json or results.json regular file found in local report directory "${candidatePath}".`,
+      `No report.json or results.json regular file found in local report directory "${candidatePath}". ${HOW_TO_WRITE}`,
     );
   }
 
@@ -590,16 +646,24 @@ function readLocalReportTextSafe(reportPath: string, maxBytes: number): { filePa
         `Local Frontguard report "${filePath}" (${stat.size} bytes) exceeds the ${maxBytes}-byte limit.`,
       );
     }
-    return { filePath, text: readFileSync(fd, 'utf8') };
+    const bytes = readFileSync(fd);
+    // `>` in Windows PowerShell 5 writes UTF-16.
+    const text = new TextDecoder(bytes[0] === 0xff && bytes[1] === 0xfe ? 'utf-16le' : 'utf-8').decode(bytes);
+    return { filePath, text };
   } finally {
     closeSync(fd);
   }
 }
 
-function normalizeLocalSuggestedFix(raw: unknown): CloudSuggestedFix | undefined {
+/** `verification` is the CLI's `fixVerification`, stored next to the fix. */
+function normalizeLocalSuggestedFix(
+  raw: unknown,
+  verification?: unknown,
+): CloudSuggestedFix | undefined {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
   const obj = raw as Record<string, unknown>;
   if (typeof obj.patch !== 'string') return undefined;
+  const verified = isPlainRecord(verification) ? verification.verified : obj.verified;
   const fixType =
     obj.fixType === 'css' || obj.fixType === 'html' || obj.fixType === 'config'
       ? obj.fixType
@@ -611,7 +675,7 @@ function normalizeLocalSuggestedFix(raw: unknown): CloudSuggestedFix | undefined
     confidence: typeof obj.confidence === 'number' && Number.isFinite(obj.confidence) ? obj.confidence : 0,
     explanation: typeof obj.explanation === 'string' ? obj.explanation : '',
     ...(typeof obj.target === 'string' ? { target: obj.target } : {}),
-    ...(typeof obj.verified === 'boolean' ? { verified: obj.verified } : {}),
+    ...(typeof verified === 'boolean' ? { verified } : {}),
   };
 }
 
@@ -655,13 +719,15 @@ function normalizeLocalDiffItem(
         : undefined;
   const clusters =
     normalizeLocalClusters(item.clusters) ?? normalizeLocalClusters(aiAnalysis?.clusters);
-  const suggestedFix = normalizeLocalSuggestedFix(item.suggestedFix);
+  const suggestedFix = normalizeLocalSuggestedFix(item.suggestedFix, item.fixVerification);
 
   return {
     route,
     viewport: Number(item.viewport ?? 1440),
     ...(item.browser ? { browser: String(item.browser) } : {}),
+    ...(typeof item.mode === 'string' && item.mode ? { mode: item.mode } : {}),
     status: String(item.status ?? 'unchanged'),
+    ...(isPlainRecord(item.design) ? { design: { tolerance: Number(item.design.tolerance) || 0 } } : {}),
     diffPercentage: Number(item.diffPercentage ?? 0),
     ...(classification ? { classification } : {}),
     ...(explanation ? { explanation } : {}),
@@ -669,6 +735,8 @@ function normalizeLocalDiffItem(
     ...(suggestedFix ? { suggestedFix } : {}),
     ...(item.diffId ? { diffId: String(item.diffId) } : {}),
     ...(clusters ? { clusters } : {}),
+    ...(typeof item.truncatedHeight === 'number' ? { truncatedHeight: item.truncatedHeight } : {}),
+    ...(typeof item.hiddenBelow === 'number' ? { hiddenBelow: item.hiddenBelow } : {}),
   };
 }
 
@@ -683,7 +751,17 @@ export function loadLocalReportAsRun(
 ): CloudRun {
   const maxBytes = opts.maxBytes ?? MAX_LOCAL_REPORT_BYTES;
   const { filePath, text: rawText } = readLocalReportTextSafe(reportPath, maxBytes);
-  const parsed = JSON.parse(rawText) as unknown;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawText);
+  } catch {
+    if (/^\s*[^\s{[]/.test(rawText)) {
+      throw new Error(`The Frontguard report "${filePath}" has other text before the report, such as the lines that npm prints. Write it again with npx, or with npm run --silent.`);
+    }
+    throw new Error(
+      `The Frontguard report "${filePath}" is ${rawText.trim() ? 'not complete' : 'empty'}. A run may still be writing it, or it stopped with an error. Write it again.`,
+    );
+  }
   const now = new Date().toISOString();
 
   if (Array.isArray(parsed)) {
@@ -724,6 +802,8 @@ export function loadLocalReportAsRun(
         : typeof configObj?.baseUrl === 'string'
           ? configObj.baseUrl
           : 'http://localhost';
+  const judged = Array.isArray(obj.judgements) && obj.judgements.length > 0;
+  const fingerprint = isPlainRecord(obj.fingerprintCheck) ? obj.fingerprintCheck : undefined;
   const horizontalOverflow = readHorizontalOverflow(obj.horizontalOverflow);
 
   const rawId = typeof obj.id === 'string' && isValidRunId(obj.id) ? obj.id : 'run_local';
@@ -745,6 +825,7 @@ export function loadLocalReportAsRun(
         : typeof obj.timestamp === 'string'
           ? obj.timestamp
           : now,
+    ...(isPlainRecord(obj.timing) && typeof obj.timing.total === 'number' ? { duration: obj.timing.total } : {}),
     results,
     reportUrl: typeof obj.reportUrl === 'string' ? obj.reportUrl : filePath,
     ...(typeof obj.baselinesApproved === 'boolean'
@@ -752,6 +833,18 @@ export function loadLocalReportAsRun(
       : {}),
     ...(isPlainRecord(obj.github) ? { github: obj.github as CloudRun['github'] } : {}),
     ...(horizontalOverflow ? { horizontalOverflow } : {}),
+    ...(typeof obj.accessibilityFailure === 'string' ? { accessibilityFailure: obj.accessibilityFailure } : {}),
+    ...(obj.baselineUpdate === true ? { baselineUpdate: true } : {}),
+    ...(results.length === 0 ? { nothingCompared: judged ? 'judged' : 'no-shots' } : {}),
+    ...(fingerprint?.strictFailure === true
+      ? { setupMismatch: Array.isArray(fingerprint.lines) ? fingerprint.lines.map(String) : [] }
+      : {}),
+    ...(obj.perfBudgetFailed === true ? { perfBudgetFailed: true } : {}),
+    ...(typeof configObj?.maxHeight === 'number' ? { maxHeight: configObj.maxHeight } : {}),
+    ...(Array.isArray(obj.notChecked) && obj.notChecked.length > 0 ? { notChecked: obj.notChecked.map(String) } : {}),
+    ...(isPlainRecord(obj.notCheckedReasons)
+      ? { notCheckedReasons: Object.fromEntries(Object.entries(obj.notCheckedReasons).map(([page, why]) => [page, String(why)])) }
+      : {}),
   };
 }
 
@@ -772,6 +865,7 @@ function readHorizontalOverflow(raw: unknown): CloudHorizontalOverflow[] | undef
       route: item.route,
       viewport: Number(item.viewport ?? 0),
       ...(typeof item.browser === 'string' ? { browser: item.browser } : {}),
+      ...(typeof item.mode === 'string' ? { mode: item.mode } : {}),
       innerWidth: Number(item.innerWidth ?? 0),
       scrollWidth: Number(item.scrollWidth ?? 0),
       flagged: item.flagged === true,
@@ -824,74 +918,84 @@ export function createLocalReportClient(reportPath: string): CloudClient {
   );
 }
 
-/**
- * Stable id for a diff inside a run. The cloud-api does not currently expose
- * a per-diff primary key, so we derive one from `runId + route + viewport`,
- * plus `browser` when known — the sandbox emits one result per
- * browser×viewport×route, so without the browser dimension two browsers
- * regressing the same route+viewport collapse to one diffId (mcp-9).
- *
- * Legacy 3-segment ids (no browser) are still produced when `browser` is
- * absent, so existing agent sessions keep working.
- */
-export function diffIdFor(
-  runId: string,
-  result: Pick<CloudRunResult, 'route' | 'viewport' | 'browser'>,
-): string {
-  const base = `${runId}:${result.route}:${result.viewport}`;
-  return result.browser ? `${base}:${result.browser}` : base;
+/** Marks the capture mode in a diff id. Cannot be mistaken for a route, viewport or browser. */
+const MODE_SEGMENT = ':mode=';
+/** Ends the id of a shot that was compared with a design. The same shot is there without it, compared with its baseline. */
+const DESIGN_SEGMENT = ':with=design';
+
+/** What a diff id points at. */
+export interface DiffRef {
+  runId: string;
+  route: string;
+  viewport: number;
+  browser?: string;
+  mode?: string;
+  design?: true;
 }
 
 /**
- * Parse a {@link diffIdFor} string back into its parts.
- *
- * Routes can contain colons, so we never split naively. Instead we peel from
- * the right: `runId` is everything before the first colon (validated against
- * {@link RUN_ID_PATTERN}); the viewport is the trailing numeric segment,
- * optionally followed by a non-numeric browser segment.
+ * Stable id for a diff inside a run: `<runId>:<route>:<viewport>`, then
+ * `:<browser>` and `:mode=<mode>` when known. A page is compared once per
+ * browser and capture mode, so both must be in the id (mcp-9).
  */
-export function parseDiffId(
-  diffId: string,
-): { runId: string; route: string; viewport: number; browser?: string } | null {
-  if (typeof diffId !== 'string' || diffId.length === 0) return null;
-  const first = diffId.indexOf(':');
-  if (first === -1) return null;
-  const runId = diffId.slice(0, first);
-  const rawRest = diffId.slice(first + 1); // `route…:viewport[:browser]` or `route@viewport[@browser]`
-  if (!isValidRunId(runId) || !rawRest) return null;
+export function diffIdFor(
+  runId: string,
+  result: Pick<CloudRunResult, 'route' | 'viewport' | 'browser' | 'mode' | 'design'>,
+): string {
+  return [
+    `${runId}:${result.route}:${result.viewport}`,
+    ...(result.browser ? [`:${result.browser}`] : []),
+    ...(result.mode ? [`${MODE_SEGMENT}${encodeURIComponent(result.mode)}`] : []),
+    ...(result.design ? [DESIGN_SEGMENT] : []),
+  ].join('');
+}
 
-  const lastDelim = Math.max(rawRest.lastIndexOf(':'), rawRest.lastIndexOf('@'));
-  if (lastDelim === -1) return null; // need at least `route:viewport` or `route@viewport`
-
-  const lastSeg = rawRest.slice(lastDelim + 1);
-  const lastNum = Number(lastSeg);
-  const lastIsViewport =
-    lastSeg !== '' && Number.isInteger(lastNum) && lastNum > 0 && lastNum <= 100_000;
-
-  if (lastIsViewport) {
-    // 3-segment form: `route:viewport` or `route@viewport`.
-    const route = rawRest.slice(0, lastDelim);
-    if (!route) return null;
-    return { runId, route, viewport: lastNum };
-  }
-
-  // 4-segment form: `route:viewport:browser` or `route@viewport@browser`.
-  const browser = lastSeg;
-  const beforeBrowser = rawRest.slice(0, lastDelim);
-  const vpDelim = Math.max(beforeBrowser.lastIndexOf(':'), beforeBrowser.lastIndexOf('@'));
-  if (vpDelim === -1) return null;
-  const vpSeg = beforeBrowser.slice(vpDelim + 1);
-  const vpNum = Number(vpSeg);
-  const route = beforeBrowser.slice(0, vpDelim);
-  if (
-    !route ||
-    !browser ||
-    vpSeg === '' ||
-    !Number.isInteger(vpNum) ||
-    vpNum <= 0 ||
-    vpNum > 100_000
-  ) {
+function decodeMode(raw: string): string | null {
+  try {
+    return decodeURIComponent(raw) || null;
+  } catch {
     return null;
   }
-  return { runId, route, viewport: vpNum, browser };
+}
+
+/**
+ * Parse a {@link diffIdFor} string back into its parts. `@` is accepted in
+ * place of `:` before the viewport and browser.
+ *
+ * Routes can contain colons, so the id is read from the right: the mode, then
+ * a browser (never a number), then the viewport. The run id ends at the first colon.
+ */
+export function parseDiffId(diffId: string): DiffRef | null {
+  if (typeof diffId !== 'string') return null;
+  if (diffId.endsWith(DESIGN_SEGMENT)) {
+    const shot = parseDiffId(diffId.slice(0, -DESIGN_SEGMENT.length));
+    return shot && { ...shot, design: true };
+  }
+  const modeAt = diffId.lastIndexOf(MODE_SEGMENT);
+  const mode = modeAt === -1 ? undefined : decodeMode(diffId.slice(modeAt + MODE_SEGMENT.length));
+  if (mode === null) return null;
+
+  const match = /^([^:]+):(.+)[:@](\d+)(?:[:@]([^:@]*[^:@\d][^:@]*))?$/s.exec(
+    modeAt === -1 ? diffId : diffId.slice(0, modeAt),
+  );
+  if (!match) return null;
+  const [, runId, route, rawViewport, browser] = match;
+  const viewport = Number(rawViewport);
+  if (!isValidRunId(runId) || viewport <= 0 || viewport > 100_000) return null;
+  return { runId, route, viewport, ...(browser ? { browser } : {}), ...(mode ? { mode } : {}) };
+}
+
+/**
+ * The result a diff id points at. An id from before browsers or modes were part
+ * of it has neither, and then matches the first result of that page and width.
+ */
+export function findDiff(run: CloudRun, ref: DiffRef): CloudRunResult | undefined {
+  return (run.results ?? []).find(
+    (r) =>
+      r.route === ref.route &&
+      r.viewport === ref.viewport &&
+      Boolean(r.design) === Boolean(ref.design) &&
+      (ref.browser === undefined || r.browser === ref.browser) &&
+      (ref.mode === undefined || r.mode === ref.mode),
+  );
 }

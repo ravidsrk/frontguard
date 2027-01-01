@@ -10,6 +10,7 @@
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { FrontguardPlugin, PluginContext } from '../core/plugins.js';
+import { warnAboutOptions } from './options.js';
 import type {
   BrowserEngine,
   ScreenshotResult,
@@ -31,7 +32,10 @@ export interface PerfBudgetConfig {
     lcp?: number;
     /** Cumulative Layout Shift. */
     cls?: number;
-    /** First Input Delay in ms. */
+    /**
+     * First Input Delay in ms.
+     * @deprecated It needs a person's click, so it is never measured here. Use `tbt`.
+     */
     fid?: number;
     /** Total Blocking Time in ms. */
     tbt?: number;
@@ -70,10 +74,14 @@ const TRACKED_METRICS: Array<{
   unit: string;
   /** Returns the comparable value (e.g. bytes → KB), or undefined if absent. */
   valueOf: (m: PerfMetrics) => number | undefined;
+  /** From here on, a value counts as worse when the last one was 0. Without it, 0 says that nothing was measured. */
+  worseThanNone?: number;
+  /** A smaller rise is chance, however many percent it is. */
+  minRise?: number;
 }> = [
-  { key: 'lcp', unit: 'ms', valueOf: (m) => m.lcp },
-  { key: 'cls', unit: '', valueOf: (m) => m.cls },
-  { key: 'ttfb', unit: 'ms', valueOf: (m) => m.ttfb },
+  { key: 'lcp', unit: 'ms', valueOf: (m) => m.lcp, minRise: 50 },
+  { key: 'cls', unit: '', valueOf: (m) => m.cls, worseThanNone: 0.01, minRise: 0.01 },
+  { key: 'ttfb', unit: 'ms', valueOf: (m) => m.ttfb, minRise: 50 },
   { key: 'pageWeight', unit: 'KB', valueOf: (m) => (m.pageWeight !== undefined ? m.pageWeight / 1024 : undefined) },
 ];
 
@@ -124,8 +132,10 @@ export interface BudgetViolation {
 export const PERF_COLLECTION_SCRIPT = `
   (function() {
     try {
-      var entries = performance.getEntriesByType('resource');
-      var navEntries = performance.getEntriesByType('navigation');
+      // With \`freezeTime\`, the page's own \`performance\` lists nothing.
+      var list = window.__fg_entries || function(type) { return performance.getEntriesByType(type); };
+      var entries = list('resource');
+      var navEntries = list('navigation');
       var nav = navEntries[0] || {};
       // Browsers report these two only to an observer. The renderer starts one before the page loads.
       var lcpVal = window.__fg_lcp;
@@ -144,11 +154,15 @@ export const PERF_COLLECTION_SCRIPT = `
 
       window.__frontguard_perf = metrics;
 
-      var el = document.createElement('script');
-      el.type = 'application/json';
-      el.id = '__frontguard_perf_data';
-      el.textContent = JSON.stringify(metrics);
-      document.body.appendChild(el);
+      try {
+        var el = document.createElement('script');
+        el.type = 'application/json';
+        el.id = '__frontguard_perf_data';
+        el.textContent = JSON.stringify(metrics);
+        document.body.appendChild(el);
+      } catch(e) {
+        // A page with Trusted Types refuses this. The renderer takes the returned value.
+      }
       return metrics;
     } catch(e) {
       // Silently fail — perf collection is best-effort
@@ -236,8 +250,8 @@ function metricKey(shot: Pick<DiffResult, 'route' | 'viewport' | 'browser' | 'mo
 /**
  * Computes run-over-run regressions: tracked metrics whose value increased by
  * more than `threshold` (a fraction) relative to the previous run. Pure function,
- * exposed for testing. Metrics absent on either run, or with a non-positive
- * previous value, are skipped (no meaningful baseline to compare against).
+ * exposed for testing. Metrics absent on either run are skipped, and so are those
+ * that were 0, except layout shift: 0 is the normal value of a good page.
  */
 export function computePerfRegressions(
   prev: PerfMetrics,
@@ -248,9 +262,9 @@ export function computePerfRegressions(
   for (const t of TRACKED_METRICS) {
     const prevV = t.valueOf(prev);
     const currV = t.valueOf(curr);
-    if (prevV === undefined || currV === undefined || prevV <= 0) continue;
-    const deltaPct = (currV - prevV) / prevV;
-    if (deltaPct > threshold) {
+    if (prevV === undefined || currV === undefined || (prevV <= 0 && currV < (t.worseThanNone ?? Infinity)) || currV - prevV < (t.minRise ?? 0)) continue;
+    const deltaPct = prevV > 0 ? (currV - prevV) / prevV : null;
+    if (deltaPct === null || deltaPct > threshold) {
       regressions.push({ metric: t.key, previous: prevV, current: currV, deltaPct, unit: t.unit });
     }
   }
@@ -287,6 +301,8 @@ function saveMetricsHistory(historyDir: string, history: MetricsHistory): void {
  * @returns A FrontguardPlugin instance
  */
 export function createPerfBudgetPlugin(config: PerfBudgetConfig): FrontguardPlugin {
+  warnAboutOptions('Performance budget plugin', config, { budgets: 1, failOnBudgetExceeded: 1, trackRegressions: 1, historyDir: 1, regressionThreshold: 1 });
+  warnAboutOptions('Performance budget plugin, budgets', config.budgets, { lcp: 1, cls: 1, fid: 1, tbt: 1, ttfb: 1, maxPageWeight: 1, maxRequests: 1 });
   const metricsMap = new Map<string, PerfMetrics>();
   const budgetResults: Array<BudgetCheckResult & { key: string }> = [];
   let hasBudgetFailures = false;
@@ -300,6 +316,12 @@ export function createPerfBudgetPlugin(config: PerfBudgetConfig): FrontguardPlug
 
       if (budgetCount === 0) {
         ctx.logger.warn('[frontguard-perf-budgets] no budgets configured — plugin will have no effect');
+      }
+
+      if (config.budgets.fid !== undefined) {
+        ctx.logger.warn(
+          '[frontguard-perf-budgets] the fid budget is not checked: it needs a real click. Use tbt instead.',
+        );
       }
 
       // Store perf script in metadata so the renderer can inject it
@@ -333,12 +355,17 @@ export function createPerfBudgetPlugin(config: PerfBudgetConfig): FrontguardPlug
     afterCompare(diffs: DiffResult[], ctx: PluginContext): void {
       budgetResults.length = 0;
       hasBudgetFailures = false;
+      const unmeasured = new Set<string>();
 
       for (const diff of diffs) {
         const key = metricKey(diff);
         const metrics = metricsMap.get(key);
 
-        if (!metrics) continue;
+        if (diff.design) continue;
+        if (!metrics) {
+          if (Object.keys(config.budgets).length > 0 && !diff.error) unmeasured.add(diff.route.path);
+          continue;
+        }
 
         const violations = checkBudgets(metrics, config.budgets);
         const passed = violations.length === 0;
@@ -357,6 +384,7 @@ export function createPerfBudgetPlugin(config: PerfBudgetConfig): FrontguardPlug
           passed,
         });
       }
+      if (unmeasured.size > 0) ctx.logger.warn(`[perf-budgets] No numbers for ${[...unmeasured].join(', ')}, so the budgets were not checked there`);
 
       // Store results in metadata
       ctx.metadata.set('perf:results', [...budgetResults]);

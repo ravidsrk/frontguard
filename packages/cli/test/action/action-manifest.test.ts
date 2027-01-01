@@ -79,6 +79,19 @@ describe('COU-1: root shim stays synced with canonical action manifest', () => {
   });
 });
 
+describe('several jobs on one pull request', () => {
+  it('gives each comment-key, and each job of a matrix, its own comment and its own report artifact', () => {
+    for (const path of [rootAction, cliAction]) {
+      const yml = readAction(path);
+      const key = "inputs.comment-key || env.FRONTGUARD_COMMENT_KEY || (strategy.job-total > 1 && format('{0}', strategy.job-index)) || ''";
+      expect(yml).toContain(`FRONTGUARD_COMMENT_KEY: \${{ ${key} }}`);
+      expect(yml).toContain(
+        `name: frontguard-report\${{ (inputs.comment-key || env.FRONTGUARD_COMMENT_KEY || strategy.job-total > 1) && '-' || '' }}\${{ ${key} }}`,
+      );
+    }
+  });
+});
+
 describe('SEC-1: no untrusted input interpolation inside shell run blocks', () => {
   for (const [label, path] of [
     ['root', rootAction],
@@ -136,10 +149,15 @@ describe('DEP-1: CLI version is pinned, not @latest', () => {
 });
 
 describe('DEP-2: root Dockerfile Playwright matches package.json', () => {
-  it('packages/cli/Dockerfile pins Playwright v1.65.0-jammy', () => {
-    const dockerfile = readFileSync(join(repoRoot, 'packages/cli/Dockerfile'), 'utf8');
-    expect(dockerfile).toContain('mcr.microsoft.com/playwright:v1.65.0-jammy');
-    expect(dockerfile).not.toContain('v1.48.0-jammy');
+  it('every Docker image uses the Playwright version of package.json', () => {
+    const { dependencies } = JSON.parse(
+      readFileSync(join(repoRoot, 'packages/cli/package.json'), 'utf8'),
+    ) as { dependencies: { playwright: string } };
+    for (const file of ['packages/cli/Dockerfile', 'packages/cli/docker/Dockerfile']) {
+      const images = readFileSync(join(repoRoot, file), 'utf8').match(/playwright:v[\w.-]+/g) ?? [];
+      expect(images.length, file).toBeGreaterThan(0);
+      expect(new Set(images), file).toEqual(new Set([`playwright:v${dependencies.playwright}-jammy`]));
+    }
   });
 });
 
@@ -148,8 +166,7 @@ describe('DEP-4: Playwright is exact-pinned for deterministic renders', () => {
     const pkg = JSON.parse(readFileSync(join(repoRoot, 'packages/cli/package.json'), 'utf8')) as {
       dependencies: { playwright: string };
     };
-    expect(pkg.dependencies.playwright).toBe('1.65.0');
-    expect(pkg.dependencies.playwright).not.toMatch(/^\^/);
+    expect(pkg.dependencies.playwright).toMatch(/^\d+\.\d+\.\d+$/);
   });
 });
 
@@ -169,7 +186,8 @@ describe('Action launch contract', () => {
       const yml = readAction(path);
       expect(yml).toMatch(/result:\n\s+description:.*\n\s+value: \$\{\{ steps\.frontguard\.outputs\.result \}\}/);
       expect(yml).toMatch(/regressions:\n\s+description:.*\n\s+value: \$\{\{ steps\.frontguard\.outputs\.regressions \}\}/);
-      expect(yml).toMatch(/status:\n\s+description:.*\n\s+value: \$\{\{ steps\.frontguard\.outputs\.status \}\}/);
+      // R-1018: a step before that one can fail too.
+      expect(yml).toMatch(/status:\n\s+description:.*\n\s+value: \$\{\{ steps\.frontguard\.outputs\.status \|\| 'error' \}\}/);
     }
   });
 
@@ -394,8 +412,8 @@ describe('OPS-4: all GITHUB_OUTPUT writes use random-delimiter heredoc form', ()
     it(`${label}: keeps stderr out of the JSON capture file`, () => {
       const source = `${readAction(path)}\n${readAction(cliActionRunner)}`;
       expect(source).not.toMatch(/frontguard-result\.json 2>&1/);
-      expect(source).toContain('STDERR_LOG="/tmp/frontguard-stderr.log.$$"');
-      expect(source).toContain('2>"$STDERR_LOG"');
+      // R-1144: it goes to the log of the job at once.
+      expect(source).toContain('"${CMD[@]}" > "$RESULT_JSON"\n');
     });
 
     it(`${label}: surfaces run failures instead of silently passing`, () => {

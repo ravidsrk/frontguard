@@ -63,6 +63,15 @@ function makeRunResult(): RunResult {
 // ---------------------------------------------------------------------------
 
 describe('extractScriptOrigins', () => {
+  // R-1089
+  it('leaves out scripts that a consent manager holds back', () => {
+    const html = `<script type="text/plain" data-src="https://a.example/x.js"></script><script type="text/plain" src="https://b.example/x.js"></script>
+      <script data-x="1 > 0" type="module" src='https://c.example/x.js'></script><script type="text/javascript" src="https://d.example/x.js"></script>
+      <script type="text/partytown" src="https://e.example/x.js"></script>
+      <script type="text/partytown-x" src="https://ran.example/x.js"></script>`;
+    expect(extractScriptOrigins(html, 'https://shop.example.com').thirdParty).toEqual(['https://c.example', 'https://d.example', 'https://e.example', 'https://ran.example']);
+  });
+
   it('classifies first-party vs third-party by origin', () => {
     const html = `
       <script src="/static/app.js"></script>
@@ -154,4 +163,40 @@ describe('createThirdPartyScriptPlugin', () => {
     expect(r2.thirdPartyScripts?.[0].added).toEqual(['https://ads.network']);
     expect(r2.thirdPartyScripts?.[0].removed).toEqual([]);
   });
+
+  it('does not call scripts removed when the capture failed', () => {
+    historyDir = mkdtempSync(join(tmpdir(), 'fg-scripts-'));
+    const html = '<script src="https://analytics.io/a.js"></script>';
+    const runs = [html, '', html].map((snapshot) => {
+      const plugin = createThirdPartyScriptPlugin({ historyDir });
+      const ctx = makeContext();
+      plugin.afterRender!([makeScreenshot('/', 1440, snapshot)], ctx);
+      const result = makeRunResult();
+      plugin.afterRun!(result, ctx);
+      return result.thirdPartyScripts;
+    });
+    expect(runs[1]).toBeUndefined();
+    expect(runs[2]).toMatchObject([{ added: [], removed: [] }]);
+  });
+});
+
+// R-1292
+it('lists the scripts of every mode of a page, and none as gone when a mode could not be taken', async () => {
+  const historyDir = mkdtempSync(join(tmpdir(), 'fg-modes-'));
+  const look = async (dark: string | undefined) => {
+    const plugin = createThirdPartyScriptPlugin({ historyDir });
+    const light = makeScreenshot('/', 1440, '<script src="https://a.example/a.js"></script>');
+    const result = makeRunResult();
+    await plugin.afterRender!([light, { ...light, mode: 'dark', domSnapshot: dark }], makeContext());
+    await plugin.afterRun!(result, makeContext());
+    return result.thirdPartyScripts;
+  };
+  const both = '<script src="https://b.example/b.js"></script>';
+  try {
+    expect(await look(both)).toMatchObject([{ route: '/', current: ['https://a.example', 'https://b.example'] }]);
+    expect(await look(undefined)).toBeUndefined();
+    expect(await look(both)).toMatchObject([{ added: [], removed: [] }]);
+  } finally {
+    rmSync(historyDir, { recursive: true, force: true });
+  }
 });

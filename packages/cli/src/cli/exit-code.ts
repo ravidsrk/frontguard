@@ -23,8 +23,9 @@ export function runExitCode(
   fingerprintCheck?: Pick<FingerprintCheck, 'strictFailure'>,
   failureCount = summary.regressions,
   perfBudgetFailed = false,
+  accessibilityFailed = false,
 ): 0 | 1 | 2 {
-  if (fingerprintCheck?.strictFailure) return 2;
+  if (fingerprintCheck?.strictFailure || accessibilityFailed) return 2;
   const code = comparisonExitCode(summary, failureCount);
   if (code === 0 && perfBudgetFailed) return 1;
   return code;

@@ -11,12 +11,24 @@
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
-      "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.js"
+      }
     },
     "./plugins": {
-      "types": "./dist/plugins/index.d.ts",
-      "import": "./dist/plugins/index.js"
+      "import": {
+        "types": "./dist/plugins/index.d.ts",
+        "default": "./dist/plugins/index.js"
+      },
+      "require": {
+        "types": "./dist/plugins/index.d.cts",
+        "default": "./dist/plugins/index.js"
+      }
     }
   },
   "scripts": {
@@ -50,6 +62,7 @@
     "action-run.sh",
     "Dockerfile",
     "docker",
+    "!docker/*.tgz",
     "README.md",
     "LICENSE",
     "CHANGELOG.md"
@@ -67,32 +80,31 @@
     "node": ">=22"
   },
   "dependencies": {
-    "@storybook/csf-tools": "^8.6.14",
+    "@types/pngjs": "^6.0.5",
     "chalk": "^6.0.0",
     "commander": "^15.1.0",
-    "hono": "^4.13.18",
     "ora": "^10.0.0",
     "pixelmatch": "^8.0.0",
-    "playwright": "1.65.0",
+    "playwright": "1.66.1",
     "pngjs": "^7.0.0",
-    "tsx": "^4.23.15",
+    "storybook": "~11.1.0",
+    "tsx": "^4.23.16",
     "zod": "^4.6.7"
   },
   "optionalDependencies": {
-    "@axe-core/playwright": "~4.14.0",
-    "@daytona/sdk": "^0.242.0",
+    "@axe-core/playwright": "~4.14.1",
+    "@daytona/sdk": "^2.19.0",
     "better-sqlite3": "^13.2.0"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^9.6.0",
-    "@types/node": "^26.6.6",
-    "@types/pngjs": "^6.0.5",
-    "@vitest/coverage-v8": "^5.1.0",
-    "eslint": "^10.14.0",
+    "@types/node": "^26.6.12",
+    "@vitest/coverage-v8": "^5.1.2",
+    "eslint": "^10.17.0",
     "tsup": "^9.0.0",
     "typescript": "^6.0.3",
-    "typescript-eslint": "^8.72.1",
-    "vitest": "^5.1.0"
+    "typescript-eslint": "^8.77.0",
+    "vitest": "^5.1.2"
   },
   "author": "Ravindra Kumar <ravidsrk@gmail.com>"
 }

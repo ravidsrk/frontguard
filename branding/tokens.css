@@ -1,0 +1,65 @@
+/* The one place colors, type and spacing are decided. DESIGN.md says what each is for. After a change run npm run sync:tokens. */
+:root {
+  color-scheme: light dark;
+
+  /* Ground: the neutral grey of a proofing booth, so the color of a screenshot is judged against nothing. */
+  --bg: light-dark(#e3e5e6, #26292c);
+  --sheet: light-dark(#ffffff, #313539);
+  --raised: light-dark(#eff1f2, #3c4146);
+  --line: light-dark(#c9cdd0, #474c52);
+  --line-strong: light-dark(#767d83, #868d94);
+  --film: light-dark(#15181b, #131517);
+  --film-line: #3a4046;
+
+  /* Text. All three pass 4.5:1 on --bg, --sheet and --raised. */
+  --ink: light-dark(#15181b, #f2f3f4);
+  --body: light-dark(#3d4349, #cdd1d5);
+  --mute: light-dark(#596067, #abb1b7);
+  --on-ink: light-dark(#ffffff, #15181b);
+
+  /* Results. Each only ever means one thing. */
+  --fail: light-dark(#b81d27, #ff938a);
+  --pass: light-dark(#146c43, #7bd39b);
+  --new: light-dark(#1f55c4, #a3c0ff);
+  --warn: light-dark(#825000, #f0b35f);
+  --fail-tint: light-dark(#f8e3e4, #4b3133);
+  --pass-tint: light-dark(#dcefe5, #2c4336);
+  --new-tint: light-dark(#e0e8f9, #333f56);
+  --warn-tint: light-dark(#f7ead6, #4a3f2e);
+
+  /* The grease pencil that rings a change, and the amber of the seam and of what is selected. */
+  --pencil: light-dark(#d9261c, #ff5a4f);
+  --amber: light-dark(#e8862e, #f09a45);
+
+  --sans: 'Archivo', 'Archivo Fallback', 'Helvetica Neue', Arial, sans-serif;
+  --mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* Type */
+  --t-xs: 0.8125rem;
+  --t-sm: 0.9375rem;
+  --t-md: 1.0625rem;
+  --t-lg: 1.25rem;
+  --t-xl: 1.625rem;
+  --t-2xl: min(12vw, clamp(2rem, 1.45rem + 2.2vw, 3.25rem));
+  --t-3xl: min(15vw, clamp(2.75rem, 1.6rem + 4.9vw, 5.5rem));
+
+  /* Space */
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s5: 24px;
+  --s6: 32px;
+  --s7: 48px;
+  --s8: 72px;
+  --s9: 112px;
+
+  /* Shape and motion. Sheets and film have square corners and no shadow. */
+  --radius: 3px;
+  --target: 44px;
+  --quick: 140ms;
+  --slow: 420ms;
+  --ease: cubic-bezier(0.3, 0, 0.1, 1);
+}
+/* A strip of film is dark in both themes. Everything inside takes its dark value. */
+.film { color-scheme: dark; background: var(--film); color: var(--body); }

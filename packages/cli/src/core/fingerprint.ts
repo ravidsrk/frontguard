@@ -17,6 +17,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { CLI_VERSION } from '../version.js';
+import { readableName, slashForms } from '../discovery/story-url.js';
 import type {
   BaselineManifest,
   BaselineSnapshot,
@@ -27,6 +28,7 @@ import type {
   RendererFingerprint,
   Route,
   ScreenshotResult,
+  SavedFrom,
 } from './types.js';
 
 /**
@@ -69,7 +71,7 @@ export const CAPTURE_SCREENSHOT_OPTIONS = {
  */
 export const CAPTURE_DEVICE_SCALE_FACTOR = 1;
 
-const MISSING_FINGERPRINT_WARNING =
+export const MISSING_FINGERPRINT_WARNING =
   'Some baselines do not say which browser and system made them, because an older version saved them. ' +
   'They are compared as usual.';
 
@@ -263,7 +265,21 @@ export function parseBaselineManifest(raw: string): BaselineManifest | null {
   ) {
     return null;
   }
-  return parsed as BaselineManifest;
+  return withReadableNames(parsed as BaselineManifest);
+}
+
+/** Older versions saved `/über` under that name or as `/%C3%BCber`, by how the page was found. It is one page. */
+function withReadableNames(manifest: BaselineManifest): BaselineManifest {
+  const pages = Object.entries(manifest.routes ?? {});
+  if (pages.every(([page]) => readableName(page) === page)) return manifest;
+  const routes: BaselineManifest['routes'] = {};
+  // The file of an encoded name is the one that is read first, so its entry wins.
+  for (const [page, entry] of pages.sort(([a], [b]) => Number(/%[89a-f]/i.test(b)) - Number(/%[89a-f]/i.test(a)))) {
+    const name = readableName(page);
+    const first = routes[name];
+    routes[name] = first?.snapshots && entry.snapshots ? { ...first, snapshots: { ...entry.snapshots, ...first.snapshots } } : (first ?? entry);
+  }
+  return { ...manifest, routes };
 }
 
 /**
@@ -274,8 +290,16 @@ export function stampBaselineManifest(
   manifest: BaselineManifest,
   shots: readonly ScreenshotResult[],
   globalColorScheme?: ColorScheme,
+  savedFrom?: SavedFrom,
+  /** The folder of the app. Other apps can have baselines in the same set. */
+  folder?: string,
 ): BaselineManifest {
   const routes: BaselineManifest['routes'] = { ...(manifest.routes ?? {}) };
+  const isLaterSet = Object.entries(routes).some(
+    ([page, entry]) => page.startsWith('/') && (entry.folder === undefined || folder === undefined || entry.folder === folder),
+  );
+  const source = savedFrom && { ...savedFrom, ...(isLaterSet ? { addedLater: true as const } : {}) };
+  let isChanged = false;
   for (const shot of shots) {
     const existing = routes[shot.route.path];
     const now = new Date().toISOString();
@@ -293,15 +317,24 @@ export function stampBaselineManifest(
       captureRunnerForWrite(shot.route, previous?.fingerprint?.captureRunner),
       hasNamedMode ? { name: trimmedMode, settings: modeSettings } : undefined,
     );
+    const { hasSecret: _old, ...kept } = previous ?? {};
     const snapshot: BaselineSnapshot = {
-      ...previous,
+      ...kept,
+      ...(!previous && source ? { savedFrom: source } : {}),
       sha256,
       updatedAt: now,
+      ...(shot.route.address === undefined ? {} : { hasSecret: true }),
       fingerprint,
       colorScheme:
         modeSettings.colorScheme ?? shot.route.colorScheme ?? globalColorScheme ?? 'light',
     };
+    // Only the time would be new. Such a save would add a commit that says nothing.
+    const isSameForm = existing?.lastSlash === shot.route.lastSlash;
+    if (previous && isSameForm && stableString({ ...snapshot, updatedAt: '' }) === stableString({ ...previous, updatedAt: '' })) continue;
+    isChanged = true;
     routes[shot.route.path] = {
+      ...(existing?.folder ? { folder: existing.folder } : {}),
+      ...(shot.route.lastSlash === undefined ? {} : { lastSlash: shot.route.lastSlash }),
       viewports: [...new Set([...(existing?.viewports ?? []), shot.viewport])],
       browsers: [...new Set([...(existing?.browsers ?? []), shot.browser])],
       lastUpdated: now,
@@ -316,7 +349,7 @@ export function stampBaselineManifest(
     ...manifest,
     schemaVersion: BASELINE_SCHEMA_VERSION,
     createdBy: manifest.createdBy || `frontguard@${CLI_VERSION}`,
-    updatedAt: new Date().toISOString(),
+    updatedAt: isChanged || !manifest.updatedAt ? new Date().toISOString() : manifest.updatedAt,
     routes,
   };
 }
@@ -404,7 +437,7 @@ function snapshotFingerprint(
   browser: string,
   mode?: string,
 ): RendererFingerprint | undefined {
-  const snapshots = manifest?.routes?.[route]?.snapshots;
+  const snapshots = slashForms(route).map((name) => manifest?.routes?.[name]?.snapshots).find(Boolean);
   if (!snapshots || typeof snapshots !== 'object') return undefined;
   const snapshot = snapshots[baselineSnapshotKey(viewport, browser, mode)];
   if (!snapshot || typeof snapshot !== 'object') return undefined;

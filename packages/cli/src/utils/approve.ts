@@ -12,7 +12,7 @@ import type { FrontguardConfig, RunResult } from '../core/types.js';
 
 export const APPROVE_ON_GITHUB = 'https://frontguard.dev/docs/guides/github-actions#approve-from-github';
 const IN_ANY_CI = 'https://frontguard.dev/docs/ci-cd/index#approve-a-change';
-const LIVE_SITE = 'https://frontguard.dev/docs/guides/production-monitoring#save-the-first-pictures';
+const LIVE_SITE = 'https://frontguard.dev/docs/guides/production-monitoring';
 
 /** True on a CI runner. Some people set CI to "false" on their own machine. */
 export function isCi(): boolean {
@@ -26,8 +26,9 @@ export function isMonitoring(config: Pick<FrontguardConfig, 'plugins'>): boolean
 
 /** The page that says how to make baselines in CI. `monitor` checks a live site, which has its own way. */
 export function approveInCiUrl(result?: Pick<RunResult, 'config'>): string {
-  if (result && isMonitoring(result.config)) return LIVE_SITE;
-  return process.env.GITHUB_ACTIONS === 'true' ? APPROVE_ON_GITHUB : IN_ANY_CI;
+  const onGitHub = process.env.GITHUB_ACTIONS === 'true';
+  if (result && isMonitoring(result.config)) return `${LIVE_SITE}#${onGitHub ? 'save-them-on-github' : 'save-the-first-pictures'}`;
+  return onGitHub ? APPROVE_ON_GITHUB : IN_ANY_CI;
 }
 
 /** True when baselines from this machine may not match what CI draws. */

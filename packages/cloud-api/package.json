@@ -21,33 +21,54 @@
     "./render-target": {
       "types": "./src/security/render-target.ts",
       "import": "./src/security/render-target.ts"
+    },
+    "./redact": {
+      "types": "./src/cli/utils/redact.ts",
+      "import": "./src/cli/utils/redact.ts"
+    },
+    "./outcome": {
+      "types": "./src/outcome.ts",
+      "import": "./src/outcome.ts"
+    },
+    "./refusal": {
+      "types": "./src/refusal.ts",
+      "import": "./src/refusal.ts"
+    },
+    "./message-page": {
+      "types": "./src/message-page.ts",
+      "import": "./src/message-page.ts"
     }
   },
   "scripts": {
     "dev": "wrangler dev",
     "dev:node": "tsx watch src/index.ts",
     "prebuild": "node -e \"const fs=require('fs'); if(fs.existsSync('../../scripts/sync-openapi.mjs')) require('child_process').execFileSync('node',['../../scripts/sync-openapi.mjs'],{stdio:'inherit'})\"",
-    "build": "tsup src/index.ts --format esm --dts",
-    "deploy": "tsx scripts/check-wrangler-placeholders.ts && wrangler deploy",
-    "db:migrate": "wrangler d1 execute frontguard --file=src/db/schema.sql",
-    "db:migrate:local": "wrangler d1 execute frontguard --local --file=src/db/schema.sql",
+    "build": "tsup src/index.ts src/db/migrate-cli.ts --external wrangler --format esm --dts",
+    "deploy": "tsx scripts/check-wrangler-placeholders.ts && tsx scripts/check-cli-published.ts && wrangler deploy",
+    "db:migrate": "tsx src/db/migrate-cli.ts --remote",
+    "db:migrate:local": "tsx src/db/migrate-cli.ts --local",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "lint": "eslint src/"
   },
   "dependencies": {
-    "@daytona/sdk": "^0.242.0",
-    "hono": "^4.13.18",
+    "@daytona/sdk": "^2.19.0",
+    "hono": "^5.0.5",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^9.6.0",
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.12",
+    "@types/pngjs": "^6.0.5",
+    "axe-core": "~4.14.1",
     "better-sqlite3": "^13.2.0",
-    "eslint": "^10.14.0",
+    "eslint": "^10.17.0",
+    "playwright": "1.66.1",
+    "pngjs": "^7.0.0",
     "tsup": "^9.0.0",
-    "tsx": "^4.23.15",
+    "tsx": "^4.23.16",
     "typescript": "^6.0.3",
-    "typescript-eslint": "^8.72.1"
+    "typescript-eslint": "^8.77.0",
+    "wrangler": "^4.177.0"
   }
 }

@@ -6,7 +6,7 @@ export const Route = createFileRoute('/terms')({
   head: () =>
     buildSeoHead({
       title: 'Terms — Frontguard',
-      description: 'Terms for using the open-source Frontguard software and website.',
+      description: 'The terms for using Frontguard and this website. The software is open source under the MIT license and comes without a warranty.',
       path: '/terms',
     }),
   component: TermsPage,

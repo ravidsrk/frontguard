@@ -47,41 +47,62 @@ export function computeSSIM(img1: Buffer, img2: Buffer): number {
     return 0; // Different dimensions = completely different
   }
 
-  // Convert to grayscale luminance
-  const lum1 = toGrayscale(png1);
-  const lum2 = toGrayscale(png2);
+  return lumaSSIM(png1.data, png2.data, png1.width, png1.height) ?? 0;
+}
 
-  // Compute SSIM using sliding window (8×8 blocks)
-  const windowSize = 8;
-  const K1 = 0.01;
-  const K2 = 0.03;
-  const L = 255; // dynamic range of pixel values
-  const C1 = (K1 * L) ** 2;
-  const C2 = (K2 * L) ** 2;
-
+/**
+ * Average SSIM over the 8×8 blocks of two decoded RGBA images of the same size,
+ * on ITU-R BT.709 luminance. Reads the pixels in place: a long page has tens of
+ * millions of them, so nothing is allocated per block or per image.
+ *
+ * @returns A value up to 1 (identical), or undefined when no block fits
+ */
+export function lumaSSIM(
+  data1: Uint8Array,
+  data2: Uint8Array,
+  width: number,
+  height: number,
+): number | undefined {
+  const size = 8;
+  const n = size * size;
+  const C1 = (0.01 * 255) ** 2;
+  const C2 = (0.03 * 255) ** 2;
+  const block1 = new Float64Array(n);
+  const block2 = new Float64Array(n);
   let ssimSum = 0;
   let count = 0;
 
-  for (let y = 0; y <= png1.height - windowSize; y += windowSize) {
-    for (let x = 0; x <= png1.width - windowSize; x += windowSize) {
-      const block1 = extractBlock(lum1, png1.width, x, y, windowSize);
-      const block2 = extractBlock(lum2, png2.width, x, y, windowSize);
-
-      const mean1 = mean(block1);
-      const mean2 = mean(block2);
-      const var1 = variance(block1, mean1);
-      const var2 = variance(block2, mean2);
-      const cov = covariance(block1, block2, mean1, mean2);
-
-      const numerator = (2 * mean1 * mean2 + C1) * (2 * cov + C2);
-      const denominator = (mean1 ** 2 + mean2 ** 2 + C1) * (var1 + var2 + C2);
-
+  for (let y = 0; y <= height - size; y += size) {
+    for (let x = 0; x <= width - size; x += size) {
+      let sum1 = 0;
+      let sum2 = 0;
+      let k = 0;
+      for (let dy = 0; dy < size; dy++) {
+        let i = ((y + dy) * width + x) * 4;
+        for (let dx = 0; dx < size; dx++, i += 4, k++) {
+          sum1 += block1[k] = 0.2126 * data1[i] + 0.7152 * data1[i + 1] + 0.0722 * data1[i + 2];
+          sum2 += block2[k] = 0.2126 * data2[i] + 0.7152 * data2[i + 1] + 0.0722 * data2[i + 2];
+        }
+      }
+      const mean1 = sum1 / n;
+      const mean2 = sum2 / n;
+      let var1 = 0;
+      let var2 = 0;
+      let cov = 0;
+      for (k = 0; k < n; k++) {
+        const d1 = block1[k] - mean1;
+        const d2 = block2[k] - mean2;
+        var1 += d1 * d1;
+        var2 += d2 * d2;
+        cov += d1 * d2;
+      }
+      const numerator = (2 * mean1 * mean2 + C1) * ((2 * cov) / n + C2);
+      const denominator = (mean1 ** 2 + mean2 ** 2 + C1) * (var1 / n + var2 / n + C2);
       ssimSum += numerator / denominator;
       count++;
     }
   }
-
-  return count > 0 ? ssimSum / count : 0;
+  return count > 0 ? ssimSum / count : undefined;
 }
 
 /**
@@ -141,6 +162,84 @@ export function computeRegionSimilarity(
   const cwSSIM = computeCWSSIMInRect(png1, png2, padded);
 
   return { chromaSSIM, cwSSIM };
+}
+
+/** Side of the squares that {@link looksUnchanged} judges one at a time. */
+const TILE = 16;
+
+/**
+ * True when nobody could see a difference in any of `boxes`: the same shapes, moved by
+ * less than a pixel or smoothed differently.
+ *
+ * Every box is judged in small squares, and the worst one decides. An average hides a
+ * changed letter behind the text around it. The limits come from text drawn by Chromium
+ * in 6 styles: moved by up to 0.3 px it mostly scores above 0.95, and the nearest edit
+ * ("Il" to "ll" in 12 px) scores 0.94.
+ */
+export function looksUnchanged(png1: PNG, png2: PNG, boxes: readonly BoundingBox[]): boolean {
+  return boxes.every((box) => {
+    // Too large to be noise, and slow to judge.
+    if (box.width * box.height > 65536) return false;
+    for (let y = box.y; y < box.y + box.height; y += TILE) {
+      for (let x = box.x; x < box.x + box.width; x += TILE) {
+        const tile = {
+          x,
+          y,
+          width: Math.min(TILE, png1.width - x),
+          height: Math.min(TILE, png1.height - y),
+        };
+        const { chromaSSIM, cwSSIM } = computeRegionSimilarity(png1, png2, tile);
+        // Where one side is empty there is no shape to compare. Only faint dots may pass then.
+        const sameShape = cwSSIM < 0.01 ? chromaSSIM >= 0.85 : cwSSIM >= 0.95 && chromaSSIM >= 0.8;
+        if (!sameShape || meanShift(png1, png2, tile) > 4) return false;
+      }
+    }
+    return true;
+  });
+}
+
+/**
+ * Find edits that pixelmatch took for smoothed edges, such as "3" that became "8" in small
+ * text. It draws those pixels yellow and does not count them. Where the shape around them
+ * did change, this turns them red in `diff`, like any other difference.
+ *
+ * With `judge` off, every one of them turns red.
+ *
+ * @returns How many pixels it turned red.
+ */
+export function markHiddenEdits(png1: PNG, png2: PNG, diff: PNG, judge = true): number {
+  const { width, height, data } = diff;
+  const judged = new Uint8Array(width * height);
+  let marked = 0;
+  for (let i = 0; i < judged.length; i++) {
+    if (judged[i] || !isYellow(data, i)) continue;
+    const box = { x: Math.max(0, (i % width) - TILE / 2), y: Math.floor(i / width), width: TILE, height: TILE };
+    const changed = !judge || !looksUnchanged(png1, png2, [box]);
+    for (let y = box.y; y < Math.min(height, box.y + TILE); y++) {
+      for (let at = y * width + box.x; at < Math.min(y * width + box.x + TILE, (y + 1) * width); at++) {
+        judged[at] = 1;
+        if (!changed || !isYellow(data, at)) continue;
+        data[at * 4 + 1] = 0;
+        marked++;
+      }
+    }
+  }
+  return marked;
+}
+
+const isYellow = (data: Uint8Array, pixel: number): boolean =>
+  data[pixel * 4] === 255 && data[pixel * 4 + 1] === 255 && data[pixel * 4 + 2] === 0;
+
+/** How far the average color of `box` moved, in the channel that moved most (0 to 255). */
+function meanShift(png1: PNG, png2: PNG, box: BoundingBox): number {
+  const sums = [0, 0, 0];
+  for (let y = box.y; y < box.y + box.height; y++) {
+    for (let x = box.x; x < box.x + box.width; x++) {
+      const i = (y * png1.width + x) << 2;
+      for (let c = 0; c < 3; c++) sums[c] += png1.data[i + c]! - png2.data[i + c]!;
+    }
+  }
+  return Math.max(...sums.map(Math.abs)) / (box.width * box.height);
 }
 
 // ---------------------------------------------------------------------------
@@ -340,11 +439,19 @@ function buildWindowStarts(dim: number, windowSize: number): number[] {
 // Complex Wavelet / Quadrature Gabor Phase SSIM (CW-SSIM)
 // ---------------------------------------------------------------------------
 
+/**
+ * A 2D kernel as products of rows and columns, which takes a third of the time:
+ * env·cos(f·u) = cosX·cosY − sinX·sinY and env·sin(f·u) = sinX·cosY + cosX·sinY.
+ */
 interface GaborKernel2D {
   radius: number;
-  size: number;
-  real: Float64Array;
-  imag: Float64Array;
+  cosX: Float64Array;
+  sinX: Float64Array;
+  cosY: Float64Array;
+  sinY: Float64Array;
+  /** What is subtracted from each value of the even filter, so that a flat area gives nothing. */
+  dcOffset: number;
+  envSum: number;
 }
 
 const GABOR_ORIENTATIONS = [0, Math.PI / 4, Math.PI / 2, (3 * Math.PI) / 4];
@@ -372,34 +479,13 @@ function getGaborBank(): GaborKernel2D[] {
       const cosT = Math.cos(theta);
       const sinT = Math.sin(theta);
 
-      const real = new Float64Array(size * size);
-      const imag = new Float64Array(size * size);
-      let envSum = 0;
-      let realSum = 0;
-
-      let k = 0;
-      for (let dy = -radius; dy <= radius; dy++) {
-        for (let dx = -radius; dx <= radius; dx++) {
-          const u = dx * cosT + dy * sinT;
-          const env = Math.exp(-(dx * dx + dy * dy) / twoSigmaSq);
-          const rVal = env * Math.cos(freq * u);
-          const iVal = env * Math.sin(freq * u);
-          real[k] = rVal;
-          imag[k] = iVal;
-          envSum += env;
-          realSum += rVal;
-          k++;
-        }
-      }
-
-      // Subtract DC component from the even (cosine) filter and normalize L1 envelope
-      const dcOffset = realSum / (size * size);
-      for (let i = 0; i < real.length; i++) {
-        real[i] = (real[i] - dcOffset) / envSum;
-        imag[i] = imag[i] / envSum;
-      }
-
-      bank.push({ radius, size, real, imag });
+      const along = (wave: (angle: number) => number, by: number): Float64Array =>
+        Float64Array.from({ length: size }, (_, k) => Math.exp(-((k - radius) ** 2) / twoSigmaSq) * wave(freq * (k - radius) * by));
+      const [cosX, sinX] = [along(Math.cos, cosT), along(Math.sin, cosT)];
+      const [cosY, sinY] = [along(Math.cos, sinT), along(Math.sin, sinT)];
+      const envelope = sum(along(() => 1, 0));
+      const dcOffset = (sum(cosX) * sum(cosY) - sum(sinX) * sum(sinY)) / (size * size);
+      bank.push({ radius, cosX, sinX, cosY, sinY, dcOffset, envSum: envelope * envelope });
     }
   }
 
@@ -520,27 +606,41 @@ function convolveGabor(
   outRe: Float64Array,
   outIm: Float64Array,
 ): void {
-  const { radius, real, imag } = kernel;
-  let outIdx = 0;
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      let sumRe = 0;
-      let sumIm = 0;
-      let k = 0;
-      for (let dy = -radius; dy <= radius; dy++) {
-        const sy = Math.max(0, Math.min(height - 1, y + dy)) * width;
-        for (let dx = -radius; dx <= radius; dx++) {
-          const sx = Math.max(0, Math.min(width - 1, x + dx));
-          const val = src[sy + sx];
-          sumRe += val * real[k];
-          sumIm += val * imag[k];
-          k++;
-        }
+  const { radius, cosX, sinX, cosY, sinY, dcOffset, envSum } = kernel;
+  // The picture with its borders repeated around it, so that the loop below looks up nothing.
+  const side = 2 * radius + 1;
+  const wide = width + 2 * radius;
+  const padded = new Float64Array(wide * (height + 2 * radius));
+  for (let y = -radius, to = 0; y < height + radius; y++) {
+    const row = Math.max(0, Math.min(height - 1, y)) * width;
+    for (let x = -radius; x < width + radius; x++) padded[to++] = src[row + Math.max(0, Math.min(width - 1, x))];
+  }
+  // Every row of it, first.
+  const tall = height + 2 * radius;
+  const [cosRow, sinRow, sumRow] = [new Float64Array(width * tall), new Float64Array(width * tall), new Float64Array(width * tall)];
+  for (let y = 0, to = 0; y < tall; y++) {
+    for (let x = 0; x < width; x++, to++) {
+      let [c, s, all] = [0, 0, 0];
+      for (let k = 0, at = y * wide + x; k < side; k++, at++) {
+        const val = padded[at];
+        c += val * cosX[k];
+        s += val * sinX[k];
+        all += val;
       }
-      outRe[outIdx] = sumRe;
-      outIm[outIdx] = sumIm;
-      outIdx++;
+      cosRow[to] = c;
+      sinRow[to] = s;
+      sumRow[to] = all;
     }
+  }
+  for (let to = 0; to < width * height; to++) {
+    let [re, im, all] = [0, 0, 0];
+    for (let k = 0, at = to; k < side; k++, at += width) {
+      re += cosRow[at] * cosY[k] - sinRow[at] * sinY[k];
+      im += sinRow[at] * cosY[k] + cosRow[at] * sinY[k];
+      all += sumRow[at];
+    }
+    outRe[to] = (re - dcOffset * all) / envSum;
+    outIm[to] = im / envSum;
   }
 }
 
@@ -568,6 +668,8 @@ function extractBlock(
 }
 
 /** Arithmetic mean of an array. */
+const sum = (values: Float64Array): number => values.reduce((all, value) => all + value, 0);
+
 function mean(arr: number[]): number {
   return arr.reduce((s, v) => s + v, 0) / arr.length;
 }

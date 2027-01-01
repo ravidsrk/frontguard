@@ -10,13 +10,15 @@ npx -p @frontguard/cli frontguard doctor
 npx -p @frontguard/cli frontguard init --yes --ci
 
 # 3. Review your app, then record initial baselines on the git orphan branch (frontguard-baselines)
-npx -p @frontguard/cli frontguard update-baselines --confirm-baselines --url http://localhost:3000
+npx -p @frontguard/cli frontguard update-baselines --confirm-baselines --url http://localhost:3000 --wait-for-stability --redact-sensitive
 
 # 4. Run visual comparison
-npx -p @frontguard/cli frontguard run --url http://localhost:3000
+npx -p @frontguard/cli frontguard run --url http://localhost:3000 --wait-for-stability --redact-sensitive
 ```
 
 ## Full Configuration Schema (`frontguard.config.ts`)
+
+A config that imports `@frontguard/cli` needs it in the project: `npm install -D @frontguard/cli`. Without the import, a plain `export default { ... }` works with `npx` alone.
 
 ```ts
 import { defineConfig } from '@frontguard/cli';
@@ -27,7 +29,7 @@ export default defineConfig({
   viewports: [375, 768, 1440],
   browsers: ['chromium'],
   threshold: 0.01,            // 1% changed-pixel ratio
-  smartRender: true,          // Freezes CSS animations, waits for fonts & networkidle
+  smartRender: true,          // Freezes CSS animations and waits for web fonts
   redactSensitive: true,      // Masks password, credit-card, OTP, and [data-frontguard-redact] / [data-sensitive] fields
   waitForStability: {
     maxAttempts: 4,           // Max frames captured while waiting for convergence (default: 4, min: 2, max: 10)

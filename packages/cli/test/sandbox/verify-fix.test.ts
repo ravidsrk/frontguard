@@ -1,9 +1,15 @@
-import { describe, it, expect, vi } from 'vitest';
-import { verifyFix, diffPercentageBetween, createSandbox } from '../../src/sandbox/verify-fix.js';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { chromium, type Browser } from 'playwright';
+import { PNG } from 'pngjs';
+import { afterAll, beforeAll, describe, it, expect, vi } from 'vitest';
+import { executeTask } from '../../src/render/playwright.js';
+import { verifyFix, createSandbox } from '../../src/sandbox/verify-fix.js';
 import { LocalSandbox } from '../../src/sandbox/local.js';
 import { DaytonaSandbox } from '../../src/sandbox/daytona.js';
 import type { Sandbox } from '../../src/sandbox/types.js';
 import type { DiffResult, SuggestedFix, FrontguardConfig } from '../../src/core/types.js';
+import { logger } from '../../src/utils/logger.js';
 import { createTestPng } from '../fixtures/helpers.js';
 
 const baseConfig = {
@@ -56,29 +62,6 @@ class FakeSandbox implements Sandbox {
     this.destroyed = true;
   }
 }
-
-describe('diffPercentageBetween', () => {
-  it('returns 0 for identical images', () => {
-    const a = createTestPng(10, 10, 0, 0, 0);
-    expect(diffPercentageBetween(a, a)).toBe(0);
-  });
-
-  it('returns ~100 for fully different images', () => {
-    const black = createTestPng(10, 10, 0, 0, 0);
-    const white = createTestPng(10, 10, 255, 255, 255);
-    expect(diffPercentageBetween(black, white)).toBeGreaterThan(90);
-  });
-
-  it('returns 100 for mismatched sizes', () => {
-    const a = createTestPng(10, 10);
-    const b = createTestPng(20, 20);
-    expect(diffPercentageBetween(a, b)).toBe(100);
-  });
-
-  it('returns 100 for undecodable buffers', () => {
-    expect(diffPercentageBetween(Buffer.from('x'), Buffer.from('y'))).toBe(100);
-  });
-});
 
 describe('createSandbox', () => {
   it('returns LocalSandbox for local', () => {
@@ -178,21 +161,129 @@ describe('verifyFix', () => {
     expect(result.diffPercentage).toBe(0);
   });
 
-  it('respects per-route threshold override', async () => {
+  it('tries a fix on this machine, and says why once, when Daytona cannot do it', async () => {
     const baseline = createTestPng(20, 20, 0, 0, 0);
-    // ~25% of pixels differ
-    const slightlyOff = createTestPng(20, 20, 0, 0, 0);
-    const png = (await import('pngjs')).PNG.sync.read(slightlyOff);
-    for (let i = 0; i < png.data.length / 4 / 4; i++) {
-      png.data[i * 4] = 255;
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {});
+    const start = vi.spyOn(DaytonaSandbox.prototype, 'create').mockRejectedValue(new Error('Daytona could not start the snapshot'));
+    const check = (baseUrl: string) => {
+      const localImpl = new FakeSandbox(baseline);
+      return verifyFix(makeDiff(baseline), fix, baseConfig, { baseUrl, sandbox: 'daytona', localImpl });
+    };
+    try {
+      expect(await check('http://localhost:3000')).toMatchObject({ verified: true });
+      expect(await check('http://localhost:3000')).toMatchObject({ verified: true });
+      expect(start).not.toHaveBeenCalled();
+      expect(await check('https://preview.example.com')).toMatchObject({ verified: true });
+      expect(warn.mock.calls.flat()).toEqual([
+        'Fixes are tried in a browser on this machine. Daytona cannot open http://localhost:3000, because only this machine or its network can reach that address',
+        'Fixes are tried in a browser on this machine. Daytona could not start the snapshot',
+      ]);
+    } finally {
+      vi.restoreAllMocks();
     }
-    const modified = (await import('pngjs')).PNG.sync.write(png);
+  });
+
+  it('does not verify a page that the run would still fail, however small the spot is', async () => {
+    const baseline = createTestPng(1440, 900, 255, 255, 255);
+    const png = PNG.sync.read(baseline);
+    for (let y = 100; y < 120; y++) {
+      for (let x = 100; x < 130; x++) png.data.set([255, 0, 0, 255], (y * 1440 + x) * 4);
+    }
+    const result = await verifyFix(makeDiff(baseline), { ...fix, patch: '.nothing { color: red; }' }, baseConfig, {
+      baseUrl: 'http://localhost:3000',
+      sandboxImpl: new FakeSandbox(PNG.sync.write(png)),
+    });
+    expect(result.fixApplied).toBe(true);
+    expect(result.diffPercentage).toBeCloseTo(0.046, 2);
+    expect(result.verified).toBe(false);
+  });
+
+  it('does not call a page restored because its route allows large changes', async () => {
+    const baseline = createTestPng(20, 20, 0, 0, 0);
+    // 25% of the pixels differ, in one block. The run fails that whatever the limit is.
+    const png = PNG.sync.read(baseline);
+    for (let i = 0; i < png.data.length / 4 / 4; i++) png.data[i * 4] = 255;
     const diff = makeDiff(baseline);
-    (diff.route as { threshold?: number }).threshold = 0.5; // 50% allowed
+    (diff.route as { threshold?: number }).threshold = 0.5;
     const result = await verifyFix(diff, fix, baseConfig, {
       baseUrl: 'http://localhost:3000',
-      sandboxImpl: new FakeSandbox(modified),
+      sandboxImpl: new FakeSandbox(PNG.sync.write(png)),
     });
-    expect(result.verified).toBe(true);
+    expect(result).toMatchObject({ fixApplied: true, diffPercentage: 25, verified: false });
+  });
+});
+
+describe('verifyFix repeats the capture of the shot', () => {
+  let browser: Browser;
+  let server: Server;
+  let baseUrl: string;
+  let broken = false;
+
+  beforeAll(async () => {
+    browser = await chromium.launch();
+    server = createServer((req, res) => {
+      res.setHeader('content-type', 'text/html');
+      const signedIn = req.headers.cookie?.includes('user=1');
+      res.end(`<!doctype html><style>
+        body { margin: 0; background: #fff }
+        @media (prefers-color-scheme: dark) { body { background: #111 } }
+        .card { width: 200px; height: 200px; background: #36c; ${broken ? 'margin-left: 100px;' : ''} }
+      </style><div class="card">${signedIn ? '' : 'Sign in'}</div>
+      <p id="time"></p><p id="noise"></p><button onclick="this.remove()">Close</button>
+      <script>document.getElementById('time').textContent = Date.now(); document.getElementById('noise').textContent = performance.timeOrigin</script>`);
+    });
+    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+    baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  }, 60_000);
+
+  afterAll(async () => {
+    await browser?.close();
+    server?.close();
+  });
+
+  it('verifies a right fix in dark mode, signed in, with a frozen clock, ignore rules and actions', async () => {
+    const config = {
+      ...baseConfig,
+      baseUrl,
+      threshold: 0,
+      freezeTime: true,
+      ignore: [{ selector: '#noise' }],
+      auth: {
+        storageState: {
+          cookies: [
+            { name: 'user', value: '1', domain: '127.0.0.1', path: '/', expires: -1, httpOnly: false, secure: false, sameSite: 'Lax' },
+          ],
+          origins: [],
+        },
+      },
+    } as unknown as FrontguardConfig;
+    const task = {
+      route: { path: '/', actions: [{ type: 'click' as const, selector: 'button' }] },
+      viewport: 400,
+      browser: 'chromium' as const,
+      mode: 'dark',
+      modeConfig: { colorScheme: 'dark' as const },
+    };
+    const shot = await executeTask(task, config, new Map([['chromium', browser]]));
+    broken = true;
+    try {
+      const diff = { ...makeDiff(shot.buffer), ...task } as DiffResult;
+      const check = (patch: string) => verifyFix(diff, { ...fix, patch }, config, { baseUrl });
+      expect(await check('.card { margin-left: 0; }')).toEqual({ fixApplied: true, diffPercentage: 0, verified: true });
+      expect((await check('.card { margin-left: 50px; }')).verified).toBe(false);
+    } finally {
+      broken = false;
+    }
+  }, 60_000);
+
+  it('says which settings a Daytona render leaves out', () => {
+    const task = { route: { path: '/', colorScheme: 'dark' as const }, viewport: 400, browser: 'chromium' as const };
+    const params = { url: baseUrl, viewport: 400, browser: 'chromium' as const };
+    const config = { ...baseConfig, ignore: [{ selector: '.ad' }] };
+    const sandbox = new DaytonaSandbox();
+    expect(sandbox.difference({ ...params, capture: { task, config } })).toMatch(/without colorScheme, ignore/);
+    expect(
+      sandbox.difference({ ...params, capture: { task: { ...task, route: { path: '/' } }, config: baseConfig } }),
+    ).toBeUndefined();
   });
 });

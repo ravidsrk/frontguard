@@ -5,6 +5,8 @@ tags: testing, webdev, playwright, ai
 canonical_url: https://frontguard.dev
 ---
 
+<!-- Post this after 0.3.0 is on npm. It describes features that 0.2.2 does not have. -->
+
 # Visual regression testing in 2026 — why existing tools fail and what we built
 
 Every team I've worked with eventually has the same conversation. A CSS change
@@ -35,7 +37,7 @@ optional plain-English triage when something actually breaks.**
 ## Why the existing options fall short
 
 - **Percy** is solid but hits a pricing cliff fast — desktop entry starts around
-  $199/mo with quote-walled overages. Visual testing shouldn't be a luxury good.
+  $199/mo plus $0.036 per extra screenshot. Visual testing shouldn't be a luxury good.
 - **Chromatic** is excellent *if your world is Storybook* (Starter at $179/mo).
   If you want to test real, deployed pages with real data and real routing,
   you're fighting the tool.
@@ -53,12 +55,12 @@ forced into, no dashboard you have to live in. You capture reviewed baselines
 explicitly, then run:
 
 ```bash
-npm exec --yes --package="@frontguard/cli@0.2.2" -- frontguard run --url http://localhost:3000
+npm exec --yes --package="@frontguard/cli@0.3.0" -- frontguard run --url http://localhost:3000
 ```
 
 …and it captures, compares with `pixelmatch` + a 16×16 localized window guard +
-perceptual SSIM fallback, and generates a self-contained 4-mode HTML diff
-workbench. Three ideas do the heavy lifting.
+perceptual SSIM fallback, and writes an HTML report with
+five ways to look at a change. Three ideas do the heavy lifting.
 
 ### 1. Deterministic pixel gate + optional advisory AI triage
 
@@ -93,9 +95,9 @@ branches. No external blob store required.
 
 ## Open-source and local-first by default
 
-Frontguard is **MIT licensed**. The latest registry-verified release of the CLI
+Frontguard is **MIT licensed**. The latest release of the CLI
 (`@frontguard/cli`) and Playwright integration (`@frontguard/playwright`) is
-`0.2.2`. You can run the whole thing locally or in your own CI with zero SaaS
+`0.3.0`. You can run the whole thing locally or in your own CI with zero SaaS
 dependency (and with your own model keys if you opt into AI triage).
 
 ```ts

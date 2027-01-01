@@ -7,6 +7,7 @@ import {
   classifyDeploymentStatus,
   renderPreviewUrlTemplate,
   inferPreviewUrl,
+  templateProblem,
   type CommitStatusEvent,
   type DeploymentStatusEvent,
 } from '../src/preview-url.js';
@@ -131,6 +132,16 @@ describe('previewUrlFromCommitStatus', () => {
 });
 
 describe('classifyDeploymentStatus', () => {
+  it.each([
+    ['production', false], ['Production', false], ['Production – web', false], ['production: web', false], ['web (Production)', false],
+    ['Preview – web', true], ['web (Preview)', true], ['Preview – production', true], ['production-fixes', true], ['', true],
+  ])('takes a deployment to "%s" for a preview: %s', (environment, isPreview) => {
+    const event = { deployment: { sha: 'a', environment }, deployment_status: { state: 'success' as const, environment_url: 'https://web-abc.vercel.app' } };
+    expect(classifyDeploymentStatus(event) !== null).toBe(isPreview);
+    // GitHub can know it whatever the name is.
+    expect(classifyDeploymentStatus({ ...event, deployment: { ...event.deployment, production_environment: true } })).toBeNull();
+  });
+
   it('classifies Netlify by URL host', () => {
     const ev: DeploymentStatusEvent = {
       deployment: { sha: 'a', environment: 'Deploy Preview' },
@@ -307,6 +318,13 @@ describe('inferPreviewUrl', () => {
     expect(
       inferPreviewUrl({ event: prEvent(), template: 'https://127.0.0.1/pr-{prNumber}' }),
     ).toBeNull();
+  });
+
+  it('does not show the token of a template that gives no usable address', () => {
+    const template = 'http://pr-{prNumber}.example.com/?x-vercel-protection-bypass=abc123';
+    const problem = templateProblem({ event: prEvent(), template });
+    expect(problem).toContain('example.com');
+    expect(problem).not.toContain('abc123');
   });
 
   it('preserves template origin when branch contains URL authority characters', () => {

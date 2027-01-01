@@ -23,6 +23,57 @@ describe('GitHubPRReporter', () => {
     expect(new GitHubPRReporter().generateComment(result)).toBe(renderComment(result));
   });
 
+  it('keeps the comments of two jobs on one pull request apart', async () => {
+    vi.stubEnv('GITHUB_TOKEN', 'token');
+    vi.stubEnv('FRONTGUARD_COMMENT_KEY', 'Shop / macOS');
+    const user = { login: 'github-actions[bot]', type: 'Bot' };
+    const comments = [
+      { id: 1, body: renderComment(result), user },
+      { id: 2, body: renderComment(result, 'docs'), user },
+      { id: 3, body: renderComment(result, 'Shop / macOS'), user },
+    ];
+    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) =>
+      new Response(init?.method ? '' : JSON.stringify(comments), { status: 200 }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const post = async () => {
+      const reporter = new GitHubPRReporter({ owner: 'test', repo: 'repo', prNumber: 1 });
+      await reporter.postComment(reporter.generateComment(result));
+      const [url, init] = fetchMock.mock.lastCall!;
+      return { url, body: JSON.parse(String(init!.body)).body as string };
+    };
+
+    const keyed = await post();
+    expect(keyed.url).toMatch(/\/comments\/3$/);
+    expect(keyed.body).toContain('### ✅ Frontguard (Shop-macOS): everything matches');
+
+    // Without a key nothing changes.
+    vi.stubEnv('FRONTGUARD_COMMENT_KEY', '');
+    const plain = await post();
+    expect(plain.url).toMatch(/\/comments\/1$/);
+    expect(plain.body).toMatch(/^<!-- frontguard-report -->\n\n### ✅ Frontguard: /);
+  });
+
+  // R-1074
+  it('replaces the comment of an earlier run when a run cannot start, and writes no new one', async () => {
+    vi.stubEnv('GITHUB_TOKEN', 'token');
+    const user = { login: 'github-actions[bot]', type: 'Bot' };
+    let comments = [{ id: 7, body: renderComment(result), user }];
+    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => new Response(init?.method ? '' : JSON.stringify(comments), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const reporter = new GitHubPRReporter({ owner: 'test', repo: 'repo', prNumber: 1 });
+    await reporter.onFailure('Invalid Frontguard config:\nviewports: <b>@someone</b> sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789');
+    const [url, init] = fetchMock.mock.lastCall!;
+    expect([url, init!.method]).toEqual([expect.stringMatching(/\/comments\/7$/), 'PATCH']);
+    const { body } = JSON.parse(String(init!.body)) as { body: string };
+    expect(body).toMatch(/^<!-- frontguard-report -->\n\n### ❌ Frontguard: the run stopped with an error\n/);
+    expect(body).toContain('Invalid Frontguard config:\nviewports: &lt;b&gt;');
+    expect(body).not.toContain('abcdefghijklmnop');
+    comments = [];
+    await reporter.onFailure('Invalid');
+    expect(fetchMock.mock.calls.filter(([, options]) => options?.method)).toHaveLength(1);
+  });
+
   it('uses the GitHub Enterprise API URL from the Actions environment', async () => {
     vi.stubEnv('GITHUB_TOKEN', 'token');
     vi.stubEnv('GITHUB_API_URL', 'https://github.example.com/api/v3');

@@ -18,11 +18,14 @@
  * @module cli/render
  */
 
+import { certificateOptions } from '../utils/local-https.js';
 import { Command } from 'commander';
 import { writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import type { BrowserEngine } from '../core/types.js';
-import { chromiumLaunchArgs } from '../render/chromium-args.js';
+import { launchBrowser } from '../render/launch.js';
+import { showHiddenParts } from '../render/hidden-parts.js';
+import { addCss, loadLazyPictures } from '../render/page-scripts.js';
 import { assertSafeCssPatch } from '../sandbox/css-sanitize.js';
 import { CLI_VERSION as VERSION } from '../version.js';
 
@@ -87,13 +90,11 @@ const playwrightRender: RenderFn = async (params) => {
   const targetOrigin = new URL(params.url).origin;
   const pw = await import('playwright');
   const engine = pw[params.browser];
-  const browser = await engine.launch({
-    headless: true,
-    args: params.browser === 'chromium' ? chromiumLaunchArgs() : undefined,
-  });
+  const browser = await launchBrowser(engine, params.browser);
   try {
     const context = await browser.newContext({
       viewport: { width: params.viewport, height: params.viewportHeight },
+      ...certificateOptions(params.url),
     });
     if (typeof (context as { route?: unknown }).route === 'function') {
       await context.route('**/*', async (route) => {
@@ -117,14 +118,14 @@ const playwrightRender: RenderFn = async (params) => {
     await page.goto(params.url, { waitUntil: 'networkidle', timeout: params.pageTimeoutMs });
 
     // Freeze animations so the screenshot is deterministic.
-    await page.addStyleTag({
-      content:
-        '*,*::before,*::after{animation:none!important;transition:none!important;}',
-    });
+    await addCss(page, '*,*::before,*::after{animation:none!important;transition:none!important;}');
 
     if (params.css.length > 0) {
-      await page.addStyleTag({ content: params.css });
+      await addCss(page, params.css);
     }
+
+    await showHiddenParts(page);
+    await loadLazyPictures(page);
 
     // Let layout settle after the injection.
     await page.waitForTimeout(300);

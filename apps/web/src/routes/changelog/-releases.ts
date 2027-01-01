@@ -26,7 +26,7 @@ export const RELEASES: Release[] = [
           ['You need Node.js 22.', 'Node.js 20 no longer gets security fixes.'],
           [
             'Your GitHub workflow needs replacing.',
-            'The one that 0.2.2 wrote uses Node.js 20 and never got your baselines, so it passed without comparing anything. Delete `.github/workflows/frontguard.yml` and run `frontguard init --ci` again.',
+            'The one that 0.2.2 wrote uses Node.js 20 and never got your baselines, so it passed without comparing anything. Delete `frontguard.yml` in `.github/workflows` and run `frontguard init --ci` again.',
           ],
           [
             'Small changes fail.',
@@ -37,12 +37,16 @@ export const RELEASES: Release[] = [
             'Before, they were only listed as new, and the run passed. In CI, the Playwright plugin now fails without a baseline too.',
           ],
           [
+            'The Playwright plugin needs new baselines.',
+            'They have new names, with the test file, the test and the operating system in them. Before you upgrade, check that your tests pass. Then run them once with `FRONTGUARD_UPDATE=1` on each system, and delete the old files. Until then those tests fail and say so.',
+          ],
+          [
             'Saving baselines needs a flag.',
             'Run `frontguard update-baselines --confirm-baselines`. Without the flag nothing is saved.',
           ],
           [
             '`--threshold` is a fraction.',
-            '`--threshold 0.01` is 1%, the same as in the config. If a script says `--threshold 1`, change it: that used to be 1%, and is 100% now.',
+            '`--threshold 0.01` is 1%, the same as in the config. If a script says `--threshold 1` and means 1%, change it: that is 100%, and always was, although the help said "percentage". Values above 1 still count as percentages, with a warning.',
           ],
           [
             '`list_regressions` in the MCP server has a new format.',

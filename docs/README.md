@@ -7,13 +7,13 @@ Every maintained doc under `docs/`, one line each. User-facing docs are publishe
 ## Orientation
 
 - [ARCHITECTURE.md](ARCHITECTURE.md): package map, module tables and the design decisions behind them.
-- [ROADMAP.md](ROADMAP.md): current scope, shipped post-launch work and what stays undeployed.
+- [ROADMAP.md](ROADMAP.md): what to build next, with value and effort, and what is not planned.
 - [../CONTRIBUTING.md](../CONTRIBUTING.md): development setup, tests and the pull-request checklist.
 - [../AGENTS.md](../AGENTS.md): verify and test commands for coding agents, and what not to edit.
 
 ## Decisions
 
-- [../DECISIONS.md](../DECISIONS.md): coordinator logs for the design adoption, the 2026-06-19 adversarial review and the 2026-06-20 production close.
+- [../DECISIONS.md](../DECISIONS.md): coordinator logs for the design adoption, the 2026-06-19 adversarial review, the 2026-06-20 production close and the upgrade of 2026-12-24.
 - [DECISIONS.md](DECISIONS.md): decision log for the June 2026 product-completion build and remediation kickoff.
 - [decisions/294-hosted-review-ui.md](decisions/294-hosted-review-ui.md): hosted multi-reviewer UI design record and in-memory spike.
 - [decisions/295-s3-baseline-storage.md](decisions/295-s3-baseline-storage.md): S3-compatible baseline storage design record and in-memory spike.
@@ -45,7 +45,6 @@ Every maintained doc under `docs/`, one line each. User-facing docs are publishe
 - [launch/reddit-posts.md](launch/reddit-posts.md): Reddit post drafts. `scripts/test/launch-examples.test.ts` checks its code.
 - [launch/show-hn.md](launch/show-hn.md): Show HN post draft.
 - [launch/twitter-thread.md](launch/twitter-thread.md): X thread draft.
-- [launch-readiness.md](launch-readiness.md): June 2026 v0.2.0 punch list. Superseded, kept here because `CHANGELOG.md` links to it.
 
 ## Design
 

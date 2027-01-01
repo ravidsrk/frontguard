@@ -17,6 +17,8 @@ Do NOT open a public GitHub issue for security vulnerabilities.
 | `@frontguard/netlify-plugin` | `0.2.x` | ✅ |
 | All packages | `< 0.2.0` | ❌ |
 
+`0.3.x` is not published yet. It is added here when it is. Reports about the code in this repository are welcome before that.
+
 ## Scope
 
 The following are in scope:
@@ -26,7 +28,7 @@ The following are in scope:
 - The `create-frontguard-plugin` npm package
 - The `@frontguard/netlify-plugin` npm package
 - The frontguard GitHub Action
-- The frontguard.dev cloud API
+- The website frontguard.dev and the source in `packages/cloud-api`. The API itself is not deployed.
 
 ## Response Timeline
 

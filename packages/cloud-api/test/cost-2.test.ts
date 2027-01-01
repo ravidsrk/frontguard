@@ -2,7 +2,7 @@
  * COST-2: Stripe subscription metadata propagates plan changes on
  * customer.subscription.updated / customer.subscription.deleted.
  */
-import { describe, it, expect, beforeEach } from 'vitest';
+import { afterEach, describe, it, expect, beforeEach, vi } from 'vitest';
 import { createHmac } from 'node:crypto';
 import { app } from '../src/index.js';
 import { getMemoryStore, resetMemoryStore } from '../src/db/factory.js';
@@ -21,6 +21,7 @@ const config: StripeConfig = {
   priceIds: { pro: stripeEnv.STRIPE_PRICE_PRO, business: stripeEnv.STRIPE_PRICE_BUSINESS },
   successUrl: 'https://x/success',
   cancelUrl: 'https://x/cancel',
+  portalReturnUrl: 'https://x/back',
 };
 
 function stripeSig(payload: string, secret: string): string {
@@ -52,7 +53,7 @@ describe('createCheckoutSession — subscription metadata (COST-2)', () => {
       return new Response(JSON.stringify({ id: 'cs_1', url: 'https://checkout.stripe.com/x' }), { status: 200 });
     }) as unknown as typeof fetch;
 
-    await createCheckoutSession(config, { plan: 'business', clientReferenceId: 'team_abc' }, fakeFetch);
+    await createCheckoutSession(config, { plan: 'business', clientReferenceId: 'team_abc', installation: 'i1' }, fakeFetch);
 
     expect(body).toContain('subscription_data%5Bmetadata%5D%5Bteam_id%5D=team_abc');
     expect(body).toContain('subscription_data%5Bmetadata%5D%5Bplan%5D=business');
@@ -87,7 +88,16 @@ describe('interpretStripeEvent — subscription lifecycle (COST-2)', () => {
 });
 
 describe('POST /v1/billing/webhook — subscription lifecycle (COST-2)', () => {
-  beforeEach(() => resetMemoryStore());
+  beforeEach(() => {
+    resetMemoryStore();
+    // These are about what the event says, for a key that may not read subscriptions.
+    vi.stubGlobal('fetch', async () => Response.json({}, { status: 403 }));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
 
   async function seedProTeam(): Promise<{ teamId: string; subscriptionId: string }> {
     const teamRes = await app.request('/v1/teams', {

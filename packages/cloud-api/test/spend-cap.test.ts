@@ -1,4 +1,7 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+import { D1Store } from '../src/db/d1-store.js';
+import { migrate } from '../src/db/migrate.js';
+import { createNodeSqliteD1 } from './helpers/node-sqlite-d1.js';
 import { evaluateSpendCap, highestTierCrossed, SPEND_TIERS } from '../src/billing/spend-cap.js';
 import { InMemoryStore } from '../src/db/store.js';
 import { getPlan } from '../src/billing/plans.js';
@@ -66,6 +69,42 @@ describe('evaluateSpendCap', () => {
     const second = await evaluateSpendCap({ RESEND_API_KEY: 'k' }, store, u, plan, month, new Date(), fakeFetch);
     expect(second.reason).toBe('unchanged');
     expect(sentCount).toBe(1);
+  });
+
+  it('links to the plans on the website, which a self-hosted server does not have', async () => {
+    const store = new InMemoryStore();
+    await store.createUser({ id: 'u1', email: 'u@x.com', plan: 'free', createdAt: 'now' });
+    await store.incrementUsage('u1', month, 41, 0);
+    let html = '';
+    const mail = (async (_url: string, init: RequestInit) => {
+      html = (JSON.parse(String(init.body)) as { html: string }).html;
+      return new Response('{}');
+    }) as unknown as typeof fetch;
+    const env = { RESEND_API_KEY: 'k', PUBLIC_BASE_URL: 'https://fg.internal.example' };
+    await evaluateSpendCap(env, store, (await store.getUser('u1'))!, plan, month, new Date(), mail);
+    expect(html).toContain('href="https://frontguard.dev/pricing"');
+  });
+
+  // R-1082
+  it('sends one email when several runs start together, and tries again when it did not go out', async () => {
+    const { db } = createNodeSqliteD1();
+    await migrate(db);
+    for (const store of [new InMemoryStore(), new D1Store(db)]) {
+      await store.createUser({ id: 'u1', email: 'u@x.com', plan: 'free', createdAt: 'now' });
+      await store.incrementUsage('u1', month, 41, 0);
+      const u = (await store.getUser('u1'))!;
+      let status = 400;
+      const mail = vi.fn(async () => new Response('{}', { status }));
+      const go = () => evaluateSpendCap({ RESEND_API_KEY: 'k' }, store, u, plan, month, new Date(), mail as unknown as typeof fetch);
+      await go();
+      const before = mail.mock.calls.length;
+      status = 200;
+      const results = await Promise.all([go(), go(), go()]);
+      expect(results.map((r) => r.reason).sort()).toEqual(['sent', 'unchanged', 'unchanged']);
+      expect(mail).toHaveBeenCalledTimes(before + 1);
+      expect(await store.claimUsageWarning('u1', month, 95, 'now')).toBe(true);
+      expect(await store.claimUsageWarning('u1', month, 80, 'now')).toBe(false);
+    }
   });
 
   it('escalates 80 → 95 with a second email', async () => {

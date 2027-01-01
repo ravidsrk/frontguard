@@ -1,8 +1,11 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+import { Writable } from 'node:stream';
+import { exitWhenWritten } from '../../src/cli/index.js';
 import { execFile, execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -104,11 +107,93 @@ describe('CLI', () => {
     expect(stdout.replace(/\s+/g, ' ')).toContain('(default: 0.05, or the threshold of the --config file)');
   });
 
+  it.each([
+    [['run', '--mode', 'bogus'], 'Invalid --mode value "bogus": expected "compare" or "judge"'],
+    [['run', '--output', 'xml'], 'Invalid --output value "xml": expected "console" or "json"'],
+    [['monitor', '--interval', 'abc'], 'Invalid --interval value "abc": expected a whole number'],
+    [['monitor', '--url', 'http://127.0.0.1:9', '--webhook', 'foo'], 'Invalid --webhook value: expected a full address'],
+    [['monitor', '--history', '--limit', 'many'], 'Invalid --limit value "many": expected a whole number'],
+    [['monitor', '--url', 'http://127.0.0.1:9', '--once', '--limit', 'many'], 'Invalid --limit value "many": expected a whole number'],
+  ])('%j says what is wrong and exits 2', (args, message) => {
+    const { exitCode, stdout, stderr } = runCli([...args, '--url', 'http://127.0.0.1:1']);
+    expect(exitCode).toBe(2);
+    expect(stdout + stderr).toContain(message);
+  });
+
+  // R-1287, R-1288
+  it.each([
+    ['run', '--url'], ['run', '--preview-url'], ['run', '--config'], ['run', '--routes'], ['run', '--threshold'], ['run', '--viewports'],
+    ['update-baselines', '--url'], ['monitor', '--url'], ['monitor', '--webhook'], ['run', '--block-urls'],
+  ])('%s %s with nothing in it is not left out without a word', (command, option) => {
+    const { exitCode, stdout, stderr } = runCli([command, option, '']);
+    expect([exitCode, stdout]).toEqual([2, '']);
+    expect(stderr).toContain(`${option} is empty`);
+  });
+
+  // R-1299
+  it('a run with an empty option says so on the pull request', async () => {
+    const comments: string[] = [];
+    const older = { id: 1, body: '<!-- frontguard-report -->\n\n### ✅ Frontguard: everything matches', user: { login: 'github-actions[bot]', type: 'Bot' } };
+    const github = createServer((req, res) => {
+      let body = '';
+      req.on('data', (chunk) => (body += chunk)).on('end', () => {
+        if (req.method !== 'GET') comments.push(JSON.parse(body).body);
+        res.setHeader('content-type', 'application/json').end(JSON.stringify(req.method === 'GET' ? [older] : older));
+      });
+    });
+    await new Promise<void>((done) => github.listen(0, '127.0.0.1', done));
+    try {
+      const { exitCode } = await runCliAsync(['run', '--url', ''], tmpdir(), {
+        ...process.env, GITHUB_ACTIONS: 'true', GITHUB_TOKEN: 'x', GITHUB_REPOSITORY: 'a/b', GITHUB_REF: 'refs/pull/1/merge',
+        GITHUB_API_URL: `http://127.0.0.1:${(github.address() as AddressInfo).port}`,
+      });
+      expect(exitCode).toBe(2);
+      expect(comments).toEqual([expect.stringContaining('the run stopped with an error')]);
+      expect(comments[0]).toContain('--url is empty');
+    } finally {
+      github.close();
+    }
+  });
+
+  // R-1271: in a folder of its own, because it changes baselines when it is not refused.
+  it('does not take back a whole save when only one page is asked for', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'frontguard-undo-'));
+    const { exitCode, stdout, stderr } = await runCliAsync(['update-baselines', '--confirm-baselines', '--undo', '--routes', '/pricing'], dir, process.env);
+    expect(exitCode).toBe(2);
+    expect(stdout + stderr).toContain('--undo takes back the whole last save. It does not work with --routes');
+    // R-1285: without its confirmation too, so that nobody confirms it in vain.
+    expect((await runCliAsync(['update-baselines', '--undo', '--routes', '/pricing'], dir, process.env)).stderr).toContain('It does not work with --routes');
+  });
+
+  it('--debug promises no traces, for there are none', () => {
+    expect(runCli(['run', '--help']).stdout).not.toMatch(/traces/i);
+  });
+
+  it('ends only after a slow reader has all of the output', async () => {
+    const chunks: string[] = [];
+    const pipe = new Writable({
+      decodeStrings: false,
+      write(chunk: string, _encoding, done) {
+        setTimeout(() => { chunks.push(chunk); done(); }, 20);
+      },
+    });
+    pipe.write('a large report');
+    const exit = vi.fn(() => expect(chunks.join('')).toBe('a large report'));
+    await exitWhenWritten(1, [pipe], exit);
+    expect(exit).toHaveBeenCalledWith(1);
+  });
+
   it('monitor with an invalid URL fails gracefully (exit 2, no crash)', () => {
     const { exitCode, stdout, stderr } = runCli(['monitor', '--url', 'not-a-valid-url']);
     // Bad input → a message about it, exit 2 (not an unhandled crash).
     expect(exitCode).toBe(2);
-    expect(stdout + stderr).toContain('baseUrl: expected a valid URL');
+    expect(stdout + stderr).toContain('Invalid --url value "not-a-valid-url": expected a full address');
+  });
+
+  // R-1264
+  it.each([['1', /^.*--threshold 1 lets 100% of a page change\. For 1%, write 0\.01\.$/gm], ['5', /is deprecated; use the ratio 0\.05/g]])('monitor warns once about --threshold %s, in its own words', { timeout: 60_000 }, (value, warning) => {
+    const { stdout, stderr } = runCli(['monitor', '--url', 'http://127.0.0.1:9', '--history-dir', mkdtempSync(join(tmpdir(), 'frontguard-monitor-')), '--threshold', value]);
+    expect((stdout + stderr).match(warning)).toHaveLength(1);
   });
 
   it('monitor --history prints history summary and exits 0 without running checks', () => {

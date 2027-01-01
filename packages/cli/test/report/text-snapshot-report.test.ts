@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ConsoleReporter } from '../../src/report/console.js';
 import { GitHubPRReporter } from '../../src/report/github-pr.js';
 import { HTMLReporter } from '../../src/report/html.js';
@@ -53,18 +53,45 @@ function result(status: 'pass' | 'regression', text: 'match' | 'mismatch'): RunR
   };
 }
 
+afterEach(() => vi.unstubAllEnvs());
+
 describe('text snapshot reports', () => {
   it('prints a mismatch beside an unchanged pixel pass', () => {
+    vi.stubEnv('CI', '');
+    vi.stubEnv('GITHUB_ACTIONS', '');
     const spy = vi.spyOn(console, 'log').mockImplementation(() => {});
     new ConsoleReporter().onComplete(result('pass', 'mismatch'));
     const text = spy.mock.calls.map((call) => String(call[0])).join('\n');
     spy.mockRestore();
 
     expect(text).toContain('TEXT SNAPSHOTS — not a pixel result');
-    expect(text).toContain('aria mismatch: / @ 1440px [chromium]');
+    expect(text).toContain('Accessibility tree changed: / @ 1440px [chromium]');
     expect(text).toContain('was Save now Cancel');
     expect(text).toContain('does not pass or fail the pixel comparison');
     expect(text).toContain('All pages match baselines');
+    expect(text).toContain('To save the texts, run `npx -p @frontguard/cli frontguard update-baselines --confirm-baselines`');
+    expect(text).not.toContain('frontguard review');
+  });
+
+  it('gives no command that would be refused while the accessibility check fails', () => {
+    vi.stubEnv('CI', '');
+    vi.stubEnv('GITHUB_ACTIONS', '');
+    const spy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    new ConsoleReporter().onComplete({ ...result('pass', 'mismatch'), accessibilityFailure: 'Accessibility check failed: 1 violation(s).' });
+    const text = spy.mock.calls.map((call) => String(call[0])).join('\n');
+    spy.mockRestore();
+    expect(text).toContain('Accessibility tree changed');
+    expect(text).not.toContain('To save the texts');
+  });
+
+  it('says that review saves the text of a page that changed', () => {
+    vi.stubEnv('CI', '');
+    vi.stubEnv('GITHUB_ACTIONS', '');
+    const spy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    new ConsoleReporter().onComplete(result('regression', 'mismatch'));
+    const text = spy.mock.calls.map((call) => String(call[0])).join('\n');
+    spy.mockRestore();
+    expect(text).toContain('To save the texts, accept their pages with `npx -p @frontguard/cli frontguard review --confirm-baselines`.');
   });
 
   it('includes the mismatch in JSON without changing the pixel status', () => {
@@ -86,9 +113,9 @@ describe('text snapshot reports', () => {
     const comment = new GitHubPRReporter().generateComment(result('pass', 'mismatch'));
 
     expect(comment).toContain('### ✅ Frontguard: everything matches');
-    expect(comment).toContain('<summary>Text snapshots: 1 different</summary>');
+    expect(comment).toContain('<summary>Text snapshots: 1 changed</summary>');
     expect(comment).toContain('They do not change the pixel result.');
-    expect(comment).toContain('| aria: mismatch | `was Save now Cancel` |');
+    expect(comment).toContain('| Accessibility tree changed | `was Save now Cancel` |');
   });
 
   it('keeps Markdown in a text excerpt literal', () => {
@@ -104,7 +131,7 @@ describe('text snapshot reports', () => {
 
     expect(html).toContain('id="text-snapshots"');
     expect(html).toContain('axe-core remains the accessibility check');
-    expect(html).toContain('aria mismatch');
+    expect(html).toContain('Accessibility tree changed');
     expect(html).toContain('was Save now Cancel');
     expect(html).toContain('Regressions (1)');
   });

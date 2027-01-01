@@ -12,7 +12,8 @@
  *   fails the run for a missing dependency.
  * - By default a11y violations are reported as warnings and do **not** fail the
  *   run. Set `failOnViolation: true` to make violations at or above `impact`
- *   fail the build. `update-baselines` uses that same throw and does not write.
+ *   fail the build: `afterRender` throws, the run goes on to the comparison and the
+ *   report, and then exits 2. `update-baselines` does not write.
  * - Results are stored on the plugin context metadata under
  *   {@link ACCESSIBILITY_RESULTS_KEY} so reporters can read them.
  *
@@ -29,10 +30,15 @@ import type {
   ScreenshotResult,
   RunResult,
 } from '../core/types.js';
-import { pageUrl } from '../discovery/story-url.js';
-import { chromiumLaunchArgs } from '../render/chromium-args.js';
+import { resolveRedactSelectors, scrubPage } from '../render/redaction.js';
+import { routeUrl } from '../discovery/story-url.js';
+import { launchBrowser } from '../render/launch.js';
+import { blockAddresses } from '../render/chromium-args.js';
 import { executeRouteActions } from '../render/route-actions.js';
+import { certificateOptions } from '../utils/local-https.js';
 import { logger } from '../utils/logger.js';
+import { withoutColors } from '../utils/text.js';
+import { warnAboutOptions } from './options.js';
 
 /** Metadata key under which a11y results are stored on the context. */
 export const ACCESSIBILITY_RESULTS_KEY = 'accessibility:results';
@@ -152,6 +158,30 @@ export function countFailingViolations(
   return count;
 }
 
+/** Ends the audit when violations have to fail the run, and names the rules. */
+function throwOnViolations(results: AccessibilityResult[], config: AccessibilityConfig): void {
+  const failing = countFailingViolations(results, config);
+  if (failing === 0) return;
+  const min = config.impact ?? 'serious';
+  const rules = new Set(
+    results.flatMap((r) => r.violations.filter((v) => meetsImpactThreshold(v.impact, min)).map((v) => v.id)),
+  );
+  throw new Error(
+    `Accessibility check failed: ${failing} violation(s) at or above the configured impact threshold: ${[...rules].sort().join(', ')}.`,
+  );
+}
+
+/** The capture mode of a shot, or nothing for the normal one. */
+function modeOf(shot: ScreenshotResult): string | undefined {
+  const mode = (shot.mode ?? shot.route.mode)?.trim();
+  return mode && mode !== 'default' ? mode : undefined;
+}
+
+/** One page is audited once per size and mode. The browser makes no difference. */
+function auditKey(route: string, viewport: number, mode?: string): string {
+  return `${route}\0${viewport}\0${mode ?? ''}`;
+}
+
 /**
  * Dynamically loads `@axe-core/playwright`. Returns `null` if unavailable.
  */
@@ -188,6 +218,8 @@ interface AuditPageSetup {
   pageTimeout?: number;
   waitForSelector?: string;
   actions?: RouteAction[];
+  blockUrls: string[];
+  redactSensitive?: boolean | string[];
 }
 
 /**
@@ -206,11 +238,12 @@ async function auditUrl(
   config: AccessibilityConfig,
   setup: AuditPageSetup,
 ): Promise<RawAxeResults> {
-  const browser = await pw.chromium.launch({ headless: true, args: chromiumLaunchArgs() });
+  const browser = await launchBrowser(pw.chromium, 'chromium');
   const timeoutMs = setup.pageTimeout ?? 30_000;
   try {
     const contextOptions: Record<string, unknown> = {
       viewport: { width: viewport, height: setup.viewportHeight ?? 720 },
+      ...certificateOptions(url),
     };
     if (setup.storageState) contextOptions.storageState = setup.storageState;
     if (setup.colorScheme) contextOptions.colorScheme = setup.colorScheme;
@@ -220,6 +253,7 @@ async function auditUrl(
     if (setup.locale) contextOptions.locale = setup.locale;
     if (setup.timezoneId) contextOptions.timezoneId = setup.timezoneId;
     const context = await browser.newContext(contextOptions);
+    await blockAddresses(context, setup.blockUrls);
     const page = await context.newPage();
     await page.goto(url, { waitUntil: 'networkidle', timeout: timeoutMs });
     if (setup.waitForSelector) {
@@ -231,6 +265,8 @@ async function auditUrl(
     if (setup.actions && setup.actions.length > 0) {
       await executeRouteActions(page, setup.actions, timeoutMs);
     }
+    // The result has the HTML of what it reports.
+    await scrubPage(page, resolveRedactSelectors(setup.redactSensitive), { keepPlaceholders: true });
     let builder = new AxeBuilder({ page });
     if (config.rules && builder.withRules) builder = builder.withRules(config.rules) as typeof builder;
     if (config.excludeRules && builder.disableRules) {
@@ -251,14 +287,7 @@ async function auditUrl(
  * @returns A {@link FrontguardPlugin}.
  */
 export function createAccessibilityPlugin(config: AccessibilityConfig = {}): FrontguardPlugin {
-  const supported = ['impact', 'rules', 'excludeRules', 'failOnViolation'];
-  const unknown = Object.keys(config).filter((key) => !supported.includes(key));
-  if (unknown.length > 0) {
-    logger.warn(
-      `Accessibility plugin: unknown option(s): ${unknown.join(', ')}. ` +
-      `Supported options: ${supported.join(', ')}.`,
-    );
-  }
+  warnAboutOptions('Accessibility plugin', config, { impact: 1, rules: 1, excludeRules: 1, failOnViolation: 1 });
   let axeAvailable = false;
   // Results collected during `afterRender`, surfaced onto the RunResult in
   // `afterRun`. Kept in closure scope so `afterRun` is the canonical delivery
@@ -286,17 +315,12 @@ export function createAccessibilityPlugin(config: AccessibilityConfig = {}): Fro
       if (ctx.metadata.get('accessibility:offline') === true) {
         const offlineRaw = ctx.metadata.get('accessibility:offline-results');
         const offline = Array.isArray(offlineRaw) ? (offlineRaw as AccessibilityResult[]) : [];
-        const wanted = new Set(shots.map((s) => `${s.route.path}:${s.viewport}`));
-        const matched = offline.filter((r) => wanted.has(`${r.route}:${r.viewport}`));
+        const wanted = new Set(shots.map((s) => auditKey(s.route.path, s.viewport, modeOf(s))));
+        const matched = offline.filter((r) => wanted.has(auditKey(r.route, r.viewport, r.mode)));
         collected = matched;
         ctx.metadata.set(ACCESSIBILITY_RESULTS_KEY, matched);
-        const failing = countFailingViolations(matched, config);
-        if (failing > 0) {
-          throw new Error(
-            `Accessibility check failed: ${failing} violation(s) at or above the configured impact threshold.`,
-          );
-        }
-        const covered = new Set(matched.map((r) => `${r.route}:${r.viewport}`));
+        throwOnViolations(matched, config);
+        const covered = new Set(matched.map((r) => auditKey(r.route, r.viewport, r.mode)));
         const missing = [...wanted].filter((k) => !covered.has(k));
         if (
           config.failOnViolation &&
@@ -334,15 +358,15 @@ export function createAccessibilityPlugin(config: AccessibilityConfig = {}): Fro
 
       // De-duplicate by route+viewport+mode (browsers don't change a11y outcome, but modes can).
       const seen = new Set<string>();
-      const auditFailures: string[] = [];
+      const auditFailures: NonNullable<RunResult['accessibilityIncomplete']> = [];
       for (const shot of shots) {
-        const modeName = shot.mode ?? shot.route.mode ?? '';
-        const key = modeName ? `${shot.route.path}:${shot.viewport}:${modeName}` : `${shot.route.path}:${shot.viewport}`;
+        const modeName = modeOf(shot);
+        const key = auditKey(shot.route.path, shot.viewport, modeName);
         if (seen.has(key)) continue;
         seen.add(key);
 
         try {
-          const url = pageUrl(baseUrl, shot.route.path, shot.route.discoveredVia);
+          const url = routeUrl(baseUrl, shot.route);
           const modeCfg = shot.modeConfig ?? shot.route.modeConfig;
           const raw = await auditUrl(
             AxeBuilder as never,
@@ -362,16 +386,23 @@ export function createAccessibilityPlugin(config: AccessibilityConfig = {}): Fro
               pageTimeout: ctx.config.pageTimeout,
               waitForSelector: shot.route.waitForSelector,
               actions: shot.route.actions,
+              blockUrls: [...(ctx.config.blockUrls ?? []), ...(shot.route.blockUrls ?? [])],
+              redactSensitive: ctx.config.redactSensitive,
             },
           );
-          results.push(parseAxeResults(raw, shot.route.path, shot.viewport, config));
+          results.push({
+            ...parseAxeResults(raw, shot.route.path, shot.viewport, config),
+            ...(modeName ? { mode: modeName } : {}),
+          });
         } catch (err) {
-          auditFailures.push(`${shot.route.path}@${shot.viewport}`);
-          logger.debug(
-            `Accessibility audit failed for ${shot.route.path}@${shot.viewport}: ${
-              err instanceof Error ? err.message : String(err)
-            }`,
-          );
+          const error = withoutColors(err instanceof Error ? err.message : String(err));
+          auditFailures.push({
+            route: shot.route.path,
+            viewport: shot.viewport,
+            ...(modeName ? { mode: modeName } : {}),
+            error,
+          });
+          logger.debug(`Accessibility audit failed for ${shot.route.path}@${shot.viewport}: ${error}`);
         }
       }
 
@@ -379,18 +410,24 @@ export function createAccessibilityPlugin(config: AccessibilityConfig = {}): Fro
       // RunResult, and retain the metadata write for backward compatibility.
       collected = results;
       ctx.metadata.set(ACCESSIBILITY_RESULTS_KEY, results);
+      ctx.metadata.set('accessibility:incomplete', auditFailures);
+      if (auditFailures.length > 0) {
+        const names = auditFailures.map(
+          ({ route, viewport, mode }) => `${route} @ ${viewport}px${mode ? ` (${mode})` : ''}`,
+        );
+        const more = names.length > 5 ? ` and ${names.length - 5} more` : '';
+        logger.warn(
+          `Accessibility: ${auditFailures.length} of ${seen.size} audit(s) did not finish, so nothing is known about ` +
+            `${names.slice(0, 5).join(', ')}${more}. First error: ${auditFailures[0]!.error.split('\n')[0]}`,
+        );
+      }
 
       const totalViolations = results.reduce((n, r) => n + r.violations.length, 0);
       if (totalViolations > 0) {
         logger.info(
           `♿ Accessibility: ${totalViolations} violation(s) across ${results.length} page(s)`,
         );
-        const failing = countFailingViolations(results, config);
-        if (failing > 0) {
-          throw new Error(
-            `Accessibility check failed: ${failing} violation(s) at or above the configured impact threshold.`,
-          );
-        }
+        throwOnViolations(results, config);
       } else if (auditFailures.length === 0) {
         logger.debug('Accessibility: no violations found');
       }

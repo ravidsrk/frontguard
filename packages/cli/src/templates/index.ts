@@ -8,6 +8,8 @@
  * @module templates
  */
 
+import { FRAMEWORKS } from '../core/framework.js';
+
 /** Rich metadata describing a detected framework. */
 export interface FrameworkInfo {
   /** Canonical framework name (e.g. `'Next.js'`). */
@@ -24,78 +26,92 @@ export interface FrameworkInfo {
   typicalRoutes: string[];
   /** Whether routes are conventionally auto-discoverable (file-system routing). */
   fileSystemRouting: boolean;
+  /** Set when a run follows links to find the pages, and does not read the route files. */
+  followsLinks?: true;
   /** One-line note rendered as a comment in the generated config. */
   note: string;
 }
 
+function withPackages(templates: Record<string, Omit<FrameworkInfo, 'dependencyNames'>>): Record<string, FrameworkInfo> {
+  return Object.fromEntries(
+    Object.entries(templates).map(([name, info]) => [name, { ...info, dependencyNames: FRAMEWORKS[name]?.packages ?? [] }]),
+  );
+}
+
 /**
  * Framework metadata keyed by the canonical framework name returned by
- * {@link detectFramework}. The `generic` entry is the fallback.
+ * {@link detectFramework}. The `generic` entry is the fallback. Marked as pure, so that the library,
+ * which never runs `init`, leaves it out of its bundle.
  */
-export const FRAMEWORK_TEMPLATES: Record<string, FrameworkInfo> = {
+export const FRAMEWORK_TEMPLATES: Record<string, FrameworkInfo> = /* @__PURE__ */ withPackages({
   'Next.js': {
     name: 'Next.js',
-    dependencyNames: ['next'],
     defaultPort: 3000,
     devCommand: 'next dev',
     ciScripts: ['dev'],
-    typicalRoutes: ['/', '/about'],
+    typicalRoutes: ['/'],
     fileSystemRouting: true,
-    note: 'Next.js — routes are file-system based (pages/ or app/). Use discover for auto-crawl.',
+    note: 'Next.js — routes are file-system based (pages/ or app/).',
   },
   Remix: {
     name: 'Remix',
-    dependencyNames: ['@remix-run/react', '@remix-run/node'],
     defaultPort: 3000,
     devCommand: 'remix dev',
     ciScripts: ['dev'],
-    typicalRoutes: ['/', '/about'],
+    typicalRoutes: ['/'],
     fileSystemRouting: true,
-    note: 'Remix — routes live in app/routes. Use discover for auto-crawl.',
+    note: 'Remix — routes live in app/routes.',
+  },
+  'React Router': {
+    name: 'React Router',
+    defaultPort: 5173,
+    devCommand: 'react-router dev',
+    ciScripts: ['dev'],
+    typicalRoutes: ['/'],
+    fileSystemRouting: true,
+    followsLinks: true,
+    note: 'React Router — routes live in app/routes, or in app/routes.ts.',
   },
   Nuxt: {
     name: 'Nuxt',
-    dependencyNames: ['nuxt'],
     defaultPort: 3000,
     devCommand: 'nuxt dev',
     ciScripts: ['dev'],
-    typicalRoutes: ['/', '/about'],
+    typicalRoutes: ['/'],
     fileSystemRouting: true,
-    note: 'Nuxt — routes are file-system based (pages/). Use discover for auto-crawl.',
+    note: 'Nuxt — routes are file-system based (pages/).',
   },
   SvelteKit: {
     name: 'SvelteKit',
-    dependencyNames: ['@sveltejs/kit'],
     defaultPort: 5173,
     devCommand: 'vite dev',
     ciScripts: ['dev'],
-    typicalRoutes: ['/', '/about'],
+    typicalRoutes: ['/'],
     fileSystemRouting: true,
-    note: 'SvelteKit — routes live in src/routes. Use discover for auto-crawl.',
+    note: 'SvelteKit — routes live in src/routes.',
   },
   Astro: {
     name: 'Astro',
-    dependencyNames: ['astro'],
     defaultPort: 4321,
     devCommand: 'astro dev',
     ciScripts: ['dev'],
-    typicalRoutes: ['/', '/about'],
+    typicalRoutes: ['/'],
     fileSystemRouting: true,
+    followsLinks: true,
     note: 'Astro — routes are file-system based (src/pages).',
   },
   Gatsby: {
     name: 'Gatsby',
-    dependencyNames: ['gatsby'],
     defaultPort: 8000,
     devCommand: 'gatsby develop',
     ciScripts: ['develop'],
-    typicalRoutes: ['/', '/about'],
+    typicalRoutes: ['/'],
     fileSystemRouting: true,
+    followsLinks: true,
     note: 'Gatsby — routes are file-system based (src/pages).',
   },
   Angular: {
     name: 'Angular',
-    dependencyNames: ['@angular/core'],
     defaultPort: 4200,
     devCommand: 'ng serve',
     ciScripts: ['start'],
@@ -105,7 +121,6 @@ export const FRAMEWORK_TEMPLATES: Record<string, FrameworkInfo> = {
   },
   Vite: {
     name: 'Vite',
-    dependencyNames: ['vite'],
     defaultPort: 5173,
     devCommand: 'vite',
     ciScripts: ['dev'],
@@ -115,7 +130,6 @@ export const FRAMEWORK_TEMPLATES: Record<string, FrameworkInfo> = {
   },
   'Create React App': {
     name: 'Create React App',
-    dependencyNames: ['react-scripts'],
     defaultPort: 3000,
     devCommand: 'react-scripts start',
     ciScripts: ['start'],
@@ -125,15 +139,14 @@ export const FRAMEWORK_TEMPLATES: Record<string, FrameworkInfo> = {
   },
   generic: {
     name: 'generic',
-    dependencyNames: [],
     defaultPort: 3000,
     devCommand: 'npm run dev',
     ciScripts: ['dev', 'start', 'develop'],
-    typicalRoutes: ['/', '/about', '/contact'],
+    typicalRoutes: ['/'],
     fileSystemRouting: false,
     note: 'No framework detected — using sensible defaults.',
   },
-};
+});
 
 /**
  * Returns the {@link FrameworkInfo} for a framework name, falling back to the

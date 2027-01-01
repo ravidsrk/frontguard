@@ -46,21 +46,21 @@ describe('CompositeReporter', () => {
     expect(settled).toBe(true);
   });
 
-  it('adds the GitHub PR reporter for pull-request Actions runs', () => {
+  it('adds the GitHub PR reporter for pull-request Actions runs', async () => {
     vi.stubEnv('GITHUB_ACTIONS', 'true');
     vi.stubEnv('GITHUB_TOKEN', 'token');
     vi.stubEnv('GITHUB_REPOSITORY', 'acme/web');
     vi.stubEnv('GITHUB_REF', 'refs/pull/42/merge');
 
-    expect(createReporter('json')).toBeInstanceOf(CompositeReporter);
+    expect(await createReporter('json')).toBeInstanceOf(CompositeReporter);
   });
 
-  it('does not add a PR reporter outside pull-request Actions runs', () => {
+  it('does not add a PR reporter outside pull-request Actions runs', async () => {
     vi.stubEnv('GITHUB_ACTIONS', 'true');
     vi.stubEnv('GITHUB_TOKEN', 'token');
     vi.stubEnv('GITHUB_REPOSITORY', 'acme/web');
     vi.stubEnv('GITHUB_REF', 'refs/heads/main');
 
-    expect(createReporter('json')).not.toBeInstanceOf(CompositeReporter);
+    expect(await createReporter('json')).not.toBeInstanceOf(CompositeReporter);
   });
 });

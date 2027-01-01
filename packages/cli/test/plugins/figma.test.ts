@@ -209,6 +209,17 @@ describe('FigmaPlugin.afterRender', () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
+  it('stops waiting for a Figma that does not answer', async () => {
+    const timeout = vi.spyOn(AbortSignal, 'timeout');
+    fetchSpy
+      .mockResolvedValueOnce(new Response(JSON.stringify({ err: null, images: { '1:2': 'https://img.example/a.png' } })))
+      .mockResolvedValueOnce(new Response('png'));
+    await fetchDesignReference({ fileKey: 'f', pages: { '/': '1:2' }, accessToken: 't' }, '/');
+    expect(fetchSpy.mock.calls.map(([, init]) => init?.signal)).toEqual(timeout.mock.results.map((r) => r.value));
+    expect(timeout.mock.calls).toEqual([[60_000], [60_000]]);
+    timeout.mockRestore();
+  });
+
   it('fetches Figma images for matching routes', async () => {
     const pngBuffer = createTestPng(100, 100, 0, 255, 0);
 
@@ -343,7 +354,7 @@ describe('fetchDesignReference (Task 8.4 — judge mode)', () => {
     expect(ref).toBeNull();
   });
 
-  it('fetches and returns the design PNG when mapped', async () => {
+  it('fetches and returns the design PNG when mapped, with or without a last slash', async () => {
     const png = createTestPng(50, 50, 0, 0, 255);
     const fetchSpy = vi.fn(async (url: string) => {
       if (url.includes('api.figma.com')) {
@@ -354,8 +365,8 @@ describe('fetchDesignReference (Task 8.4 — judge mode)', () => {
     vi.stubGlobal('fetch', fetchSpy);
 
     const ref = await fetchDesignReference(
-      { fileKey: 'f', pages: { '/': '1:2' }, accessToken: 'tok' },
-      '/',
+      { fileKey: 'f', pages: { '/docs/': '1:2' }, accessToken: 'tok' },
+      '/docs',
     );
     expect(ref).not.toBeNull();
     expect(Buffer.isBuffer(ref)).toBe(true);

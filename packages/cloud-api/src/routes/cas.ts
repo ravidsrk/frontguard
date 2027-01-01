@@ -12,10 +12,15 @@
  */
 
 import { Hono, type Context } from 'hono';
+import { z } from 'zod';
+import { readJson } from '../json-body.js';
 import { getPlan } from '../billing/plans.js';
+import { teamsToName, teamThatPays } from '../billing/usage.js';
 import type { Bindings } from '../db/factory.js';
-import type { Store, User } from '../db/store.js';
-import { can } from '../db/teams.js';
+import type { Store } from '../db/store.js';
+import { can, type Team } from '../db/teams.js';
+import { WAIT_FOR_SAME_REQUEST_MS } from '../limits.js';
+import { fieldErrorsOf } from '../request-schemas.js';
 import {
   casMemoryStore,
   MAX_CAS_MEMORY_BLOBS,
@@ -33,6 +38,7 @@ export interface CasR2Bucket {
     value: ArrayBuffer | ArrayBufferView | string,
     options?: Record<string, unknown>,
   ): Promise<unknown>;
+  delete?(key: string): Promise<unknown>;
 }
 
 type Variables = { store: Store; userId: string };
@@ -119,10 +125,11 @@ async function readBoundedBody(
 
 type CasTenantResult =
   | { ok: true; scope: string; userId: string; teamId?: string; planId: string }
-  | { ok: false; status: 403; error: string };
+  | { ok: false; status: 400 | 403; error: string; reason?: string; teams?: unknown };
 
 /**
- * Resolves the tenant scope (`teamId ?? user.id`) and billing context for CAS storage keys.
+ * Resolves the tenant scope (`teamId ?? user.id`) for CAS storage keys, and for a write the team
+ * that pays, like `POST /v1/run` does. The scope of a request without a team is always the user.
  * Fails closed with 403 when `?teamId=` is specified for a team the caller does not
  * belong to, or when a write is attempted by a read-only team `viewer`.
  */
@@ -158,17 +165,17 @@ async function resolveCasTenant(
     };
   }
   const user = store ? await store.getUser(userId) : null;
-  const userWithTeam = user as (User & { teamId?: string }) | null;
-  const teamId = userWithTeam?.teamId;
-  const scope = teamId ?? user?.id ?? userId;
-  return {
-    ok: true,
-    scope,
-    userId,
-    teamId,
-    planId: user?.plan ?? 'free',
-  };
+  let paying: Team | undefined;
+  if (requireWrite && user) {
+    const { team, question } = await teamThatPays(store, user, 'Uploads on a paid plan require a team (?teamId=).');
+    if (question) return { ok: false, status: 400, ...question };
+    paying = team;
+  }
+  return { ok: true, scope: userId, userId, teamId: paying?.id, planId: paying?.plan ?? user?.plan ?? 'free' };
 }
+
+const refuse = (c: Context, { status, error, reason, teams }: CasTenantResult & { ok: false }) =>
+  c.json({ error, reason, teams }, status);
 
 /** Resolves the R2 bucket binding if configured. */
 function getCasBucket(env: Bindings | undefined): CasR2Bucket | undefined {
@@ -190,15 +197,17 @@ async function sha256Hex(buf: ArrayBuffer): Promise<string> {
 
 export const casRoutes = new Hono<{ Bindings: Bindings; Variables: Variables }>();
 
+/** What the contract has. The route says itself what is wrong with the hashes. */
+export const casCheckSchema = z.strictObject({ hashes: z.array(z.string()) });
+
 // POST /v1/cas/check — batch check which SHA-256 blobs already exist.
 casRoutes.post('/check', async (c) => {
-  let body: { hashes?: unknown };
-  try {
-    body = (await c.req.json()) as { hashes?: unknown };
-  } catch {
-    return c.json({ error: 'Invalid JSON body' }, 400);
-  }
+  const body = (await readJson(c.req)) as { hashes?: unknown } | null;
 
+  const { error } = casCheckSchema.safeParse(body);
+  if (error?.issues.some(({ code }) => code === 'unrecognized_keys')) {
+    return c.json({ error: 'Invalid request', details: fieldErrorsOf(error) }, 400);
+  }
   if (!body || !Array.isArray(body.hashes)) {
     return c.json({ error: 'Invalid request: hashes must be an array of SHA-256 hex strings' }, 400);
   }
@@ -222,7 +231,7 @@ casRoutes.post('/check', async (c) => {
   }
 
   const tenant = await resolveCasTenant(c, false);
-  if (!tenant.ok) return c.json({ error: tenant.error }, tenant.status);
+  if (!tenant.ok) return refuse(c, tenant);
 
   const { scope } = tenant;
   const bucket = getCasBucket(c.env);
@@ -280,7 +289,7 @@ casRoutes.put('/blobs/:sha256', async (c) => {
   }
 
   const tenant = await resolveCasTenant(c, true);
-  if (!tenant.ok) return c.json({ error: tenant.error }, tenant.status);
+  if (!tenant.ok) return refuse(c, tenant);
 
   const { scope, userId, teamId, planId } = tenant;
   const key = casObjectKey(scope, sha256);
@@ -291,32 +300,37 @@ casRoutes.put('/blobs/:sha256', async (c) => {
     return c.json({ error: 'Account erasure is in progress' }, 409);
   }
 
-  let alreadyExists = false;
-  if (bucket) {
-    const headObj =
-      typeof bucket.head === 'function' ? await bucket.head(key) : await bucket.get(key);
-    alreadyExists = headObj !== null && headObj !== undefined;
-  } else {
-    alreadyExists = casMemoryStore.has(key);
-  }
+  const isStored = async (): Promise<boolean> => {
+    if (!bucket) return casMemoryStore.has(key);
+    return Boolean(typeof bucket.head === 'function' ? await bucket.head(key) : await bucket.get(key));
+  };
+  /** The last screenshot of the month may have gone to another upload of this image, which is storing it right now. */
+  const isBeingStored = async (): Promise<boolean> => {
+    for (const pause of WAIT_FOR_SAME_REQUEST_MS) {
+      await new Promise((done) => setTimeout(done, pause));
+      if (await isStored()) return true;
+    }
+    return false;
+  };
+  let alreadyExists = await isStored();
 
   // Pre-check monthly screenshot quota BEFORE buffering up to 25 MB of upload body.
   const plan = getPlan(planId);
   const screenshotLimit = plan.limits.screenshotsPerMonth;
   const month = currentMonth();
   const meterTeam = Boolean(teamId && plan.id !== 'free');
+  const overLimit = async () => {
+    const { hint, teams } = teamId ? { hint: '', teams: undefined } : await teamsToName(store, userId, '');
+    const reason = `Monthly screenshot limit reached (${screenshotLimit} on the ${plan.name} plan).`;
+    return c.json({ error: reason + hint, reason, limit: screenshotLimit, teams }, 402);
+  };
   if (!alreadyExists && store && screenshotLimit !== null) {
     const currentCount = meterTeam
       ? (await store.getTeamUsage(teamId!, month)).screenshotsCount
       : (await store.getUsage(userId, month)).screenshotsCount;
     if (currentCount >= screenshotLimit) {
-      return c.json(
-        {
-          error: `Monthly screenshot limit reached (${screenshotLimit} on the ${plan.name} plan).`,
-          limit: screenshotLimit,
-        },
-        402,
-      );
+      alreadyExists = await isBeingStored();
+      if (!alreadyExists) return overLimit();
     }
   }
 
@@ -338,52 +352,74 @@ casRoutes.put('/blobs/:sha256', async (c) => {
     return c.json({ error: 'SHA-256 digest mismatch' }, 400);
   }
 
-  if (!alreadyExists && store) {
-    if (screenshotLimit !== null) {
-      const reserved = meterTeam
-        ? await store.tryReserveTeamScreenshots(teamId!, month, screenshotLimit, 1)
-        : await store.tryReserveScreenshots(userId, month, screenshotLimit, 1);
-      if (!reserved) {
-        return c.json(
-          {
-            error: `Monthly screenshot limit reached (${screenshotLimit} on the ${plan.name} plan).`,
-            limit: screenshotLimit,
-          },
-          402,
-        );
+  const answer = { sha256, sizeBytes: buf.byteLength, key };
+
+  /** Counts an upload, or with -1 gives it back. */
+  const count = async (screenshots: 1 | -1) => {
+    if (meterTeam) await store.incrementTeamUsage(teamId!, month, 0, screenshots);
+    else await store.incrementUsage(userId, month, 0, screenshots);
+  };
+  let counted = false;
+  let sharedOut = false;
+  const giveBack = async () => {
+    if (counted) await count(-1);
+    if (sharedOut) await store.addTeamMemberUsage(teamId!, userId, month, 0, -1);
+  };
+  // Of two uploads of one new image at the same time, only one is stored and counted.
+  let stored = true;
+  try {
+    if (!alreadyExists && store) {
+      if (screenshotLimit !== null) {
+        const reserved = meterTeam
+          ? await store.tryReserveTeamScreenshots(teamId!, month, screenshotLimit, 1)
+          : await store.tryReserveScreenshots(userId, month, screenshotLimit, 1);
+        if (!reserved) {
+          return (await isBeingStored()) ? c.json(answer, 201) : overLimit();
+        }
+      } else {
+        await count(1);
       }
-    } else if (meterTeam) {
-      await store.incrementTeamUsage(teamId!, month, 0, 1);
+      counted = true;
+      if (meterTeam) await store.addTeamMemberUsage(teamId!, userId, month, 0, 1);
+      sharedOut = meterTeam;
+    }
+
+    if (bucket) {
+      const object = await bucket.put(key, buf, {
+        onlyIf: new Headers({ 'If-None-Match': '*' }),
+        httpMetadata: {
+          contentType: 'image/png',
+          cacheControl: 'private, max-age=31536000, immutable',
+        },
+      });
+      stored = object !== null;
     } else {
-      await store.incrementUsage(userId, month, 0, 1);
-    }
-  }
-
-  if (bucket) {
-    await bucket.put(key, buf, {
-      httpMetadata: {
-        contentType: 'image/png',
-        cacheControl: 'private, max-age=31536000, immutable',
-      },
-    });
-  } else {
-    if (!casMemoryStore.has(key) && casMemoryStore.size >= MAX_CAS_MEMORY_BLOBS) {
-      const oldestKey = casMemoryStore.keys().next().value;
-      if (oldestKey !== undefined) {
-        casMemoryStore.delete(oldestKey);
+      stored = !casMemoryStore.has(key);
+      if (!casMemoryStore.has(key) && casMemoryStore.size >= MAX_CAS_MEMORY_BLOBS) {
+        const oldestKey = casMemoryStore.keys().next().value;
+        if (oldestKey !== undefined) {
+          casMemoryStore.delete(oldestKey);
+        }
       }
+      casMemoryStore.set(key, new Uint8Array(buf));
     }
-    casMemoryStore.set(key, new Uint8Array(buf));
+  } catch (err) {
+    // Nothing was stored, so nothing is used up.
+    await giveBack();
+    throw err;
   }
+  // The team or account may have been deleted while this was uploaded, with everything that was stored by then. If this
+  // cannot be found out, a later cron tick looks once more.
+  const isGone = async () => Boolean(store && (teamId && scope === teamId ? !(await store.getTeam(teamId)) : await store.accountWritesClosed(userId)));
+  if (await isGone().catch(() => false)) {
+    // Its usage was deleted with it, so there is nothing to give back.
+    if (bucket) await bucket.delete?.(key);
+    else casMemoryStore.delete(key);
+    return teamId && scope === teamId ? c.json({ error: 'The team was deleted' }, 404) : c.json({ error: 'Account erasure is in progress' }, 409);
+  }
+  if (!stored) await giveBack();
 
-  return c.json(
-    {
-      sha256,
-      sizeBytes: buf.byteLength,
-      key,
-    },
-    201,
-  );
+  return c.json(answer, 201);
 });
 
 // GET /v1/cas/blobs/:sha256 — fetch a CAS PNG blob.
@@ -394,7 +430,7 @@ casRoutes.get('/blobs/:sha256', async (c) => {
   }
 
   const tenant = await resolveCasTenant(c, false);
-  if (!tenant.ok) return c.json({ error: tenant.error }, tenant.status);
+  if (!tenant.ok) return refuse(c, tenant);
 
   const sha256 = sha256Param.toLowerCase();
   const key = casObjectKey(tenant.scope, sha256);

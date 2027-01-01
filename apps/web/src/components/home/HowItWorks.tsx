@@ -1,4 +1,3 @@
-import type { ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import home from '../../assets/sample/baseline-home.webp'
 import checkout from '../../assets/sample/baseline-checkout.webp'
@@ -15,29 +14,14 @@ const BASELINES = [
   { route: '/delivery', src: delivery, alt: 'Delivery page with prices and times' },
 ]
 
-function Step({ n, title, text, children }: { n: number; title: string; text: ReactNode; children: ReactNode }) {
-  return (
-    <li className="fg-step">
-      <div className="fg-step-text">
-        <h3>
-          <span aria-hidden="true">{n}</span>
-          {title}
-        </h3>
-        {text}
-      </div>
-      {children}
-    </li>
-  )
-}
-
 export function HowItWorks() {
   return (
-    <section className="fg-section" id="how-it-works">
+    <section className="fg-section fg-section-sheet" id="how-it-works">
       <div className="fg-shell">
         <h2>You approve how it looks. Frontguard tells you when that changes.</h2>
         <p className="fg-lead">
-          Here is one real run. The app is a small record shop, and someone just renamed a color in
-          its stylesheet.
+          The strip above is one real run. The app is a small record shop, and someone just renamed a
+          color in its stylesheet. This is how you get there.
         </p>
         {NPM_IS_BEHIND && (
           <p className="fg-note">
@@ -58,47 +42,31 @@ export function HowItWorks() {
         )}
 
         <ol className="fg-steps">
-          <Step
-            n={1}
-            title="Set it up"
-            text={
-              <>
-                <p>
-                  The first command writes a config file and a GitHub Actions workflow. The second
-                  gets the browser that takes the pictures.
-                </p>
-                <Command>npx -p @frontguard/cli frontguard init --ci</Command>
-                <Command>npx -p @frontguard/cli playwright install chromium</Command>
-                <p>
-                  Then list the pages you care about, or let Frontguard follow the links in your app.
-                  Here is the record shop’s config.
-                </p>
-              </>
-            }
-          >
+          <li className="fg-step">
+            <h3>Set it up</h3>
+            <p>
+              The first command writes a config file and a GitHub Actions workflow. The second gets the
+              browser that takes the pictures.
+            </p>
+            <Command>npx -p @frontguard/cli frontguard init --ci</Command>
+            <Command>npx -p @frontguard/cli playwright install chromium</Command>
+            <p>Then list your pages, or let Frontguard follow the links in your app.</p>
             <CodeBlock title="frontguard.config.ts" code={SAMPLE_CONFIG} />
-          </Step>
+          </li>
 
-          <Step
-            n={2}
-            title="Save the version you approve"
-            text={
-              <>
-                <p>
-                  Start your app in another terminal. Frontguard opens it at the{' '}
-                  <code>baseUrl</code> in your config and takes a picture of every page at every
-                  width.
-                </p>
-                <Command>npx -p @frontguard/cli frontguard update-baselines --confirm-baselines</Command>
-                <p>
-                  These pictures are your baselines. They go on a separate git branch, out of your
-                  code’s history. Push it and CI can use them too.
-                </p>
-                <Command>git push origin frontguard-baselines</Command>
-              </>
-            }
-          >
-            <div className="fg-baselines">
+          <li className="fg-step">
+            <h3>Save the version you approve</h3>
+            <p>
+              Start your app in another terminal. Frontguard opens it at the <code>baseUrl</code> in your
+              config and takes a picture of every page at every width.
+            </p>
+            <Command>npx -p @frontguard/cli frontguard update-baselines --confirm-baselines</Command>
+            <p>
+              These pictures are your baselines. They go on a separate git branch, out of your code’s
+              history. Push it and CI can use them too.
+            </p>
+            <Command>git push origin frontguard-baselines</Command>
+            <div className="film fg-baselines">
               {BASELINES.map((page) => (
                 <figure key={page.route}>
                   <img src={page.src} alt={page.alt} width={390} height={1092} loading="lazy" />
@@ -106,63 +74,54 @@ export function HowItWorks() {
                 </figure>
               ))}
             </div>
-          </Step>
+          </li>
 
-          <Step
-            n={3}
-            title="Run it on every change"
-            text={
-              <>
-                <p>Same pages, new code.</p>
-                <Command>npx -p @frontguard/cli frontguard run</Command>
-                <p>Every page gets a mark at every width.</p>
-                <ul className="fg-marks fg-plain-list">
-                  <li>
-                    <span className="t-green" aria-hidden="true">
-                      ✓
-                    </span>
-                    It looks the way you approved it.
-                  </li>
-                  <li>
-                    <span className="t-yellow" aria-hidden="true">
-                      ⚠
-                    </span>
-                    It changed a little, within your limit. The run still passes.
-                  </li>
-                  <li>
-                    <span className="t-red" aria-hidden="true">
-                      ✘
-                    </span>
-                    Something visibly changed. The run fails.
-                  </li>
-                  <li>
-                    <span className="t-blue" aria-hidden="true">
-                      ★
-                    </span>
-                    It is a new page, so there is nothing to compare it with. The run fails until you
-                    approve it.
-                  </li>
-                </ul>
-              </>
-            }
-          >
+          <li className="fg-step fg-step-wide">
+            <div>
+              <h3>Run it on every change</h3>
+              <p>Same pages, new code. Every page gets a mark at every width.</p>
+              <Command>npx -p @frontguard/cli frontguard run</Command>
+              <ul className="fg-marks fg-plain-list">
+                <li>
+                  <span className="t-green" aria-hidden="true">
+                    ✓
+                  </span>
+                  It looks the way you approved it.
+                </li>
+                <li>
+                  <span className="t-yellow" aria-hidden="true">
+                    ⚠
+                  </span>
+                  It changed, but not enough to fail the run.
+                </li>
+                <li>
+                  <span className="t-red" aria-hidden="true">
+                    ✘
+                  </span>
+                  Something visibly changed. The run fails.
+                </li>
+                <li>
+                  <span className="t-blue" aria-hidden="true">
+                    ★
+                  </span>
+                  It is a new page, so there is nothing to compare it with. The run fails until you
+                  approve it.
+                </li>
+              </ul>
+            </div>
             <Terminal title="frontguard run" note={`Frontguard ${SAMPLE_VERSION}`} lines={SAMPLE_RUN} />
-          </Step>
+          </li>
 
-          <Step
-            n={4}
-            title="Look, then decide"
-            text={
-              <>
-                <p>
-                  Open the report and compare both versions. If the change is a mistake, fix it and
-                  run again. If it is right, save it as the new baseline.
-                </p>
-                <Command>npx -p @frontguard/cli frontguard review --confirm-baselines</Command>
-              </>
-            }
-          >
-            <a href="/sample-report/index.html" className="fg-report-shot">
+          <li className="fg-step fg-step-wide fg-step-report">
+            <div>
+              <h3>Look, then decide</h3>
+              <p>
+                Open the report and compare both versions. If the change is a mistake, fix it and run
+                again. If it is right, save it as the new baseline.
+              </p>
+              <Command>npx -p @frontguard/cli frontguard review --confirm-baselines</Command>
+            </div>
+            <a href="/sample-report/" className="fg-report-shot">
               <picture>
                 <source media="(max-width: 700px)" srcSet={reportPhone} width={390} height={760} />
                 <img
@@ -174,11 +133,11 @@ export function HowItWorks() {
                 />
               </picture>
               <span className="fg-report-bar">
-                This is the report from that run. Click around in it.
-                <span className="fg-btn fg-btn-main">Open the report</span>
+                This is the report from that run. Open it and click around.
+                <span className="fg-btn">Open the report</span>
               </span>
             </a>
-          </Step>
+          </li>
         </ol>
       </div>
     </section>

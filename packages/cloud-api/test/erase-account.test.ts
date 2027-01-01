@@ -10,6 +10,7 @@ import { migrate } from '../src/db/migrate.js';
 import { createSqliteD1 } from './helpers/sqlite-d1.js';
 import { MemoryScreenshotStore, screenshotKey } from '../src/storage/screenshots.js';
 import { persistScreenshots } from '../src/storage/persist-screenshots.js';
+import { reopenAbandonedErasures } from '../src/deletions.js';
 import { app } from '../src/index.js';
 import { getMemoryStore, resetMemoryStore } from '../src/db/factory.js';
 import { getMemoryScreenshotStore, resetMemoryScreenshotStore } from '../src/storage/screenshots.js';
@@ -231,6 +232,123 @@ async function openStore(kind: 'sqlite' | 'memory'): Promise<Store> {
   return new D1Store(db);
 }
 
+describe('eraseAccount — what belongs to a team', () => {
+  const at = '2026-01-01T00:00:00Z';
+
+  /** Ann owned the team first, Cleo owns it too, Bob is a member. Everything is Bob's, and one more project is of his own team. */
+  async function seedTeam(store: Store, blobs: MemoryScreenshotStore, plan = 'business') {
+    for (const id of ['ann', 'bob', 'cleo']) await store.createUser({ id, email: `${id}@example.com`, plan: 'business', createdAt: at });
+    await store.createTeam({ id: 't', name: 'Acme', plan, createdAt: at }, 'ann');
+    await store.addMember({ teamId: 't', userId: 'cleo', role: 'owner', createdAt: '2026-01-02T00:00:00Z' });
+    await store.addMember({ teamId: 't', userId: 'bob', role: 'member', createdAt: at });
+    await store.createProject({ id: 'p', teamId: 't', name: 'shop', createdAt: at });
+    await store.createTeam({ id: 'own', name: 'Bob', plan, createdAt: at }, 'bob');
+    await store.createProject({ id: 'mine', teamId: 'own', name: 'mine', createdAt: at });
+    const monitor = { url: 'https://example.com', routes: ['/'], viewports: [1440], intervalMinutes: 60, alertThreshold: 0.05, enabled: true, createdAt: at };
+    await store.createMonitor({ ...monitor, id: 'watch', userId: 'bob', name: 'Shop', projectId: 'p', alerts: { slack: 'https://hooks.example.com/x', email: ['Bob@example.com', 'ops@example.com'] } });
+    await store.createMonitor({ ...monitor, id: 'private', userId: 'bob', name: 'Private' });
+    for (const [id, options, origin] of [
+      ['shop', { projectId: 'p', baselinesApproved: true }, { idempotencyKey: 'once' }], ['check', {}, { monitorId: 'watch' }], ['waiting', { projectId: 'p', status: 'queued' }, {}],
+      ['own', { projectId: 'mine' }, {}], ['alone', {}, {}], ['private', {}, { monitorId: 'private' }],
+    ] as const) {
+      await store.createRun({ ...makeRun(id, 'report'), ...options }, 'bob', undefined, origin);
+      const r2Key = screenshotKey('bob', id, 'baseline', '/', 1440, 'chromium');
+      await blobs.put(r2Key, PNG);
+      await store.addScreenshot({ id: `shot-${id}`, runId: id, route: '/', viewport: 1440, browser: 'chromium', type: 'baseline', r2Key, createdAt: at });
+    }
+    await store.addMonitorRun({ id: 'c1', monitorId: 'watch', userId: 'bob', runId: 'check', status: 'passed', regressionsCount: 0, attempts: 1, createdAt: at });
+    for (const scope of ['p', 'https://example.com']) await store.createMask({ id: `mask-${scope}`, userId: 'bob', route: '/', viewport: 1440, x: 0, y: 0, width: 1, height: 1, createdAt: at, scope });
+    for (const [id, user] of [['his', 'bob'], ['hers', 'ann']] as const) {
+      const r2Key = `${user}/shop/attachments/${id}`;
+      await blobs.put(r2Key, PNG);
+      await store.addAttachment({ id, runId: 'shop', kind: 'other', name: id, r2Key, createdAt: at });
+    }
+  }
+  const left = async (store: Store) => {
+    const runs = await Promise.all(['shop', 'check', 'waiting', 'own', 'alone', 'private'].map(async (id) => [id, await store.getRunOwner(id)]));
+    return Object.fromEntries(runs.filter(([, owner]) => owner));
+  };
+
+  it.each(['sqlite', 'memory'] as const)('goes over to the owner who joined first (%s)', async (kind) => {
+    const store = await openStore(kind);
+    const blobs = new MemoryScreenshotStore();
+    await seedTeam(store, blobs);
+    expect(await store.eraseAccount('bob', blobs)).toEqual({ erased: true, userId: 'bob', runs: 4, baselines: 4, reports: 4 });
+    expect(await left(store)).toEqual({ shop: 'ann', check: 'ann' });
+    expect((await store.listProjectBaselineScreenshots('p', 'ann')).map((shot) => shot.runId)).toEqual(['shop']);
+    expect(await store.getRunByIdempotencyKey('ann', 'once')).toBeNull();
+    // The images stay where they are. What the person uploaded goes.
+    for (const id of ['shop', 'check']) expect(await blobs.get(screenshotKey('bob', id, 'baseline', '/', 1440, 'chromium'))).toEqual(PNG);
+    expect((await store.listAttachments('shop')).map(({ id }) => id)).toEqual(['hers']);
+    expect(blobs.size()).toBe(3);
+    expect(await store.getMonitor('private')).toBeNull();
+    expect(await store.getMonitor('watch')).toMatchObject({ userId: 'ann', enabled: true, alerts: { slack: 'https://hooks.example.com/x', email: ['ops@example.com'] } });
+    expect(await store.listMonitorRuns('watch')).toEqual([expect.objectContaining({ userId: 'ann', runId: 'check' })]);
+    expect((await store.listMasks('ann')).map((mask) => mask.scope)).toEqual(['p']);
+    expect(await store.listMasks('bob')).toEqual([]);
+  });
+
+  it.each(['sqlite', 'memory'] as const)('is deleted with its images later, also when it changed hands twice (%s)', async (kind) => {
+    const store = await openStore(kind);
+    const blobs = new MemoryScreenshotStore();
+    await seedTeam(store, blobs);
+    await store.eraseAccount('bob', blobs);
+    expect(await store.eraseAccount('ann', blobs)).toMatchObject({ erased: true, runs: 0 });
+    expect(await left(store)).toEqual({ shop: 'cleo', check: 'cleo' });
+    expect(blobs.size()).toBe(2);
+    // Now she is alone in the team, so it goes with her.
+    expect(await store.eraseAccount('cleo', blobs)).toMatchObject({ erased: true, runs: 2 });
+    expect(await left(store)).toEqual({});
+    expect(blobs.size()).toBe(0);
+  });
+
+  it.each(['sqlite', 'memory'] as const)('tells the new owner of a monitor that told only the person, and the team can read it (%s)', async (kind) => {
+    const alertsAfter = async (alerts: object | undefined, heirEmail?: string) => {
+      const store = await openStore(kind);
+      const blobs = new MemoryScreenshotStore();
+      await seedTeam(store, blobs);
+      await store.updateMonitor('watch', { alerts } as never);
+      if (heirEmail !== undefined) await store.updateUserIdentity('ann', { email: heirEmail });
+      await store.setAlertState({ monitorId: 'watch', told: { channels: { 'email:bob@example.com': 'k', 'email:ops@example.com': 'k' }, incidents: [] } });
+      await store.eraseAccount('bob', blobs);
+      expect((await store.getAlertState('watch'))!.told).toEqual({ channels: { 'email:ops@example.com': 'k' }, incidents: [] });
+      const activity = (await store.listActivity('t')).filter(({ action }) => action === 'monitor.taken_over');
+      expect(activity).toMatchObject([{ teamId: 't', userId: 'ann', target: 'watch', metadata: '{"name":"Shop"}' }]);
+      return (await store.getMonitor('watch'))!.alerts;
+    };
+    expect(await alertsAfter({ email: ['Bob@example.com'] })).toEqual({ email: ['ann@example.com'] });
+    expect(await alertsAfter({ email: ['bob@example.com', 'ops@example.com'] })).toEqual({ email: ['ops@example.com'] });
+    expect(await alertsAfter({ email: ['bob@example.com'], pagerduty: 'key' })).toEqual({ pagerduty: 'key' });
+    expect(await alertsAfter({ email: ['bob@example.com'] }, '')).toEqual({});
+    // Nobody was told before, and nobody starts to get mail.
+    expect(await alertsAfter({ email: [] })).toEqual({});
+    expect(await alertsAfter(undefined)).toBeUndefined();
+  });
+
+  it.each(['sqlite', 'memory'] as const)('makes nobody pay for a monitor who did not before (%s)', async (kind) => {
+    const store = await openStore(kind);
+    const blobs = new MemoryScreenshotStore();
+    await seedTeam(store, blobs, 'free');
+    await store.eraseAccount('bob', blobs);
+    expect(await store.getMonitor('watch')).toMatchObject({ userId: 'ann', enabled: false });
+  });
+
+  it.each(['sqlite', 'memory'] as const)('stays when the person left the team before, or only the owner changes (%s)', async (kind) => {
+    const store = await openStore(kind);
+    const blobs = new MemoryScreenshotStore();
+    await seedTeam(store, blobs);
+    const baselines = async () => (await store.listProjectBaselineScreenshots('p', 'cleo')).map((shot) => shot.runId);
+    await store.removeMember('t', 'bob');
+    expect(await baselines()).toEqual(['shop']);
+    await store.updateMemberRole('t', 'ann', 'member');
+    expect(await baselines()).toEqual(['shop']);
+    await store.eraseAccount('bob', blobs);
+    expect(await baselines()).toEqual(['shop']);
+    expect(await store.getRunOwner('shop')).toBe('cleo');
+    expect(await store.getMonitor('watch')).toMatchObject({ userId: 'cleo' });
+  });
+});
+
 describe('eraseAccount — refusal', () => {
   it.each(['sqlite', 'memory'] as const)(
     'keeps the %s account when blob deletion fails',
@@ -239,7 +357,7 @@ describe('eraseAccount — refusal', () => {
       const blobs = new MemoryScreenshotStore();
       await seedFixture(store, blobs);
       const key = screenshotKey('fixture-a', 'run-a', 'baseline', '/', 1440, 'chromium');
-      blobs.deleteRun = async () => {
+      blobs.deletePrefix = async () => {
         throw new Error('object store unavailable');
       };
       const result = await store.eraseAccount('fixture-a', blobs);
@@ -295,7 +413,8 @@ describe('eraseAccount — refusal', () => {
     const erasing = store.eraseAccount('fixture-a', blobs);
     releasePut();
     const [count, result] = await Promise.all([pending, erasing]);
-    expect(count).toBe(1);
+    // The erasure has its turn after the put and before the row, so the image is not kept.
+    expect([count, await store.listScreenshots('run-a')]).toEqual([0, []]);
     expect(result.erased).toBe(true);
     expect(blobs.size()).toBe(0);
     expect(await store.getUser('fixture-a')).toBeNull();
@@ -494,4 +613,19 @@ describe('erasure races a finished run', () => {
       expect(await store.listBackgroundFailures({ sourceId: 'run-fail' })).toEqual([]);
     },
   );
+});
+
+// R-1352
+describe.each(['sqlite', 'memory'] as const)('an erasure that ended without an answer (%s)', (kind) => {
+  it('leaves the account closed for an hour at most, and an erased one for good', async () => {
+    const store = await openStore(kind);
+    for (const id of ['stuck', 'gone']) await store.createUser({ id, plan: 'free', createdAt: '2026-01-01T00:00:00Z' });
+    await store.closeAccountWrites('stuck');
+    expect((await store.eraseAccount('gone')).erased).toBe(true);
+    const closed = async () => [await store.accountWritesClosed('stuck'), await store.accountWritesClosed('gone')];
+    await reopenAbandonedErasures(store, new Date(Date.now() + 59 * 60_000));
+    expect(await closed()).toEqual([true, true]);
+    await reopenAbandonedErasures(store, new Date(Date.now() + 61 * 60_000));
+    expect(await closed()).toEqual([false, true]);
+  });
 });

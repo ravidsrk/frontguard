@@ -9,11 +9,11 @@
 # treat this as documentation + a paste-ready source for the console UI.
 
 name: Frontguard
-slug: frontguard
+slug: frontguard # the same as VERCEL_INTEGRATION_SLUG in the Worker
 tagline: AI-powered visual regression testing for every preview deployment.
 description: |
   Frontguard runs visual regression checks against every Vercel preview
-  deployment and posts a pass/fail summary back to the linked pull request.
+  deployment. The results are in the Frontguard dashboard.
   Custom domains, branch aliases, and `*.vercel.app` preview URLs are all
   supported once the integration is installed on a team or project.
 
@@ -64,4 +64,4 @@ permissions:
 permissions_not_used:
   - "Read or modify source code, env vars, or build settings."
   - "Trigger or roll back deployments."
-  - "Touch production deployments — only `target=null` (preview) is processed."
+  - "Touch production deployments — only `target=null` (preview) is processed, never production or staging."

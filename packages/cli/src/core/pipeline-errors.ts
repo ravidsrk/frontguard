@@ -1,12 +1,18 @@
 /** Problems that stop a run before any page is checked. */
 
 import { approveInCiUrl } from '../utils/approve.js';
-import { CLI_COMMAND } from '../utils/text.js';
+import { CLI_COMMAND, withoutColors } from '../utils/text.js';
 
 /** The setup is wrong or incomplete. The message says how to fix it, so no stack trace is needed. */
 export class SetupError extends Error {
-  /** Lazily loaded commands bring their own copy of this class, where `instanceof` does not work. */
   readonly isSetup = true;
+
+  /** Files that are loaded on demand bring their own copy of this class, so the mark counts and not the copy. */
+  static [Symbol.hasInstance](error: unknown): boolean {
+    // `this` can be one of the more exact classes below.
+    if (this !== SetupError) return Function.prototype[Symbol.hasInstance].call(this, error);
+    return typeof error === 'object' && error !== null && 'isSetup' in error;
+  }
 }
 
 /**
@@ -46,30 +52,59 @@ export class MissingBrowserError extends SetupError {
   }
 }
 
+/** The search for pages failed. Only `/` would be checked then, and nobody would hear of the rest. */
+export function pagesNotFound(cause: unknown): SetupError {
+  if (cause instanceof SetupError) return cause;
+  const why = cause instanceof Error ? cause.message : String(cause);
+  return new SetupError(`The pages could not be found, so nothing was checked. ${withoutColors(why)}`, { cause });
+}
+
 /** Thrown in CI when nobody has pushed the branch with the baselines yet. */
 export class MissingBaselinesError extends SetupError {
-  constructor(branch: string) {
+  constructor(branch: string, remote: string) {
     super(
       'This repository has no baselines yet, so there is nothing to compare with.\n' +
         `Make them in CI, so that they come from the system that checks them. Here is how: ${approveInCiUrl()}\n` +
         'If your computer runs the same system, you can also save them there and push them:\n' +
-        `${CLI_COMMAND} update-baselines --confirm-baselines\ngit push origin ${branch}`,
+        `${CLI_COMMAND} update-baselines --confirm-baselines\ngit push ${remote} ${branch}`,
     );
     this.name = 'MissingBaselinesError';
   }
 }
 
-/** Baselines saved here and on origin since the last push. Origin would refuse any more from here. */
+/** Baselines saved here and on the remote since the last push. The remote would refuse any more from here. */
 export class DivergedBaselinesError extends SetupError {
-  constructor(branch: string) {
+  constructor(branch: string, remote: string) {
     super(
-      `Your baselines have diverged from origin/${branch}: both sides have some that the other one misses.\n` +
-        'To go on from the ones on origin, run the line below. It drops the baselines you saved but did not push, so save those again afterwards:\n' +
-        `git branch -f ${branch} origin/${branch}`,
+      `Your baselines have diverged from ${remote}/${branch}: both sides have some that the other one misses.\n` +
+        `To go on from the ones on ${remote}, run the line below. It drops the baselines you saved but did not push, so save those again afterwards:\n` +
+        `git branch -f ${branch} ${remote}/${branch}`,
     );
     this.name = 'DivergedBaselinesError';
   }
 }
+
+/** The remote has baselines that this clone does not have. New ones that do not go on from those could never be shared. */
+export class UnfetchedBaselinesError extends SetupError {
+  constructor(branch: string, remote: string) {
+    super(`${remote}/${branch} has baselines that this clone does not have yet. Get them, and then run the same command again:\n${fetchBaselines(branch, remote)}`);
+    this.name = 'UnfetchedBaselinesError';
+  }
+}
+
+/** The remote did not answer, and there are no baselines here. */
+export class UnknownBaselinesError extends SetupError {
+  constructor(branch: string, remote: string, problem: string) {
+    super(
+      `Could not check ${remote}/${branch}, so it is not known whether this project has baselines: ${problem}.\n` +
+        `Check your connection and your access to ${remote}. To get the baselines by yourself, which may take longer:\n${fetchBaselines(branch, remote)}`,
+    );
+    this.name = 'UnknownBaselinesError';
+  }
+}
+
+/** Gets the baselines of the remote in every kind of clone. `git fetch` alone leaves them out in a clone of one branch. */
+const fetchBaselines = (branch: string, remote: string): string => `git fetch ${remote} +refs/heads/${branch}:refs/remotes/${remote}/${branch}`;
 
 /** True when the system stopped a browser to free memory. That is exit code 137, but a port or a page can have a 137 too. */
 export function isOutOfMemoryError(err: unknown): boolean {

@@ -66,6 +66,9 @@ function shot(route: string, current: string, fingerprint?: RendererFingerprint)
   };
 }
 
+/** A page that could not be captured. */
+const failedShot = (route: string): ReviewShot => ({ route, viewport: 800, browser: 'chromium', status: 'error' });
+
 describe('frontguard review', () => {
   let repoDir: string;
   let reportDir: string;
@@ -193,6 +196,18 @@ describe('frontguard review', () => {
     expect(await stored('/a')).toBeNull();
   });
 
+  it('a filter knows a page by its path in the config, which can hold a token, too', async () => {
+    writeManifest([shot('/b', place('b', pngBytes('png-b')))]);
+    const out = await runReview({
+      cwd: repoDir,
+      reportDir,
+      confirmBaselines: true,
+      filter: '/b?token=abc',
+      config: { ...baseConfig(reportDir), routes: ['/', '/b?token=abc'] },
+    });
+    expect(out.written).toEqual(['/b']);
+  });
+
   it('copies a CI png byte for byte and refuses a fingerprint mismatch', async () => {
     const png = pngBytes('ci-png-bytes');
     await writeCiReport(reportDir, '/pricing', png);
@@ -267,7 +282,7 @@ describe('frontguard review', () => {
         },
       },
     );
-    writeManifest([shot('/pricing', place('pricing', next))]);
+    writeManifest([{ ...shot('/pricing', place('pricing', next)), baseline: place('pricing_baseline', previous) }]);
 
     const out = await runReview({
       cwd: repoDir,
@@ -353,7 +368,7 @@ describe('frontguard review', () => {
       expect((await review(colleague)).written).toEqual([]);
       inside(colleague, 'push', '--quiet', 'origin', 'frontguard-baselines');
 
-      writeManifest([shot('/b', place('b', pngBytes('b-2')))]);
+      writeManifest([{ ...shot('/b', place('b', pngBytes('b-2'))), baseline: place('b-1', pngBytes('b-1')) }]);
       const out = await review(colleague);
       expect(out.audits[0]).toContain(`old=${sha256(pngBytes('b-1'))}`);
       inside(colleague, 'push', '--quiet', 'origin', 'frontguard-baselines');
@@ -361,7 +376,7 @@ describe('frontguard review', () => {
       expect(await stored('/b', colleague)).toEqual(pngBytes('b-2'));
 
       // Now both have saved something. The other one hears about it before any question.
-      writeManifest([shot('/a', place('a', pngBytes('a-2')))]);
+      writeManifest([{ ...shot('/a', place('a', pngBytes('a-2'))), baseline: place('a-1', pngBytes('a-1')) }]);
       expect((await review(repoDir)).exitCode).toBe(0);
       git('fetch', '--quiet', 'origin');
       const ask = vi.fn();
@@ -395,14 +410,27 @@ describe('frontguard review', () => {
       writeFileSync(join(repoDir, 'frontguard-report', 'review.json'), JSON.stringify({ shots: [shot('/live', 'images/live.png')] }));
       expect(await reviewCli({ all: true, confirmBaselines: true }, buildConfig)).toBe(0);
       expect(await stored('/live')).toEqual(png);
-      expect(stderr.mock.calls.flat().join('\n')).toContain('Accepted 1 shot. Share it with CI:\n    git push origin frontguard-baselines');
+      expect(stderr.mock.calls.flat().join('\n')).toContain('Accepted 1 shot. This repository has no remote yet, so first add one with the name origin.\n  Share it with CI:\n    git push origin frontguard-baselines');
     } finally {
       process.chdir(previous);
       stderr.mockRestore();
     }
   });
 
-  it('does not let a missing shot cancel an accepted one', async () => {
+  it('has nothing to ask about pages that the run did not check', async () => {
+    for (const route of ['/a', '/b']) {
+      writeManifest([shot(route, place(route.slice(1), pngBytes(route)))]);
+      await runReview({ cwd: repoDir, reportDir, all: true, confirmBaselines: true, config: baseConfig(reportDir) });
+    }
+    // `run --routes /a` after both were saved.
+    writeManifest([{ ...shot('/a', 'images/a.png'), status: 'pass' }]);
+    const ask = vi.fn();
+    const out = await runReview({ cwd: repoDir, reportDir, confirmBaselines: true, config: baseConfig(reportDir), ask });
+    expect(out).toMatchObject({ exitCode: 0, message: 'Nothing to review.' });
+    expect(ask).not.toHaveBeenCalled();
+  });
+
+  it('does not let a shot without an image cancel an accepted one', async () => {
     const keep = pngBytes('keep-png');
     const gone = pngBytes('gone-png');
     const goneSha = sha256(gone);
@@ -426,7 +454,7 @@ describe('frontguard review', () => {
         },
       },
     );
-    writeManifest([shot('/keep', place('keep', keep))]);
+    writeManifest([shot('/keep', place('keep', keep)), failedShot('/gone')]);
     const asked: string[] = [];
     const out = await runReview({
       cwd: repoDir,
@@ -440,9 +468,133 @@ describe('frontguard review', () => {
     });
     expect(out.exitCode).toBe(0);
     expect(out.written).toEqual(['/keep']);
-    expect(asked).toEqual(['/keep:regression', '/gone:missing']);
+    // There is nothing to say yes to without a picture.
+    expect(asked).toEqual(['/keep:regression']);
     expect(await stored('/keep')).toEqual(keep);
     expect(await stored('/gone')).toEqual(gone);
+  });
+
+  describe('with a report that is older than the baselines', () => {
+    const [a, b, c] = ['a', 'b', 'c'].map(pngBytes) as [Buffer, Buffer, Buffer];
+    const save = async (route: string, bytes: Buffer): Promise<void> => {
+      writeManifest([{ ...shot(route, place('saved', bytes)), status: 'new' }]);
+      const storage = await compareStorage(repoDir);
+      const before = await storage.readBaseline(route, 800, 'chromium');
+      if (before) writeManifest([{ ...shot(route, place('saved', bytes)), baseline: place('before', before) }]);
+      expect((await runReview({ cwd: repoDir, reportDir, all: true, confirmBaselines: true, config: baseConfig(reportDir) })).written).toEqual([route]);
+    };
+    const row = (route: string, before?: Buffer): ReviewShot => ({
+      ...shot(route, place(`${route.slice(1)}-b`, b)),
+      ...(before ? { baseline: place(`${route.slice(1)}-a`, before) } : { status: 'new' as const }),
+    });
+    const review = (over: Partial<Parameters<typeof runReview>[0]> = {}) =>
+      runReview({ cwd: repoDir, reportDir, all: true, confirmBaselines: true, config: baseConfig(reportDir), ...over });
+
+    // R-919
+    it('says when the pictures of the report are missing', async () => {
+      const said = vi.spyOn(console, 'error').mockImplementation(() => {});
+      await save('/moved', a);
+      writeManifest([{ ...row('/moved', a), baseline: 'images/none.png' }]);
+      const out = await review();
+      const text = said.mock.calls.flat().join('\n');
+      said.mockRestore();
+      expect(out).toMatchObject({ exitCode: 2, written: [] });
+      expect(await stored('/moved')).toEqual(a);
+      expect(text).toMatch(/the pictures are missing from the report folder.*\n.*\/moved @ 800px/);
+      expect(text).not.toContain('does not show the baselines');
+    });
+
+    it('keeps a newer baseline, names the shot, and saves the others', async () => {
+      const said = vi.spyOn(console, 'error').mockImplementation(() => {});
+      await save('/newer', c);
+      await save('/first', c);
+      await save('/same', a);
+      await save('/done', b);
+      writeManifest([row('/newer', a), row('/first'), row('/same', a), row('/done', a), row('/gone', a)]);
+      const out = await review();
+      const text = said.mock.calls.flat().join('\n');
+      said.mockRestore();
+      expect(out).toMatchObject({ exitCode: 0, written: ['/same', '/done', '/gone'] });
+      expect(await stored('/newer')).toEqual(c);
+      expect(await stored('/first')).toEqual(c);
+      expect(await stored('/same')).toEqual(b);
+      expect(text).toContain('/newer @ 800px [chromium]');
+      expect(text).toContain('/first @ 800px [chromium]');
+      expect(text).not.toContain('/same');
+      expect(text).toMatch(/this report does not show the baselines that are saved now.*\n[^]*Run the check again/);
+    });
+
+    it.each([['--all', {}], ['--filter', { filter: '/newer' }], ['--from', { from: true }], ['questions', { all: false, ask: async () => 'accept' as const }]])(
+      'writes nothing when no shot is left, with %s', async (_name, over) => {
+        await save('/newer', c);
+        await writeCiReport(join(repoDir, 'ci'), '/newer', b);
+        const { fingerprint } = JSON.parse(readFileSync(join(repoDir, 'ci', 'review.json'), 'utf8')).shots[0];
+        writeManifest([{ ...row('/newer', a), fingerprint }]);
+        const out = await review(over);
+        expect(out.exitCode).toBe(2);
+        expect(out.message).toContain('Nothing was written');
+        expect(await stored('/newer')).toEqual(c);
+      });
+
+    it('sees a baseline that is saved while a person answers', async () => {
+      await save('/page', a);
+      writeManifest([row('/page', a)]);
+      const out = await review({
+        all: false,
+        ask: async () => {
+          const mine = readFileSync(join(reportDir, 'review.json'));
+          await save('/page', c);
+          writeFileSync(join(reportDir, 'review.json'), mine);
+          return 'accept';
+        },
+      });
+      expect(out.exitCode).toBe(2);
+      expect(await stored('/page')).toEqual(c);
+    });
+  });
+
+  // R-879
+  it('does not ask again about what an earlier review of the same report saved', async () => {
+    const [keep, other] = ['keep', 'other'].map((name) => pngBytes(name));
+    writeManifest([shot('/keep', place('keep', keep!)), shot('/other', place('other', other!))]);
+    const review = async (...answers: Array<'accept' | 'skip'>) => {
+      const asked: string[] = [];
+      const out = await runReview({ cwd: repoDir, reportDir, confirmBaselines: true, config: baseConfig(reportDir), ask: async (item) => { asked.push(item.route); return answers.shift()!; } });
+      return { asked, out };
+    };
+    expect((await review('accept', 'skip')).asked).toEqual(['/keep', '/other']);
+    expect((await review('accept')).asked).toEqual(['/other']);
+    const last = await review();
+    expect(last.asked).toEqual([]);
+    const done = { exitCode: 0, message: expect.stringMatching(/^Every shot of this report is saved already\. If CI does not have them yet, push them:\n +git push origin frontguard-baselines$/), written: [] };
+    expect(last.out).toMatchObject(done);
+    // R-889: the command itself passes no `ask`. It opens the terminal later.
+    expect(await runReview({ cwd: repoDir, reportDir, confirmBaselines: true, config: baseConfig(reportDir), interactive: true })).toMatchObject(done);
+  });
+
+  it('saves nothing when a person stops', async () => {
+    const keep = pngBytes('keep');
+    writeManifest([shot('/keep', place('keep', keep)), shot('/other', place('other', keep))]);
+    const answers = ['accept', 'stop'] as const;
+    let asked = 0;
+    const out = await runReview({ cwd: repoDir, reportDir, confirmBaselines: true, config: baseConfig(reportDir), ask: async () => answers[asked++]! });
+    expect(out).toMatchObject({ exitCode: 130, message: 'Stopped. Nothing was saved.', written: [] });
+    expect(await stored('/keep')).toBeNull();
+  });
+
+  it('writes down the commit of the report, and why a shot has no picture', async () => {
+    writeManifest([{ ...failedShot('/gone'), error: 'The page answered HTTP 404.' }, shot('/keep', place('keep', pngBytes('keep')))]);
+    const file = join(reportDir, 'review.json');
+    const source = { commit: 'a'.repeat(40), branch: 'feat' };
+    writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), source }));
+    const warned: string[] = [];
+    vi.spyOn(console, 'error').mockImplementation((line) => void warned.push(String(line)));
+    const out = await runReview({ cwd: repoDir, reportDir, confirmBaselines: true, all: true, config: baseConfig(reportDir) });
+    vi.mocked(console.error).mockRestore();
+    expect(out.written).toEqual(['/keep']);
+    expect(warned.join('\n') + logs.join('\n')).toContain('HTTP 404');
+    const manifest = await (await compareStorage(repoDir)).readManifest();
+    expect(manifest?.routes['/keep']?.snapshots?.['800/chromium']?.savedFrom).toEqual(source);
   });
 
   it('refuses a filter that only matches a shot with no current image', async () => {
@@ -468,7 +620,7 @@ describe('frontguard review', () => {
         },
       },
     );
-    writeManifest([]);
+    writeManifest([failedShot('/gone')]);
     const out = await runReview({
       cwd: repoDir,
       reportDir,
@@ -520,6 +672,59 @@ describe('frontguard review', () => {
     expect(out.exitCode).toBe(0);
     expect(await stored('/pricing')).toEqual(png);
     expect(await storedScheme('/pricing')).toBe('dark');
+  });
+
+  describe('with text snapshots', () => {
+    const reportOf = (status: 'regression' | 'pass'): RunResult => ({
+      summary: { total: 1, passed: 0, regressions: 1, warnings: 0, newPages: 0, errors: 0 },
+      diffs: [{ route: { path: '/pricing' }, viewport: 800, browser: 'chromium', status, diffPercentage: 4, currentImage: pngBytes('next') }],
+      textSnapshots: [
+        { route: '/pricing', viewport: 800, browser: 'chromium', kind: 'json', status: 'mismatch', body: '{"price":"51"}' },
+        { route: '/pricing', viewport: 800, browser: 'chromium', kind: 'aria', status: 'match' },
+        { route: '/other', viewport: 800, browser: 'chromium', kind: 'json', status: 'new', body: '{}' },
+      ],
+      timing: { discovery: 0, render: 0, compare: 0, ai: 0, total: 0 },
+      config: baseConfig(reportDir),
+    });
+    const review = (): ReturnType<typeof runReview> => {
+      place('0_pricing_800_chromium_0_current', pngBytes('next'));
+      return runReview({ cwd: repoDir, reportDir, all: true, confirmBaselines: true, config: baseConfig(reportDir) });
+    };
+
+    it('saves the text of an accepted page too', async () => {
+      mkdirSync(reportDir, { recursive: true });
+      writeReviewManifest(reportOf('regression'), reportDir);
+      const out = await review();
+      expect(out).toMatchObject({ exitCode: 0, message: 'Accepted 1 shot with 1 text snapshot.' });
+      const storage = await compareStorage(repoDir);
+      expect(await storage.textFile('/pricing', 800, 'chromium', '.json')).toBe('{"price":"51"}');
+      expect(await storage.textFile('/pricing', 800, 'chromium', '.aria.txt')).toBeNull();
+      expect(await storage.textFile('/other', 800, 'chromium', '.json')).toBeNull();
+    });
+
+    it.each([
+      ['the text of the report', '{"price":"49"}', 0],
+      ['the new text', '{"price":"51"}', 0],
+      ['a newer text', '{"price":"60"}', 2],
+    ])('saves over %s with exit code %i', async (_name, saved, exitCode) => {
+      const storage = new GitOrphanStorage(repoDir, { mode: 'update', offline: true });
+      await storage.init();
+      await storage.textFile('/pricing', 800, 'chromium', '.json', saved);
+      mkdirSync(reportDir, { recursive: true });
+      const report = reportOf('regression');
+      report.textSnapshots![0]!.before = '{"price":"49"}';
+      writeReviewManifest(report, reportDir);
+      expect((await review()).exitCode).toBe(exitCode);
+      expect(await (await compareStorage(repoDir)).textFile('/pricing', 800, 'chromium', '.json')).toBe(exitCode ? saved : '{"price":"51"}');
+    });
+
+    it('names the command for a page where only the text changed', async () => {
+      mkdirSync(reportDir, { recursive: true });
+      writeReviewManifest(reportOf('pass'), reportDir);
+      const out = await review();
+      expect(out.exitCode).toBe(0);
+      expect(out.message).toContain('To save the texts, run `npx -p @frontguard/cli frontguard update-baselines --confirm-baselines`');
+    });
   });
 
   it('refuses a current image whose real path leaves the report directory', async () => {

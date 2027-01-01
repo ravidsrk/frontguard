@@ -13,12 +13,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import {
-  InMemoryTransport,
-} from '@modelcontextprotocol/sdk/inMemory.js';
-import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
-
+import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
+import type { CallToolResult } from '@modelcontextprotocol/client';
 import { createServer } from '../src/index.js';
 import { CloudClient, createLocalReportClient, diffIdFor, parseDiffId } from '../src/client/cloud.js';
 import {
@@ -548,7 +544,7 @@ describe('verify_css_patch', () => {
     expect(out.normalizedPatch).toContain('"a   b"');
     expect(out.staticCheck).toBe('pass');
     expect(out.rendered).toBe(false);
-    expect(out.nextStep).toMatch(/re-run `frontguard run` to confirm the pixels/);
+    expect(out.nextStep).toMatch(/re-run `npx -p @frontguard\/cli frontguard run` with the same options as before to confirm the pixels/);
     expect(out).not.toHaveProperty('recommendation');
   });
 
@@ -571,6 +567,15 @@ describe('verify_css_patch', () => {
     });
     expect(badProp.validSyntax).toBe(false);
     expect(badProp.staticCheck).toBe('fail');
+
+    // R-944: nested rules are valid CSS, so the answer says what to do instead.
+    const nested = await verifyCssPatch(client, {
+      diff_id: 'run_pr42:/pricing:1280',
+      target_selector: '.pricing-card',
+      css_patch: '.pricing-card { color: red; &:hover { color: blue; } }',
+    });
+    expect(nested.staticCheck).toBe('fail');
+    expect(nested.reason).toContain('Nested rules are not checked here');
   });
 
   it('rejects dangerous @import and external url() injection', async () => {
@@ -585,6 +590,19 @@ describe('verify_css_patch', () => {
     expect(out.dangerousProperties).toContain('url()');
     expect(out.staticCheck).toBe('fail');
     expect(out.nextStep).toMatch(/^Remove @import, url\(\)/);
+  });
+
+  // R-1229: `inspect_diff_cluster_dom` named the selector of the patch, and this tool refused it.
+  it('knows the target of a stored fix that names none', async () => {
+    const client = buildClient({ approved: [] });
+    const run = await client.getRun('run_pr42');
+    const diff = run.results.find(({ route }) => route === '/pricing')!;
+    diff.suggestedFix = { ...diff.suggestedFix!, target: undefined, patch: 'h1 { color: black; }' };
+    client.getRun = async () => run;
+    const input = { diff_id: 'run_pr42:/pricing:1280' };
+    const target = (await inspectDiffClusterDom(client, input)).suggestedFix!.target;
+    expect(target).toBe('h1');
+    expect((await verifyCssPatch(client, { ...input, target_selector: target, css_patch: 'h1 { color: black; }' })).staticCheck).toBe('pass');
   });
 
   it('fails the static check when target_selector or rule selector does not match recorded diff target without splicing untrusted selectors into nextStep', async () => {
@@ -811,7 +829,7 @@ describe('MCP server tools/list + tools/call', () => {
       expect(tool?.annotations).toEqual({
         title,
         readOnlyHint: true,
-        openWorldHint: false,
+        openWorldHint: true,
         destructiveHint: false,
       });
       expect(tool?._meta?.['anthropic/requiresUserInteraction']).toBeUndefined();

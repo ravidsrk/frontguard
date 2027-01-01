@@ -8,6 +8,8 @@ import { loadConfig } from '../../packages/cli/src/core/config.js';
 
 const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
 const verifiedCliVersion = '0.2.2';
+/** The launch texts describe the coming release, and say that they wait for it. */
+const launchVersion = read('VERSION').trim();
 const markdownPaths = [
   'apps/demo/README.md',
   'demo/README.md',
@@ -49,13 +51,16 @@ function codeBlocks(languages: readonly string[]): CodeBlock[] {
   return blocks;
 }
 
-function compileTypeScript(block: CodeBlock, index: number): readonly ts.Diagnostic[] {
-  const virtualPath = resolve(repoRoot, `__launch_example_${index}.ts`);
+/** What the compiler says about each block. One program has them all, so the libraries are read once. */
+function compileTypeScript(blocks: readonly CodeBlock[]): (readonly ts.Diagnostic[])[] {
+  const code = new Map(blocks.map((block, index) => [resolve(repoRoot, `__launch_example_${index}.ts`), block.code]));
   const options: ts.CompilerOptions = {
     baseUrl: repoRoot,
     esModuleInterop: true,
     ignoreDeprecations: '6.0',
     module: ts.ModuleKind.ESNext,
+    // Two examples can use one name, also when they import nothing.
+    moduleDetection: ts.ModuleDetectionKind.Force,
     moduleResolution: ts.ModuleResolutionKind.Bundler,
     noEmit: true,
     paths: {
@@ -68,19 +73,17 @@ function compileTypeScript(block: CodeBlock, index: number): readonly ts.Diagnos
   };
   const host = ts.createCompilerHost(options);
   const defaultFileExists = host.fileExists.bind(host);
-  const defaultGetSourceFile = host.getSourceFile.bind(host);
   const defaultReadFile = host.readFile.bind(host);
+  host.fileExists = (fileName) => code.has(resolve(fileName)) || defaultFileExists(fileName);
+  // The compiler reads its sources through this too.
+  host.readFile = (fileName) => code.get(resolve(fileName)) ?? defaultReadFile(fileName);
 
-  host.fileExists = (fileName) => resolve(fileName) === virtualPath || defaultFileExists(fileName);
-  host.readFile = (fileName) =>
-    resolve(fileName) === virtualPath ? block.code : defaultReadFile(fileName);
-  host.getSourceFile = (fileName, languageVersion, onError, shouldCreateNewSourceFile) =>
-    resolve(fileName) === virtualPath
-      ? ts.createSourceFile(fileName, block.code, languageVersion, true)
-      : defaultGetSourceFile(fileName, languageVersion, onError, shouldCreateNewSourceFile);
-
-  const program = ts.createProgram([virtualPath], options, host);
-  return ts.getPreEmitDiagnostics(program);
+  const program = ts.createProgram([...code.keys()], options, host);
+  const general = [...program.getOptionsDiagnostics(), ...program.getGlobalDiagnostics()];
+  return [...code.keys()].map((path) => {
+    const source = program.getSourceFile(path)!;
+    return [...general, ...program.getSyntacticDiagnostics(source), ...program.getSemanticDiagnostics(source)];
+  });
 }
 
 function formatDiagnostics(diagnostics: readonly ts.Diagnostic[]): string {
@@ -125,8 +128,12 @@ function workflowRunScripts(workflow: string): string[] {
 
 describe('copy-ready launch examples', () => {
   it('uses only the exported visualTest API and asserts every result', () => {
-    const allCopy = markdownPaths.map(read).join('\n');
-    expect(allCopy).not.toContain('expectVisual');
+    // These pin 0.2.2, which has no expectVisual.
+    const pinnedCopy = markdownPaths
+      .filter((file) => file !== 'packages/playwright/README.md')
+      .map(read)
+      .join('\n');
+    expect(pinnedCopy).not.toContain('expectVisual');
 
     let visualTestCalls = 0;
     for (const block of codeBlocks(['ts', 'typescript'])) {
@@ -162,16 +169,14 @@ describe('copy-ready launch examples', () => {
     const blocks = codeBlocks(['ts', 'typescript']);
     expect(blocks.length).toBeGreaterThan(0);
 
+    const diagnostics = compileTypeScript(blocks);
     blocks.forEach((block, index) => {
-      const diagnostics = compileTypeScript(block, index);
       expect(
-        formatDiagnostics(diagnostics),
+        formatDiagnostics(diagnostics[index]!),
         `${block.file}:${block.line} must compile`,
       ).toBe('');
     });
-    // Invokes the TypeScript compiler once per example block. With v8 coverage
-    // on, a GitHub Node 24 run finished in 32s and a Node 22 run in 46s. A later
-    // Node 22 run was still going when the 60s limit cancelled it.
+    // Reads the sources of the plugin and the types of Node, which takes some seconds.
   }, 120_000);
 
   it('syntax-checks every copy-ready shell example', () => {
@@ -184,16 +189,19 @@ describe('copy-ready launch examples', () => {
     }
   });
 
-  it('pins every copy-ready Frontguard CLI command to the published release', () => {
+  it('pins every copy-ready Frontguard CLI command to the release it is about', () => {
     const workflow = read('.github/workflows/frontguard-example.yml');
-    const commandLines = [...markdownPaths.map(read), workflow]
-      .flatMap((contents) => contents.split('\n'))
-      .filter((line) => /\bfrontguard run\b/.test(line));
+    const commands = (contents: string): string[] => contents.split('\n').filter((line) => /\bfrontguard run\b/.test(line));
+    const isLaunch = (file: string): boolean => file.startsWith('docs/launch/');
+    const launchLines = markdownPaths.filter(isLaunch).flatMap((file) => commands(read(file)));
+    const otherLines = [...markdownPaths.filter((file) => !isLaunch(file)).map(read), workflow].flatMap(commands);
+    const commandLines = [...launchLines, ...otherLines];
 
-    expect(commandLines.length).toBeGreaterThan(0);
-    for (const line of commandLines) {
-      expect(line).toContain(`@frontguard/cli@${verifiedCliVersion}`);
-    }
+    expect(launchLines.length).toBeGreaterThan(0);
+    expect(otherLines.length).toBeGreaterThan(0);
+    for (const line of launchLines) expect(line).toContain(`@frontguard/cli@${launchVersion}`);
+    for (const line of otherLines) expect(line).toContain(`@frontguard/cli@${verifiedCliVersion}`);
+    for (const file of markdownPaths.filter(isLaunch)) expect(read(file)).toContain(`Post this after ${launchVersion} is on npm`);
     expect(commandLines.join('\n')).not.toMatch(/\bnpx\s+(?:-p\s+\S+\s+)?frontguard\b/);
   });
 });

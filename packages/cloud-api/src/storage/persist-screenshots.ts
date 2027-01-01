@@ -11,6 +11,8 @@
 
 import type { Store, ScreenshotRecord } from '../db/store.js';
 import { withUserMutation } from '../db/account-writes.js';
+import { shotKey } from '../expected-pages.js';
+import { withRetry } from '../retry.js';
 import { type ScreenshotStore, screenshotKey } from './screenshots.js';
 
 /** A screenshot produced by a run, before persistence. */
@@ -18,7 +20,12 @@ export interface PendingScreenshot {
   /** Reporter image basename, e.g. `home_1440_chromium_0_baseline`. */
   name: string;
   type: 'baseline' | 'current' | 'diff';
-  bytes: Uint8Array;
+  /** The PNG, or how to read it. 300 whole pages do not fit into the memory of a Worker at once. */
+  bytes: Uint8Array | (() => Promise<Uint8Array>);
+  /** The page it shows, when the sandbox could tell. Otherwise it is read from the name. */
+  route?: string;
+  /** Id of the stored screenshot, once it was saved. */
+  id?: string;
 }
 
 /** Parsed metadata recovered from a reporter image basename. */
@@ -147,7 +154,7 @@ export function selectApprovedBaselineScreenshots(
   const byKey = new Map<string, ScreenshotRecord>();
   for (const shot of shots) {
     if (shot.type !== 'baseline' && shot.type !== 'current') continue;
-    const key = `${shot.route}\0${shot.viewport}\0${shot.browser}`;
+    const key = shotKey(shot);
     const existing = byKey.get(key);
     if (!existing || (existing.type === 'baseline' && shot.type === 'current')) {
       byKey.set(key, shot);
@@ -158,26 +165,28 @@ export function selectApprovedBaselineScreenshots(
 
 /**
  * Ensures an approved run has `'baseline'` screenshot records corresponding to
- * its `'current'` screenshots so callers filtering by `type === 'baseline'`
+ * those of its `'current'` screenshots that are saved, so callers filtering by `type === 'baseline'`
  * find the approved images.
  */
 export async function promoteRunCurrentScreenshotsToBaseline(
   store: Store,
   runId: string,
+  isSaved: (shot: ScreenshotRecord) => boolean = () => true,
   now: () => string = () => new Date().toISOString(),
 ): Promise<void> {
-  const shots = await store.listScreenshots(runId);
+  const shots = (await store.listScreenshots(runId)).filter(isSaved);
   const existingBaselines = new Set(
     shots
       .filter((s) => s.type === 'baseline')
-      .map((s) => `${s.route}\0${s.viewport}\0${s.browser}`),
+      .map(shotKey),
   );
+  const added: ScreenshotRecord[] = [];
   for (const shot of shots) {
     if (shot.type !== 'current') continue;
-    const key = `${shot.route}\0${shot.viewport}\0${shot.browser}`;
+    const key = shotKey(shot);
     if (existingBaselines.has(key)) continue;
     existingBaselines.add(key);
-    await store.addScreenshot({
+    added.push({
       id: crypto.randomUUID(),
       runId: shot.runId,
       route: shot.route,
@@ -186,24 +195,53 @@ export async function promoteRunCurrentScreenshotsToBaseline(
       type: 'baseline',
       r2Key: shot.r2Key,
       sizeBytes: shot.sizeBytes,
+      width: shot.width,
+      height: shot.height,
       createdAt: now(),
     });
   }
+  await store.addScreenshots(added);
 }
 
-/** True while erasure has closed writes for this account. The lock stays after a successful erase. */
-async function screenshotWritesBlocked(store: Store, userId: string): Promise<boolean> {
-  return store.accountWritesClosed(userId);
+/** The page, size and browser that an image of the sandbox shows. */
+export function shotOfImage(
+  image: Pick<PendingScreenshot, 'name' | 'route'>,
+  knownRoutes?: readonly string[],
+): ParsedScreenshotName | null {
+  const fromName = parseScreenshotName(image.name, knownRoutes);
+  return fromName && { ...fromName, route: image.route ?? fromName.route };
+}
+
+/** The size of a PNG in pixels, from its first bytes. */
+export function sizeOfPng(bytes: Uint8Array): { width: number; height: number } | undefined {
+  if (bytes.byteLength < 24) return undefined;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const isPng = view.getUint32(0) === 0x89504e47 && view.getUint32(12) === 0x49484452;
+  const [width, height] = [view.getUint32(16), view.getUint32(20)];
+  return isPng && width > 0 && height > 0 ? { width, height } : undefined;
+}
+
+/** So many images get their rows in one statement. */
+const IMAGES_PER_BATCH = 25;
+
+interface PersistOptions {
+  now?: () => string;
+  /** The routes that the run was asked for. Image names shorten them. */
+  routes?: readonly string[];
+  /** For each page, as `shotKey` names it, the run in which somebody accepted the look that it is compared with. */
+  acceptedIn?: ReadonlyMap<string, string | undefined>;
 }
 
 /**
- * Persists a run's screenshots to blob storage + metadata store.
- * Best-effort per screenshot: a single failure does not abort the rest.
+ * Persists a run's screenshots to blob storage + metadata store, one image in memory at a time.
+ * A single failure does not abort the rest. Only a stored screenshot gets an `id`, and `judgeResults`
+ * lets no first picture pass without one.
  * Returns the number of screenshots successfully persisted.
  *
- * Waits for an in-process erasure of the same account, and refuses the put
- * when writes are closed. The lock stays closed after a successful erase.
- * A put that finishes as erasure closes writes deletes the object it just wrote.
+ * An erasure of the same account in this process waits for a put or a statement that has begun, and they wait for it.
+ * Nothing waits while an image is read, because the sandbox can stall. Images that were put while an erasure
+ * closed writes, or after it, are deleted again: the lock stays closed after a successful one.
+ * When the Worker ends in between, `sweepErasedAccounts` finds them.
  */
 export async function persistScreenshots(
   store: Store,
@@ -211,56 +249,66 @@ export async function persistScreenshots(
   userId: string,
   runId: string,
   screenshots: PendingScreenshot[],
-  nowOrRoutes: (() => string) | readonly string[] = () => new Date().toISOString(),
-  knownRoutes?: readonly string[],
+  { now = () => new Date().toISOString(), routes, acceptedIn }: PersistOptions = {},
 ): Promise<number> {
-  return withUserMutation(userId, () =>
-    persistScreenshotsUnlocked(store, blobs, userId, runId, screenshots, nowOrRoutes, knownRoutes),
-  );
-}
+  const stored = new Set<string>();
+  const forget = (records: ScreenshotRecord[]) => Promise.all(records.map(({ r2Key }) => withRetry(() => blobs.delete(r2Key))));
 
-async function persistScreenshotsUnlocked(
-  store: Store,
-  blobs: ScreenshotStore,
-  userId: string,
-  runId: string,
-  screenshots: PendingScreenshot[],
-  nowOrRoutes: (() => string) | readonly string[] = () => new Date().toISOString(),
-  knownRoutes?: readonly string[],
-): Promise<number> {
-  if (await screenshotWritesBlocked(store, userId)) return 0;
-  const now = typeof nowOrRoutes === 'function' ? nowOrRoutes : () => new Date().toISOString();
-  const routes = Array.isArray(nowOrRoutes) ? nowOrRoutes : knownRoutes;
-  let persisted = 0;
-  for (const shot of screenshots) {
-    if (await screenshotWritesBlocked(store, userId)) break;
-    const parsed = parseScreenshotName(shot.name, routes);
-    if (!parsed) continue;
-    const key = screenshotKey(userId, runId, parsed.type, parsed.route, parsed.viewport, parsed.browser);
+  /** Puts one image into the blob storage. Answers with the row that it needs. */
+  const put = async (shot: PendingScreenshot): Promise<ScreenshotRecord | undefined> => {
+    const parsed = shotOfImage(shot, routes);
+    if (!parsed) {
+      console.error(`[storage] image ${shot.name} of run ${runId} shows no known page`);
+      return undefined;
+    }
+    const r2Key = screenshotKey(userId, runId, parsed.type, parsed.route, parsed.viewport, parsed.browser);
+    const accepted = acceptedIn?.get(shotKey(parsed));
     try {
-      await blobs.put(key, shot.bytes);
-      if (await screenshotWritesBlocked(store, userId)) {
-        await blobs.delete(key);
-        continue;
-      }
-      const record: ScreenshotRecord = {
-        id: crypto.randomUUID(),
-        runId,
-        route: parsed.route,
-        viewport: parsed.viewport,
-        browser: parsed.browser,
-        type: parsed.type,
-        r2Key: key,
-        sizeBytes: shot.bytes.byteLength,
-        createdAt: now(),
-      };
-      await store.addScreenshot(record);
+      const bytes = typeof shot.bytes === 'function' ? await shot.bytes() : shot.bytes;
+      await withUserMutation(userId, () => withRetry(() => blobs.put(r2Key, bytes)));
+      return { id: crypto.randomUUID(), runId, ...parsed, r2Key, sizeBytes: bytes.byteLength, ...sizeOfPng(bytes), createdAt: now(), ...(accepted ? { acceptedIn: accepted } : {}) };
+    } catch (err) {
+      console.error(`[storage] image ${r2Key} was not stored`, err);
+      return undefined;
+    }
+  };
+
+  /** Adds the rows of images that were put. False when the account is closed for writing. */
+  const addRows = async (added: Array<{ shot: PendingScreenshot; record: ScreenshotRecord }>): Promise<boolean> => {
+    const records = added.map(({ record }) => record);
+    if (await store.accountWritesClosed(userId)) {
+      await forget(records);
+      return false;
+    }
+    try {
+      await withRetry(() => store.addScreenshots(records));
+    } catch (err) {
+      // The run may have been deleted meanwhile. Without a row nobody would find the images.
+      await forget(records.filter(({ r2Key }) => !stored.has(r2Key)));
+      throw err;
+    }
+    for (const { shot, record } of added) {
+      stored.add(record.r2Key);
+      shot.id = record.id;
       persisted++;
-      if (await screenshotWritesBlocked(store, userId)) {
-        await blobs.delete(key);
-      }
-    } catch {
-      // Skip this screenshot; continue with the rest.
+    }
+    if (await store.accountWritesClosed(userId)) await forget(records);
+    return true;
+  };
+
+  let persisted = 0;
+  for (let i = 0; i < screenshots.length; i += IMAGES_PER_BATCH) {
+    if (await store.accountWritesClosed(userId)) break;
+    const added: Array<{ shot: PendingScreenshot; record: ScreenshotRecord }> = [];
+    for (const shot of screenshots.slice(i, i + IMAGES_PER_BATCH)) {
+      const record = await put(shot);
+      if (record) added.push({ shot, record });
+    }
+    if (added.length === 0) continue;
+    try {
+      if (!(await withUserMutation(userId, () => addRows(added)))) break;
+    } catch (err) {
+      console.error(`[storage] ${added.length} images of run ${runId} were not stored`, err);
     }
   }
   return persisted;

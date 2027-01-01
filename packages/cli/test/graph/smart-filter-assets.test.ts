@@ -11,7 +11,7 @@ import type { FrontguardConfig, Route } from '../../src/core/types.js';
 import { smartFilter } from '../../src/graph/filter.js';
 
 const routes: Route[] = [{ path: '/' }, { path: '/about' }];
-const config = { smartRender: true } as FrontguardConfig;
+const config = { onlyChanged: true } as FrontguardConfig;
 const directories: string[] = [];
 
 function git(cwd: string, args: string[]): void {
@@ -42,10 +42,12 @@ function initFixture(files: Record<string, string>): string {
     '-c', 'commit.gpgsign=false',
     'commit', '--quiet', '-m', 'Record fixture',
   ]);
+  git(dir, ['checkout', '--quiet', '-b', 'feature']);
   return dir;
 }
 
 const baseFiles = {
+  'package.json': '{ "dependencies": { "next": "16" } }',
   'app/layout.tsx': 'export default function Layout({ children }) { return children; }\n',
   'app/page.tsx': 'export default function Home() { return <img src="/brand.svg" alt="Brand" />; }\n',
   'app/about/page.tsx': 'export default function About() { return <p>About</p>; }\n',
@@ -133,6 +135,25 @@ describe('smartFilter public assets', () => {
     expect(result.filtered.map((route) => route.path)).toEqual(['/about']);
     expect(result.skipped.map((route) => route.path)).toEqual(['/']);
     expect(result.reason).toContain('1/2');
+  });
+
+  it.each([
+    ['an alias from a base tsconfig', { 'tsconfig.json': '{ "extends": "./base.json" }' }, /2\/2|all 2/],
+    ['an alias that only the bundler knows', {}, /unresolved import @components\/Btn/],
+  ])('checks a page that uses a changed component through %s', async (_how, files, reason) => {
+    const dir = initFixture({
+      'package.json': '{ "dependencies": { "next": "16" } }',
+      'base.json': '{ "compilerOptions": { "paths": { "@components/*": ["./components/*"] } } }',
+      ...files,
+      'components/Btn.tsx': 'export const Btn = 1;\n',
+      'app/page.tsx': "import { Btn } from '../components/Btn';\nexport default Btn;\n",
+      'app/about/page.tsx': "import { Btn } from '@components/Btn';\nexport default Btn;\n",
+    });
+    const result = await filterAfter(dir, () => {
+      writeFileSync(join(dir, 'components/Btn.tsx'), 'export const Btn = 2;\n');
+    });
+    expect(result.reason).toMatch(reason);
+    expect(result.filtered.map((route) => route.path).sort()).toEqual(['/', '/about']);
   });
 
   it('expands when a route entry has an unresolved relative import', async () => {

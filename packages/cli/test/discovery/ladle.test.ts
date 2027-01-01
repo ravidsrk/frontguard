@@ -5,6 +5,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { discoverLadleStories, ladlePreviewPath } from '../../src/discovery/ladle.js';
+import { discoverAllRoutes } from '../../src/core/pipeline-discover.js';
+import type { FrontguardConfig } from '../../src/core/types.js';
 
 const ladleDir = join(__dirname, 'fixtures', 'ladle');
 
@@ -75,5 +77,25 @@ describe('discoverLadleStories — local meta.json', () => {
       exclude: ['Control/Threshold'],
     });
     expect(excluded!.routes.map((route) => route.label)).toEqual(['Control › First']);
+  });
+});
+
+describe('one story picked with --routes', () => {
+  const configFor = (routes: FrontguardConfig['routes']): FrontguardConfig =>
+    ({ baseUrl: 'http://app.test', routes, ladle: { dir: ladleDir } }) as FrontguardConfig;
+
+  it('is opened the way a full run opens it, or it would not look like its baseline', async () => {
+    const all = await discoverAllRoutes(configFor(undefined));
+    const story = all.find((route) => route.path === ladlePreviewPath('control--first'))!;
+    expect(await discoverAllRoutes(configFor([story.path]))).toEqual([story]);
+  });
+
+  it('leaves the other pages of the app, and settings written for a story, as they are', async () => {
+    const app = await discoverAllRoutes(configFor(['/about', '/?story=of-us']));
+    expect(app.map((route) => [route.path, route.discoveredVia])).toEqual([['/about', 'config'], ['/?story=of-us', 'config']]);
+    const alone = await discoverAllRoutes(configFor(['/?story=of-us']));
+    expect(alone).toMatchObject([{ path: '/?story=of-us', discoveredVia: 'config' }]);
+    const own = await discoverAllRoutes(configFor([{ path: ladlePreviewPath('control--first'), threshold: 0.3 }]));
+    expect(own).toMatchObject([{ discoveredVia: 'config', threshold: 0.3 }]);
   });
 });

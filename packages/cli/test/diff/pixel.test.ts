@@ -1,8 +1,10 @@
 import { createRequire } from 'node:module';
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
+import pixelmatch from 'pixelmatch';
 import { PNG } from 'pngjs';
 import { PIXELMATCH_OPTIONS } from '../../src/core/fingerprint.js';
 import { compareScreenshot, createNewPageResult } from '../../src/diff/pixel.js';
+import { computeSSIM } from '../../src/diff/ssim.js';
 import { createTestPng } from '../fixtures/helpers.js';
 import type { ScreenshotResult } from '../../src/core/types.js';
 
@@ -287,16 +289,22 @@ describe('pixelmatch 8 color metric and window gate', () => {
     expect(PIXELMATCH_OPTIONS).toEqual({ threshold: 0.1, includeAA: false });
   });
 
-  it('treats a small OKLab shift as equal and a larger shift as different', () => {
+  it('counts a flat color step also below the tolerance of pixelmatch', () => {
     // No published study evaluates HyAB on UI screenshots. These patches are
     // this repo's check of the v8 color metric. White versus 230 is under the
-    // hardcoded color distance of 0.1. White versus 220 is over it.
+    // hardcoded color distance of 0.1. White versus 220 is over it. In a flat area both
+    // are changes, down to a step of 4. See recolor.ts.
     const white = fillPng(32, 32, 255, 255, 255);
     const under = compareScreenshot(makeScreenshot(PNG.sync.write(fillPng(32, 32, 230, 230, 230))), PNG.sync.write(white), 0.1);
     const over = compareScreenshot(makeScreenshot(PNG.sync.write(fillPng(32, 32, 220, 220, 220))), PNG.sync.write(white), 0.1);
 
-    expect(under.diffPercentage).toBe(0);
-    expect(under.status).toBe('pass');
+    const noise = compareScreenshot(makeScreenshot(PNG.sync.write(fillPng(32, 32, 252, 252, 252))), PNG.sync.write(white), 0.1);
+
+    expect(pixelmatch(white.data, fillPng(32, 32, 230, 230, 230).data, undefined, 32, 32, PIXELMATCH_OPTIONS)).toBe(0);
+    expect(under.diffPercentage).toBeGreaterThan(90);
+    expect(under.status).toBe('regression');
+    expect(noise.diffPercentage).toBe(0);
+    expect(noise.status).toBe('pass');
     expect(over.diffPercentage).toBeGreaterThan(90);
     expect(over.status).toBe('regression');
   });
@@ -390,7 +398,7 @@ describe('pixelmatch 8 color metric and window gate', () => {
     expect(result.status).not.toBe('regression');
   });
 
-  it('reports how often ssimOverride flips a non-zero pixel diff to pass', () => {
+  it('never lets the second look hide a difference, and gives none to what is under the limit', () => {
     const fullBase = fillPng(50, 50, 255, 0, 0);
     const fullCurrent = fillPng(50, 50, 0, 0, 255);
 
@@ -417,17 +425,44 @@ describe('pixelmatch 8 color metric and window gate', () => {
     const nonzero = rows.filter((row) => row.diffPercentage > 0);
     const flips = nonzero.filter((row) => row.ssimOverride === true);
 
-    // 1 of 4 non-zero diffs on this corpus. The flip is the existing SSIM rule
-    // (score above 0.98, under twice the config threshold, no severe cluster).
     expect(nonzero).toHaveLength(4);
-    expect(flips, `ssimOverride flipped ${flips.length} of ${nonzero.length}`).toHaveLength(1);
-    expect(rows[0].status).toBe('pass');
-    expect(rows[0].ssimOverride).toBe(true);
+    expect(flips).toHaveLength(0);
+    expect(rows[0].status).toBe('changed');
+    const overLimit = compareScreenshot(makeScreenshot(PNG.sync.write(mild)), PNG.sync.write(mildBase), 0.002);
+    expect(overLimit).toMatchObject({ status: 'changed', ssimOverride: true });
     expect(rows[1].status).toBe('changed');
     expect(rows[1].ssimOverride).toBeUndefined();
     expect(rows[2].status).toBe('regression');
     expect(rows[2].ssimOverride).toBeUndefined();
     expect(rows[3].status).toBe('regression');
     expect(rows[3].ssimOverride).toBeUndefined();
+  });
+
+  it('decodes each shot once, and scores it as computeSSIM does', () => {
+    const base = fillPng(200, 150, 240, 240, 240);
+    const changed = fillPng(200, 150, 240, 240, 240);
+    for (let i = 0; i < 40; i++) putPx(changed, i * 5, (i * 3) % 150, 0, 0, 0);
+    const before = PNG.sync.write(base);
+    const after = PNG.sync.write(changed);
+    const score = computeSSIM(before, after);
+
+    const read = vi.spyOn(PNG.sync, 'read');
+    try {
+      const result = compareScreenshot(makeScreenshot(after), before, 0.1);
+      expect(result.ssim).toBe(score);
+      expect(read).toHaveBeenCalledTimes(2);
+    } finally {
+      read.mockRestore();
+    }
+  });
+
+  it('scores shots of different sizes 0', () => {
+    const result = compareScreenshot(
+      makeScreenshot(createTestPng(100, 101, 255, 0, 0)),
+      createTestPng(100, 100, 255, 0, 0),
+      0.1,
+    );
+    expect(result.ssim).toBe(0);
+    expect(result.ssimOverride).toBeUndefined();
   });
 });

@@ -115,7 +115,7 @@ so suites that rely on it fail.
 2. Make your changes
 3. Add or update tests as needed
 4. Run `npm run verify` and make sure it passes. It covers the build, static checks and
-   tests that CI gates on; CI also runs the e2e, bundle-size and `npm audit` jobs.
+   tests that CI gates on; CI also runs the e2e, website, bundle-size and `npm audit` jobs.
 5. Write a clear PR description explaining what and why
 6. Submit the PR
 
@@ -129,19 +129,28 @@ publishes. Maintainers cutting a new version:
    every manifest and `scripts/stats.json` reflects the new build.
 2. Update [`CHANGELOG.md`](./CHANGELOG.md): move `[Unreleased]` content into
    a dated `[X.Y.Z] - YYYY-MM-DD` section, leave a fresh `[Unreleased]`
-   placeholder.
+   placeholder. `release.sh` stops unless the section lists all five packages, each on a line
+   like ``- `@frontguard/cli@X.Y.Z` ``, with the backticks. If the section exists already, add to it, set its date to the
+   day of the release and delete the line that says it is not on npm.
 3. `bash scripts/release.sh --dry-run --require-prepared` — verifies
    `npm pack --dry-run` for every workspace, validates manifests for the four
    marketplaces, and drafts release notes under `$RELEASE_EVIDENCE_DIR/release-notes.md`
    (outside the worktree). No `NPM_TOKEN` needed; nothing mutates.
-4. Commit, push, and `git tag -a vX.Y.Z -m "..."` + `git push origin vX.Y.Z`.
+4. Commit, push to `main` and wait until CI is green there: the release workflow
+   refuses a commit without a successful CI run. Release immutability has to be on
+   (repository settings, once). Then `git tag -a vX.Y.Z -m "..."` + `git push origin vX.Y.Z`.
    [`.github/workflows/release.yml`](./.github/workflows/release.yml) takes
    over: runs `--dry-run` again as a CI sanity check, then publishes using
    npm OIDC Trusted Publishing (Node 24 / npm 11.5.1+) or the `NPM_TOKEN`
    repo secret with provenance. The marketplace submission URLs are emitted
    as a workflow summary.
 5. Once npm has the new version, remove the note about npm near the top of
-   [`README.md`](./README.md) and update the website. In
+   [`README.md`](./README.md) and of
+   [`packages/playwright/README.md`](./packages/playwright/README.md), add the
+   version to [`SECURITY.md`](./SECURITY.md), and pin it in
+   [`apps/demo/README.md`](./apps/demo/README.md), the drafts in
+   [`docs/launch/`](./docs/launch/) and `scripts/test/launch-examples.test.ts`.
+   Then update the website. In
    `apps/web/src/lib/release.ts`, set `PUBLISHED_VERSION` to the new version: the
    notes that tell readers npm is behind go away. Then update the release date in
    `apps/web/src/routes/changelog/-releases.ts`, the note at the top of
@@ -150,8 +159,6 @@ publishes. Maintainers cutting a new version:
    then, and a test fails until you remove it. The deploy workflow looks for two
    sentences from the status page, so change them in
    [`deploy-web.yml`](./.github/workflows/deploy-web.yml) and its test too.
-   Leave `apps/web/public/images/docs/` in place: nothing here uses those
-   pictures, but the npm pages of 0.2.2 and older load them from GitHub.
 
 The script is idempotent — already-published versions are skipped via the
 `npm view <pkg>@<version>` check — so re-runs are safe. Scoped packages are

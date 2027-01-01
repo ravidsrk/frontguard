@@ -17,13 +17,10 @@ describe('/comparisons', () => {
     expect(table.getAllByRole('columnheader').map((header) => header.textContent)).toEqual([...VENDORS])
     for (const { capability, cells } of MATRIX) {
       const row = table.getByRole('rowheader', { name: capability }).closest('tr')!
-      expect(within(row).getAllByRole('cell').map((cell) => {
-        const mark = within(cell).queryByRole('img')?.getAttribute('aria-label')
-        return [mark, cell.textContent].filter(Boolean).join(' ')
-      })).toEqual(
+      expect(within(row).getAllByRole('cell').map((cell) => cell.textContent)).toEqual(
         cells.map((value) => {
           const mark = MARKS[value[0]]
-          return mark ? `${mark} ${value.slice(1).trim()}`.trim() : value
+          return mark ? [mark, value.slice(1).trim()].filter(Boolean).join(', ') : value
         }),
       )
     }
@@ -67,7 +64,7 @@ describe('/comparisons', () => {
     await renderAt('/comparisons')
     const link = screen.getByRole('link', { name: 'docs/research.md' })
     expect(link).toHaveAttribute('href', expect.stringContaining('/blob/main/docs/research.md'))
-    expect(link.parentElement).toHaveTextContent('Checked in June 2026')
+    expect(link.parentElement).toHaveTextContent('Checked in December 2026')
   })
 
   it('describes explicit baseline acceptance', async () => {

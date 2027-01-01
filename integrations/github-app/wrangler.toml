@@ -12,13 +12,24 @@
 
 name = "frontguard-github-app"
 main = "src/handler.ts"
-compatibility_date = "2024-11-01"
+compatibility_date = "2026-12-01"
 compatibility_flags = ["nodejs_compat"]
 
 # Bind the public hostname. Replace with your own hostname when self-hosting.
 [[routes]]
 pattern = "github-app.frontguard.dev/*"
 zone_name = "frontguard.dev"
+
+# Every five minutes: end the checks of pull requests whose preview never came.
+[triggers]
+crons = ["*/5 * * * *"]
+
+# Recommended. Without it, a pull request that waits for its preview is only
+# known to the isolate that received it, and its check can stay queued.
+# Create it with `wrangler kv namespace create frontguard-github-app`.
+# [[kv_namespaces]]
+# binding = "KV"
+# id = "<the id it prints>"
 
 # Non-secret variables. Override per-environment with `[env.<name>.vars]`.
 [vars]
@@ -27,6 +38,9 @@ zone_name = "frontguard.dev"
 # `{owner}`, `{repo}`, `{prNumber}`, `{commitSha}`, `{commitShortSha}`
 # and `{branch}` placeholders.
 # FRONTGUARD_PREVIEW_URL_TEMPLATE = "https://pr-{prNumber}.preview.example.com"
+# Which preview to test when several projects deploy the same commit: the
+# deployment environment or the host, with `*` for any text.
+# FRONTGUARD_PREVIEW_MATCH = "*web*"
 
 # ---------------------------------------------------------------------------
 # Secrets (set via `wrangler secret put`):
@@ -35,7 +49,10 @@ zone_name = "frontguard.dev"
 #   GITHUB_APP_ID            — numeric id from the App settings page.
 #   GITHUB_APP_PRIVATE_KEY   — PEM-encoded private key from the same page.
 #   FRONTGUARD_API_URL       — base URL of the Cloud API (e.g. https://api.frontguard.dev).
-#   FRONTGUARD_API_KEY       — API key used when triggering runs.
+#   FRONTGUARD_API_KEY       — API key of a single-tenant deployment. Used only together
+#                              with FRONTGUARD_SINGLE_TENANT_INSTALLATION_ID.
+#   FRONTGUARD_TEAM_ID       — optional: the team those runs are billed to.
+#   FRONTGUARD_INSTALLATION_KEYS — or one key per installation, as JSON.
 #   FRONTGUARD_CALLBACK_SECRET — shared secret the Cloud API presents on
 #                                 `/runs/:id/complete` to close out a check run.
 # ---------------------------------------------------------------------------

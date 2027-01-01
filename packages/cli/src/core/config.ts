@@ -9,7 +9,7 @@
  */
 
 import { z } from "zod";
-import { baselineStoragePath } from "../storage/git-orphan.js";
+import { baselineStoragePath } from "../storage/baseline-path.js";
 import { SetupError } from "./pipeline-errors.js";
 import { DEFAULT_AI_MODELS } from "../diff/ai-provider.js";
 import {
@@ -17,15 +17,19 @@ import {
   isOriginBoundPath,
   isSafeAiBaseUrl,
 } from "../discovery/story-url.js";
+import { reachableUrl } from "../utils/docker-host.js";
+import { defaultWorkers } from "./default-workers.js";
+import { closestName, parseJson } from "../utils/text.js";
+import { isFirstTime, logger } from "../utils/logger.js";
+import { knowLogins, loginOf } from "../utils/known-logins.js";
 import { containsSecret } from "../utils/redact.js";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { resolve, join } from "node:path";
+import { dirname, resolve, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { tsImport } from "tsx/esm/api";
 import type { CaptureModeConfig, FrontguardConfig } from "./types.js";
 import {
-  FRAMEWORK_TEMPLATES,
   getFrameworkInfo,
 } from "../templates/index.js";
 
@@ -84,10 +88,23 @@ const discoverSchema = z.object({
     .min(1, "discover.startUrl must not be empty")
     .refine((u) => isOriginBoundPath(u) || isHttpUrl(u), {
       message: "discover.startUrl must be an origin-bound path or http(s) URL",
-    }),
+    })
+    .optional(),
   maxDepth: z.number().int().positive().default(3),
   maxRoutes: z.number().int().positive().default(50),
-  exclude: z.array(z.string()).default([]),
+  exclude: z
+    .array(
+      z.string().superRefine((pattern, ctx) => {
+        // No address has these signs, so it can only be meant as a regular expression. Others also work as plain text.
+        if (!/^\^|\\/.test(pattern)) return;
+        try {
+          new RegExp(pattern);
+        } catch (err) {
+          ctx.addIssue(`"${pattern}" is not a valid regular expression (${(err as Error).message.split(": ").pop()}). For everything below /admin, write "/admin/*" or "^/admin/.*"`);
+        }
+      }),
+    )
+    .default([]),
 });
 
 /**
@@ -157,6 +174,7 @@ const imageUploadSchema = z
     bucket: z.string().optional(),
     region: z.string().optional(),
     endpoint: z.string().optional(),
+    forcePathStyle: z.boolean().optional(),
     accessKeyId: z.string().optional(),
     secretAccessKey: z.string().optional(),
     publicUrlPrefix: z.string().optional(),
@@ -217,7 +235,7 @@ const routeActionSchema = z.discriminatedUnion("type", [
     type: z.literal("wait"),
     ms: z.number().int().nonnegative(),
   }),
-]);
+], { error: 'must be "click", "hover", "fill", "press", "waitForSelector" or "wait"' });
 
 /** Stability convergence schema. */
 const stabilityConfigSchema = z.object({
@@ -274,6 +292,7 @@ const routeConfigSchema = z.object({
   seedRandom: z.union([z.boolean(), z.number()]).optional(),
   blockUrls: z.array(z.string().min(1)).optional(),
   mode: modeNameSchema.optional(),
+  status: z.number().int().min(100).max(599).optional(),
   modes: z
     .union([
       z.literal(false),
@@ -284,11 +303,27 @@ const routeConfigSchema = z.object({
 });
 
 /** A route entry — either a plain string path or a {@link routeConfigSchema}. */
-const routeEntrySchema = z.union([routePathSchema, routeConfigSchema]);
+const routeEntrySchema = z.union([routePathSchema, routeConfigSchema], { error: 'must be a path such as "/pricing", or an object with a path' });
 
 export interface ResolvedRouteMode {
   name?: string;
   settings?: CaptureModeConfig;
+}
+
+/**
+ * Whether a word is `name` with letters in another order or case, or with one missing or doubled. Short names are near many other
+ * words, such as `flight` and `right` near `light`, so only in a long one another letter, or one more, is a mistake too.
+ */
+function isMisspelled(word: string, name: string): boolean {
+  const [a, b] = [word.toLowerCase(), name.toLowerCase()];
+  const without = (text: string, i: number): string => text.slice(0, i) + text.slice(i + 1);
+  const sorted = (text: string): string => [...text].sort().join("");
+  const isLong = b.length > 5;
+  return (
+    sorted(a) === sorted(b) ||
+    [...b].some((_, i) => sorted(without(b, i)) === sorted(a) || (isLong && a.length === b.length && without(a, i) === without(b, i))) ||
+    [...a].some((letter, i) => (isLong ? /\p{L}/u.test(letter) : letter === a[i - 1]) && without(a, i) === b)
+  );
 }
 
 function lookupModeSettings(
@@ -470,9 +505,35 @@ export function duplicateBaselineKeyMessage(config: {
   return null;
 }
 
+/**
+ * Two routes of a run with different paths but one baseline file, such as `/v1.2` and `/v1_2`.
+ * The config check above cannot see routes that a crawl, a framework or a plugin found.
+ * With `ignoreCase`, `/Shop` and `/shop` count as one file too.
+ */
+export function sharedBaselineFile(
+  routes: readonly BaselineKeyEntry[],
+  config: Pick<FrontguardConfig, "viewports" | "browsers" | "modes">,
+  ignoreCase = false,
+): { paths: [string, string]; file: string } | undefined {
+  const seen = new Map<string, string>();
+  for (const [index, route] of routes.entries()) {
+    const path = typeof route === "string" ? route : route.path;
+    for (const file of expandBaselineKeyFiles(index, route, config).files) {
+      const key = ignoreCase ? file.toLowerCase() : file;
+      const previous = seen.get(key);
+      if (previous !== undefined && previous !== path) return { paths: [previous, path], file };
+      seen.set(key, path);
+    }
+  }
+  return undefined;
+}
+
 // ---------------------------------------------------------------------------
 // Main Config Schema
 // ---------------------------------------------------------------------------
+
+/** Part of a path on the baselines branch. One case only: macOS and Windows see `Shop` and `shop` as one folder. */
+const PROJECT_NAME_RE = /^[a-z0-9]([a-z0-9._-]{0,62}[a-z0-9])?$/;
 
 /**
  * Zod schema for the complete Frontguard configuration.
@@ -554,8 +615,33 @@ export const configSchema = z.object({
     })
     .default(true),
 
+  onlyChanged: z
+    .boolean({
+      error: invalidTypeError(
+        "Config error at `onlyChanged`: expected boolean",
+      ),
+    })
+    .default(false),
+
   includeAllRoutes: z.boolean().optional(),
   explicitBaseUrl: z.boolean().optional(),
+  /** Set by the CLI, not by people: there is no config file. */
+  noConfigFile: z.boolean().optional(),
+  /** Set by the CLI: `--routes` picked these pages. */
+  somePages: z.boolean().optional(),
+  unlisted: z.array(z.string()).optional(),
+  configDir: z.string().optional(),
+  configFile: z.string().optional(),
+
+  /** Gives this app baselines of its own. Needed when two apps in one repository have the same pages. */
+  project: z
+    .string()
+    .regex(
+      PROJECT_NAME_RE,
+      "Config error at `project`: use 1 to 64 lowercase letters, digits, dots, dashes or underscores, and start and end with a letter or digit",
+    )
+    .refine((name) => !name.includes(".."), "Config error at `project`: two dots in a row are not allowed")
+    .optional(),
 
   workers: z
     .number({
@@ -564,7 +650,7 @@ export const configSchema = z.object({
     .int()
     .positive()
     .max(16)
-    .default(4),
+    .default(() => defaultWorkers()),
 
   pageTimeout: z
     .number({
@@ -707,6 +793,21 @@ export const configSchema = z.object({
       });
     }
   }
+  const known = [...new Set([...Object.keys(config.modes ?? {}), "light", "dark"])];
+  for (const [i, entry] of (config.routes ?? []).entries()) {
+    if (typeof entry === "string") continue;
+    // `mode` can also be a new name, such as cart beside dark, which keeps two entries of one path apart.
+    const wrong = Array.isArray(entry.modes)
+      ? entry.modes.find((name) => !known.includes(name))
+      : entry.mode !== undefined && entry.modes === undefined && !known.includes(entry.mode) && known.some((name) => isMisspelled(entry.mode!, name)) ? entry.mode : undefined;
+    if (wrong === undefined) continue;
+    const meant = closestName(wrong, known);
+    ctx.addIssue({
+      code: "custom",
+      message: `${entry.path} asks for the mode "${wrong}", which is not under modes in the config.${meant ? ` Did you mean "${meant}"?` : ` It has ${known.join(", ")}.`}`,
+      path: ["routes", i, Array.isArray(entry.modes) ? "modes" : "mode"],
+    });
+  }
   const message = duplicateBaselineKeyMessage(config);
   if (!message) return;
   ctx.addIssue({ code: "custom", message, path: ["routes"] });
@@ -770,6 +871,9 @@ export const CONFIG_FILES = [
   "frontguard.config.ts",
   "frontguard.config.js",
   "frontguard.config.mjs",
+  "frontguard.config.cjs",
+  "frontguard.config.mts",
+  "frontguard.config.cts",
   "frontguard.config.json",
 ] as const;
 
@@ -783,7 +887,7 @@ export const CONFIG_FILES = [
  * circular object graphs.
  *
  * Issues `console.warn` for every match found so the user can migrate
- * to environment variables.
+ * to environment variables. A command that loads the config twice says it once.
  */
 export function detectSecrets(
   obj: unknown,
@@ -791,7 +895,7 @@ export function detectSecrets(
   seen = new WeakSet<object>(),
 ): void {
   if (typeof obj === "string") {
-    if (containsSecret(obj)) {
+    if ((containsSecret(obj) || loginOf(obj)) && isFirstTime(`secret at ${path}`)) {
       console.warn(
         `⚠  Possible API key detected at \`${path}\`. ` +
           "Use environment variables instead of hardcoding secrets in config files.",
@@ -842,13 +946,22 @@ function resolveModuleExport(mod: unknown): unknown {
  */
 async function loadConfigFile(filePath: string): Promise<unknown> {
   const resolved = resolve(filePath);
-  if (resolved.endsWith(".ts") || resolved.endsWith(".mts")) {
+  if (/\.[mc]?ts$/.test(resolved)) {
     const mod = await tsImport(resolved, import.meta.url);
     return resolveModuleExport(mod);
   }
   const fileUrl = pathToFileURL(resolved).href;
   const mod = await import(fileUrl);
   return resolveModuleExport(mod);
+}
+
+/** Reads a config in JSON. `name` is what an error calls the file. */
+function readJsonConfig(raw: string, name: string): unknown {
+  try {
+    return parseJson(raw);
+  } catch (err) {
+    throw new SetupError(`${name} is not valid JSON: ${err instanceof Error ? err.message : String(err)}`);
+  }
 }
 
 /**
@@ -861,24 +974,34 @@ async function loadFromPackageJson(dir: string): Promise<unknown | null> {
   const pkgPath = join(dir, "package.json");
   if (!existsSync(pkgPath)) return null;
 
-  try {
-    const raw = await readFile(pkgPath, "utf-8");
-    const pkg = JSON.parse(raw) as Record<string, unknown>;
-    return pkg.frontguard ?? null;
-  } catch {
-    return null;
-  }
+  const raw = await readFile(pkgPath, "utf-8");
+  // A broken file without our key is not for us to report.
+  if (!raw.includes('"frontguard"')) return null;
+  return (readJsonConfig(raw, "package.json") as Record<string, unknown> | null)?.frontguard ?? null;
+}
+
+/**
+ * A value that can have several forms only says "Invalid input". The form it comes closest to says what is wrong inside it:
+ * the only one with a problem deeper than the value itself.
+ */
+function closestProblems(issue: z.core.$ZodIssue): Pick<z.core.$ZodIssue, 'path' | 'message'>[] {
+  if (issue.code !== 'invalid_union') return [issue];
+  const inside = issue.errors.filter((problems) => problems.length > 0 && problems.every(({ path }) => path.length > 0));
+  if (inside.length !== 1) return [issue];
+  return inside[0]!.flatMap((problem) => closestProblems({ ...problem, path: [...issue.path, ...problem.path] }));
 }
 
 /** One line per setting, with the first thing wrong with it. */
 export function configError(error: z.ZodError): SetupError {
   const problems = new Map<string, string>();
-  for (const { path, message } of error.issues) {
+  for (const { path, message } of error.issues.flatMap(closestProblems)) {
     const setting = path.length > 0 ? path.join(".") : "(root)";
     // Schema messages name the setting too, for people who call the schema themselves.
     if (!problems.has(setting)) problems.set(setting, message.replace(/^Config error at `[^`]+`: /, ""));
   }
-  const lines = [...problems].map(([setting, message]) => `  ${setting}: ${message}`);
+  // What is wrong inside a setting says more than that the setting is wrong.
+  const settings = [...problems.keys()];
+  const lines = [...problems].filter(([setting]) => !settings.some((other) => other.startsWith(`${setting}.`))).map(([setting, message]) => `  ${setting}: ${message}`);
   return new SetupError(`Invalid Frontguard config:\n${lines.join("\n")}`);
 }
 
@@ -893,7 +1016,7 @@ export function configError(error: z.ZodError): SetupError {
  * 1. Explicit `configPath` argument (e.g. from `--config` CLI flag).
  * 2. `frontguard.config.ts`
  * 3. `frontguard.config.js`
- * 4. `frontguard.config.mjs`
+ * 4. `frontguard.config.mjs`, `.cjs`, `.mts` and `.cts`
  * 5. `frontguard.config.json`
  * 6. `package.json` → `"frontguard"` key.
  *
@@ -906,6 +1029,7 @@ export async function loadConfig(
 ): Promise<FrontguardConfig> {
   let rawConfig: unknown = null;
   const cwd = process.cwd();
+  let configFile = resolve(cwd, configPath ?? "package.json");
 
   // 1. Explicit path ---------------------------------------------------
   if (configPath) {
@@ -915,8 +1039,7 @@ export async function loadConfig(
     }
 
     if (fullPath.endsWith(".json")) {
-      const raw = await readFile(fullPath, "utf-8");
-      rawConfig = JSON.parse(raw);
+      rawConfig = readJsonConfig(await readFile(fullPath, "utf-8"), configPath);
     } else {
       rawConfig = await loadConfigFile(fullPath);
     }
@@ -928,11 +1051,11 @@ export async function loadConfig(
       const fullPath = join(cwd, filename);
       if (existsSync(fullPath)) {
         if (filename.endsWith(".json")) {
-          const raw = await readFile(fullPath, "utf-8");
-          rawConfig = JSON.parse(raw);
+          rawConfig = readJsonConfig(await readFile(fullPath, "utf-8"), filename);
         } else {
           rawConfig = await loadConfigFile(fullPath);
         }
+        configFile = fullPath;
         break;
       }
     }
@@ -950,6 +1073,8 @@ export async function loadConfig(
     );
   }
 
+  // From here on, errors and warnings can show these addresses.
+  knowLogins(rawConfig);
   // Warn about hardcoded secrets before validation
   detectSecrets(rawConfig);
 
@@ -957,50 +1082,95 @@ export async function loadConfig(
   const result = configSchema.safeParse(rawConfig);
 
   if (!result.success) throw configError(result.error);
+  warnAboutUnknownKeys(rawConfig);
 
-  return result.data as FrontguardConfig;
+  const config = result.data as FrontguardConfig;
+  if (configPath) config.configDir = dirname(configFile);
+  config.configFile = configFile;
+  config.baseUrl = reachableUrl(config.baseUrl);
+  for (const runner of [config.storybook, config.ladle, config.histoire]) {
+    if (runner?.url) runner.url = reachableUrl(runner.url);
+  }
+  return config;
+}
+
+/** Loads the config. Without a file, `url` is enough. It never hides a config that exists and is not valid. */
+export async function loadConfigOr(configPath: string | undefined, url: string | undefined): Promise<FrontguardConfig> {
+  try {
+    return await loadConfig(configPath);
+  } catch (err) {
+    const isMissing = !configPath && err instanceof Error && err.message.startsWith("No Frontguard config found.");
+    if (!url || !isMissing) throw err;
+  }
+  return {
+    version: 1,
+    baseUrl: url,
+    viewports: [375, 768, 1440],
+    browsers: ["chromium"],
+    threshold: 0.1,
+    ignore: [],
+    smartRender: true,
+    workers: defaultWorkers(),
+    pageTimeout: 30_000,
+    maxHeight: 5_000,
+    outputDir: "./frontguard-report",
+    noConfigFile: true,
+  };
+}
+
+/** Loads the config of a project in another folder. */
+export async function loadConfigFrom(cwd: string): Promise<FrontguardConfig> {
+  const originalCwd = process.cwd();
+  const needsChdir = cwd !== originalCwd;
+  if (needsChdir) process.chdir(cwd);
+  try {
+    return await loadConfig();
+  } finally {
+    if (needsChdir) process.chdir(originalCwd);
+  }
+}
+
+/** Settings that the GitHub App reads from the same file. */
+const APP_SETTINGS = ["projectId", "previewMatch"];
+
+/** The schema that a value has inside of an optional one, a default, a list of choices and so on. */
+function schemaFor(schema: z.ZodType, value: unknown): z.ZodType {
+  const def = (schema as unknown as { def: { innerType?: z.ZodType; in?: z.ZodType; options?: z.ZodType[] } }).def;
+  const inner = def.innerType ?? def.in ?? def.options?.find((option) => option.safeParse(value).success);
+  return inner ? schemaFor(inner, value) : schema;
+}
+
+/** A misspelled setting has no effect, so say that it is there, at every depth. */
+function warnAboutUnknownKeys(raw: unknown, schema: z.ZodType = configSchema, of = ""): void {
+  if (typeof raw !== "object" || raw === null) return;
+  const { def } = schemaFor(schema, raw) as unknown as { def: { shape?: Record<string, z.ZodType>; element?: z.ZodType; valueType?: z.ZodType } };
+  const nested = def.element ?? def.valueType;
+  if (nested) {
+    for (const [key, value] of Object.entries(raw)) {
+      const path = (value as { path?: unknown } | null)?.path;
+      warnAboutUnknownKeys(value, nested, of === "routes" && typeof path === "string" ? path : def.valueType ? `${of}.${key}` : of);
+    }
+  }
+  if (!def.shape) return;
+  const known = Object.keys(def.shape);
+  for (const [key, value] of Object.entries(raw)) {
+    if (known.includes(key)) {
+      warnAboutUnknownKeys(value, def.shape[key]!, of ? `${of}.${key}` : key);
+      continue;
+    }
+    // `$schema` helps an editor. Names with an underscore are private notes.
+    if ((!of && APP_SETTINGS.includes(key)) || /^[$_]/.test(key)) continue;
+    const meant = closestName(key, known);
+    const text = `Unknown setting "${key}"${of && ` of ${of}`} in the Frontguard config is ignored.${meant ? ` Did you mean "${meant}"?` : ""}`;
+    if (isFirstTime(text)) logger.warn(text);
+  }
 }
 
 // ---------------------------------------------------------------------------
 // Framework Detection
 // ---------------------------------------------------------------------------
 
-/**
- * Detects the frontend framework used in a project directory by
- * inspecting its `package.json` dependencies.
- *
- * @param projectDir - Absolute or relative path to the project root.
- * @returns The human-readable framework name, or `null` if none detected.
- */
-export function detectFramework(projectDir: string): string | null {
-  const pkgPath = join(resolve(projectDir), "package.json");
-  if (!existsSync(pkgPath)) return null;
-
-  try {
-    const raw = readFileSync(pkgPath, "utf-8");
-    const pkg = JSON.parse(raw) as Record<string, unknown>;
-
-    const deps = {
-      ...(typeof pkg.dependencies === "object" && pkg.dependencies !== null
-        ? (pkg.dependencies as Record<string, string>)
-        : {}),
-      ...(typeof pkg.devDependencies === "object" &&
-      pkg.devDependencies !== null
-        ? (pkg.devDependencies as Record<string, string>)
-        : {}),
-    };
-
-    for (const info of Object.values(FRAMEWORK_TEMPLATES)) {
-      if (info.dependencyNames.some((pkgName) => pkgName in deps)) {
-        return info.name;
-      }
-    }
-  } catch {
-    // Malformed package.json — fall through
-  }
-
-  return null;
-}
+export { detectFramework } from "./framework.js";
 
 // ---------------------------------------------------------------------------
 // Default Config Generator
@@ -1016,6 +1186,8 @@ export interface GenerateConfigOptions {
   framework?: string | null;
   /** File format to generate. */
   format?: "ts" | "js" | "json";
+  /** True when Node reads a `.js` file of this project as an ES module. */
+  esModule?: boolean;
 }
 
 /**
@@ -1042,9 +1214,9 @@ export function generateDefaultConfig(
   // Build framework-specific hints.
   const frameworkComment = framework ? `// Detected: ${info.note}\n` : "";
   const routesArrayLiteral = `[${info.typicalRoutes.map((r) => `'${r}'`).join(", ")}]`;
-  // For file-system-routed frameworks, suggest discover instead of explicit routes.
+  // A guess such as /about may not exist, and then the first save would stop there.
   const routeHint = info.fileSystemRouting
-    ? `// routes: ${routesArrayLiteral},  // or use discover for auto-crawl`
+    ? `// routes: ['/', '/about'],  // Without this, ${info.followsLinks ? 'Frontguard follows the links of your start page' : 'your route files say which pages there are'}`
     : `routes: ${routesArrayLiteral},`;
 
   // JSON format
@@ -1052,13 +1224,12 @@ export function generateDefaultConfig(
     const config = {
       version: 1,
       baseUrl,
-      routes: info.typicalRoutes,
+      ...(info.fileSystemRouting ? {} : { routes: info.typicalRoutes }),
       viewports: [375, 768, 1440],
       browsers: ["chromium"],
       threshold: 0.1,
       ignore: [],
       smartRender: true,
-      workers: 4,
       pageTimeout: 30000,
       maxHeight: 5000,
       outputDir: "./frontguard-report",
@@ -1068,7 +1239,7 @@ export function generateDefaultConfig(
 
   // JS / TS format — keep the scaffold self-contained so the CLI can load it
   // without importing @frontguard/cli (that would cycle back into this module).
-  const exportKeyword = format === "ts" ? "export default" : "module.exports =";
+  const exportKeyword = format === "ts" || options.esModule ? "export default" : "module.exports =";
 
   return `${frameworkComment}${exportKeyword} {
   version: 1,
@@ -1079,7 +1250,6 @@ export function generateDefaultConfig(
   threshold: 0.1, // Changed-pixel ratio: 0.1 = 10%
   ignore: [],
   smartRender: true,
-  workers: 4,
   pageTimeout: 30000,
   maxHeight: 5000,
   outputDir: './frontguard-report',

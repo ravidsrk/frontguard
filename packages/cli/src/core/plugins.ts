@@ -15,6 +15,7 @@ import type {
   Route,
 } from './types.js';
 import { logger as defaultLogger } from '../utils/logger.js';
+import { causeOf } from '../utils/text.js';
 
 // ---------------------------------------------------------------------------
 // Plugin Context
@@ -51,6 +52,10 @@ export interface PluginContext {
  *
  * Plugins implement one or more lifecycle hooks. All hooks are optional
  * except `name`, which must be a unique identifier for the plugin.
+ *
+ * `update-baselines` calls the same hooks as a run, so that a baseline shows the pages a run
+ * captures. It compares nothing, so it skips `afterCompare`, and `afterRun` gets a result
+ * with `baselineUpdate: true`. It reports its errors to `onError`, but always fails with them.
  *
  * Hook signatures are kept flexible: the pipeline passes the relevant
  * data array and config directly. For richer context, use the `setup`
@@ -127,6 +132,38 @@ export interface FrontguardPlugin {
 // Plugin Manager
 // ---------------------------------------------------------------------------
 
+/** The hook that somebody waits for. A promise that never settles lets Node end, and then this says why. */
+let waitsFor: string | undefined;
+export const unfinishedHook = (): string | undefined => waitsFor;
+/** What the plugins were told has gone wrong. A cleaning up that never ends would keep it from being shown. */
+let failure: unknown;
+export const failureBefore = (): unknown => failure;
+
+const LIST_HOOKS = ['afterDiscover', 'afterRender', 'afterCompare'];
+
+/** Calls a hook. When it fails, the error says which plugin and which hook. */
+export async function callHook<T>(plugin: FrontguardPlugin, hook: string, call: () => T | Promise<T>): Promise<T> {
+  const before = waitsFor;
+  waitsFor = `${hook} of the plugin "${plugin.name}"`;
+  try {
+    const result = await call();
+    if (LIST_HOOKS.includes(hook) && (result ?? undefined) !== undefined && !Array.isArray(result)) {
+      throw new Error(`it has to return a list or nothing, and returned a value of the type ${typeof result}.`);
+    }
+    return result;
+  } catch (err) {
+    const cause = causeOf(err);
+    const message = `${err instanceof Error ? err.message : String(err)}${cause && err instanceof TypeError ? ` (${cause})` : ''}`;
+    // The run goes on after this one, and shows the message as it is.
+    if (message.startsWith('Accessibility check failed:')) throw err;
+    const named = `The plugin "${plugin.name}" failed in ${hook}: ${message}`;
+    // Not every error can be changed: that of a request that timed out has a message that cannot be set.
+    throw new Error(named, { cause: err });
+  } finally {
+    waitsFor = before;
+  }
+}
+
 /**
  * Manages plugin registration and lifecycle hook execution.
  *
@@ -174,7 +211,7 @@ export class PluginManager {
       // Include the currently setting-up plugin so partial setup can clean up.
       this.setupPlugins.push(plugin);
       if (plugin.setup) {
-        await plugin.setup(this.context);
+        await callHook(plugin, 'setup', () => plugin.setup!(ctx));
       }
     }
   }
@@ -193,13 +230,19 @@ export class PluginManager {
   async runHook(hook: string, ...args: unknown[]): Promise<any> {
     if (hook === 'onError') {
       let handled = false;
+      failure = args[0];
       for (const plugin of this.plugins) {
         const hookFn = (plugin as unknown as Record<string, unknown>)[hook];
         if (typeof hookFn === 'function') {
-          const result = await hookFn.call(plugin, ...args);
-          if (result === true) handled = true;
+          try {
+            if ((await callHook(plugin, hook, () => hookFn.call(plugin, ...args))) === true) handled = true;
+          } catch (err) {
+            // The error that the plugins were told about stays the one that ends the run.
+            (this.context?.logger ?? defaultLogger).warn((err as Error).message);
+          }
         }
       }
+      if (handled) failure = undefined;
       return handled ? true : args[0];
     }
 
@@ -208,8 +251,8 @@ export class PluginManager {
     for (const plugin of this.plugins) {
       const hookFn = (plugin as unknown as Record<string, unknown>)[hook];
       if (typeof hookFn === 'function') {
-        const result = await hookFn.call(plugin, ...currentArgs);
-        if (result !== undefined) {
+        const result = await callHook(plugin, hook, () => hookFn.call(plugin, ...currentArgs));
+        if (result !== undefined && result !== null) {
           currentArgs[0] = result;
         }
       }
@@ -232,12 +275,9 @@ export class PluginManager {
     for (const plugin of reversed) {
       if (plugin.teardown) {
         try {
-          await plugin.teardown();
+          await callHook(plugin, 'teardown', () => plugin.teardown!());
         } catch (err) {
-          const msg = err instanceof Error ? err.message : String(err);
-          (this.context?.logger ?? defaultLogger).warn(
-            `Plugin "${plugin.name}" teardown failed: ${msg}`,
-          );
+          (this.context?.logger ?? defaultLogger).warn((err as Error).message);
         }
       }
     }

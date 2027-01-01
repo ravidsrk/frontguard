@@ -12,9 +12,8 @@ import type {
 import { withCliTrace, type CliTrace } from '../utils/otel.js';
 import { failedCaptures, renderPages } from '../render/playwright.js';
 import { overflowReports } from '../render/horizontal-overflow.js';
-import { judgeScreenshot } from '../diff/model-judge.js';
+import { loadFixStage } from '../sandbox/load-fix-stage.js';
 import { AIUsageTracker, formatAIUsage } from './ai-usage.js';
-import { fetchDesignReference } from '../plugins/figma.js';
 import { logger } from '../utils/logger.js';
 import { plural } from '../utils/text.js';
 import {
@@ -28,8 +27,11 @@ import {
   UnreachableBaseUrlError,
   isUnreachableHostError,
   SetupError,
+  pagesNotFound,
 } from './pipeline-errors.js';
 import { discoverAllRoutes } from './pipeline-discover.js';
+import { withPreviewUrl } from './pipeline-plugins.js';
+import { Discovery, statusProblem, warnAboutUselessExclude } from './pipeline-pages.js';
 import { buildJudgeResult } from './pipeline-result.js';
 
 /**
@@ -46,7 +48,7 @@ export async function runJudgePipeline(
   config: FrontguardConfig,
   reporter: Reporter,
 ): Promise<RunResult> {
-  return withCliTrace((trace) => judgeCapturedPages(config, reporter, trace));
+  return withCliTrace(async (trace) => judgeCapturedPages(await withPreviewUrl(config), reporter, trace));
 }
 
 async function judgeCapturedPages(
@@ -64,9 +66,12 @@ async function judgeCapturedPages(
   // Stage 1: DISCOVER ------------------------------------------------------
   rp.onStageStart('discover', 'Determining routes to judge…');
   let routes: Route[] = [];
+  let cannotJudge: SetupError | undefined;
   try {
-    const [discovered, duration] = await timed(() => discoverAllRoutes(config));
+    const found = new Discovery();
+    const [discovered, duration] = await timed(() => discoverAllRoutes(config, found));
     routes = discovered;
+    warnAboutUselessExclude(found, config);
     timing.discovery = duration;
     rp.onStageComplete('discover', `Found ${plural(routes.length, 'route')}`);
   } catch (err) {
@@ -77,12 +82,10 @@ async function judgeCapturedPages(
         `Failed — ${config.baseUrl} is unreachable`,
       );
       if (!rp.needsResult) throw new UnreachableBaseUrlError(config.baseUrl, err);
-    } else if (err instanceof SetupError) {
-      rp.onStageComplete('discover', 'Failed');
-      if (!rp.needsResult) throw err;
     } else {
-      logger.error(`Discovery failed: ${msg}`);
-      rp.onStageComplete('discover', 'Failed — falling back to /');
+      rp.onStageComplete('discover', 'Failed');
+      cannotJudge = pagesNotFound(err);
+      if (!rp.needsResult) throw cannotJudge;
     }
     routes = [{ path: '/', label: 'Home', discoveredVia: 'config' }];
   }
@@ -97,6 +100,7 @@ async function judgeCapturedPages(
   const captureSpan = trace.start('frontguard.capture');
   rp.onStageStart('render', `Capturing ${plural(totalCombinations, 'screenshot')}…`);
   try {
+    if (cannotJudge) throw cannotJudge;
     const [captured, duration] = await timed(() => renderPages(routes, config, reportCaptures(rp)));
     shots = captured;
     timing.render = duration;
@@ -130,6 +134,7 @@ async function judgeCapturedPages(
   const judgeConfig = config.judge;
   const aiUsage = new AIUsageTracker(config.ai.maxCalls);
   const judgeSpan = trace.start('frontguard.analyze');
+  const { fetchDesignReference, judgeScreenshot } = await loadFixStage();
 
   // Cache Figma references per route (share in-flight promise across concurrent viewports).
   const referenceCache = new Map<string, Promise<Buffer | null>>();
@@ -153,11 +158,14 @@ async function judgeCapturedPages(
 
   const [judgeOutcomes, judgeDuration] = await timed(async () => {
     return processBatched(shots, AI_BATCH_SIZE, async (shot, index) => {
+      if (shot.httpStatus !== undefined) throw new Error(statusProblem(shot, config));
+      if (shot.buffer.length === 0) throw new Error(shot.consoleErrors[0] ?? 'There is no screenshot of this page.');
       if (!aiUsage.tryReserve()) {
         judgements.push({
           route: shot.route,
           viewport: shot.viewport,
           browser: shot.browser,
+          ...(shot.mode ? { mode: shot.mode } : {}),
           pass: false,
           confidence: 0,
           issues: [],
@@ -191,6 +199,7 @@ async function judgeCapturedPages(
       route: shot.route,
       viewport: shot.viewport,
       browser: shot.browser,
+      ...(shot.mode ? { mode: shot.mode } : {}),
       pass: false,
       confidence: 0,
       issues: [],

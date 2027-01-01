@@ -1,3 +1,4 @@
+import { formatDeltaPct } from '../../src/utils/text.js';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -14,7 +15,6 @@ import {
 import type { PluginContext } from '../../src/core/plugins.js';
 import type {
   BrowserEngine,
-  FrontguardConfig,
   DiffResult,
   ScreenshotResult,
   RunResult,
@@ -276,6 +276,14 @@ describe('createPerfBudgetPlugin', () => {
     expect(plugin.afterRun).toBeTypeOf('function');
   });
 
+  it('setup says that a fid budget is not checked', () => {
+    const warn = vi.fn();
+    createPerfBudgetPlugin({ budgets: { fid: 100 } }).setup!(
+      makeContext({ logger: { ...makeContext().logger, warn } }),
+    );
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('fid budget is not checked'));
+  });
+
   it('setup warns when no budgets are configured', () => {
     const warnMock = vi.fn();
     const ctx = makeContext({ logger: { ...makeContext().logger, warn: warnMock, info: () => {} } });
@@ -382,6 +390,23 @@ describe('createPerfBudgetPlugin', () => {
 // Tests: PERF_COLLECTION_SCRIPT
 // ---------------------------------------------------------------------------
 
+// R-839
+describe('a page that refuses scripts of others', () => {
+  it('still gives its numbers', () => {
+    const page = { performance: { getEntriesByType: () => [] }, window: {}, isFinite, document: { createElement: () => Object.defineProperty({}, 'textContent', { set() { throw new TypeError('This document requires TrustedScript'); } }) } };
+    expect(new Function(...Object.keys(page), `return ${PERF_COLLECTION_SCRIPT.trim()}`)(...Object.values(page))).toMatchObject({ resources: 0 });
+  });
+
+  it('is named when it has a budget but no numbers', () => {
+    const plugin = createPerfBudgetPlugin({ budgets: { maxRequests: 1 } });
+    const ctx = makeContext();
+    const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {});
+    plugin.afterRender!([makeScreenshot('/tt', 1440)], ctx);
+    plugin.afterCompare!([makeDiff('/tt', 1440)], ctx);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('No numbers for /tt'));
+  });
+});
+
 describe('createPerfBudgetPlugin — modes and browsers', () => {
   const withTtfb = (ttfb: number): PerfMetrics => ({ resources: 10, pageWeight: 1024, ttfb, domContentLoaded: 100 });
 
@@ -463,6 +488,12 @@ describe('computePerfRegressions', () => {
     expect(computePerfRegressions(prev, curr, 0.2)).toEqual([]);
   });
 
+  // R-1290
+  it('takes a few milliseconds for chance, however many percent they are', () => {
+    expect(computePerfRegressions({ ...base, ttfb: 1, lcp: 40 }, { ...base, ttfb: 15, lcp: 80 }, 0.2)).toEqual([]);
+    expect(computePerfRegressions({ ...base, ttfb: 1 }, { ...base, ttfb: 60 }, 0.2)).toHaveLength(1);
+  });
+
   it('ignores improvements (faster than before)', () => {
     const prev = { ...base, ttfb: 600 };
     const curr = { ...base, ttfb: 400 };
@@ -478,6 +509,17 @@ describe('computePerfRegressions', () => {
     expect(weight!.unit).toBe('KB');
     expect(weight!.previous).toBe(500);
     expect(weight!.current).toBe(800);
+  });
+
+  // R-1088
+  it('reports a layout shift that starts from none, but not a tiny one', () => {
+    const regressed = (cls: number) => computePerfRegressions({ ...base, cls: 0 }, { ...base, cls }, 0.2);
+    expect(regressed(0.2)).toEqual([{ metric: 'cls', previous: 0, current: 0.2, deltaPct: null, unit: '' }]);
+    expect(formatDeltaPct(regressed(0.2)[0]!.deltaPct)).toBe('from 0');
+    // R-1107: also in the JSON of the run.
+    expect(regressed(0.2)[0]!.deltaPct).toBeNull();
+    expect(regressed(0.005)).toEqual([]);
+    expect(regressed(0)).toEqual([]);
   });
 
   it('skips metrics with a non-positive previous value', () => {

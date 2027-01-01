@@ -39,11 +39,15 @@ const SCHEMA =
 /**
  * Computes a stable hash of the visual context for a diff. Two regressions
  * with the same category/route/viewport/diff-magnitude hash to the same value,
- * so an accepted fix can be matched to similar future regressions.
+ * so an accepted fix can be matched to similar future regressions. A capture
+ * mode and a browser other than Chromium count too. Chromium without a mode
+ * keeps the hash it always had, so stored patterns are still found.
  */
 export function contextHashFor(diff: DiffResult, category: FixCategory): string {
   const magnitude = Math.round(diff.diffPercentage); // coarse bucket
-  const key = `${category}|${diff.route.path}|${diff.viewport}|${magnitude}`;
+  const key = `${category}|${diff.route.path}|${diff.viewport}|${magnitude}` +
+    (diff.browser && diff.browser !== 'chromium' ? `|browser:${diff.browser}` : '') +
+    (diff.mode ? `|mode:${diff.mode}` : '');
   return createHash('sha256').update(key).digest('hex').slice(0, 16);
 }
 
@@ -236,6 +240,18 @@ export class FixPatternDB {
   }
 
   /**
+   * The full ids that start with `prefix`, two at most: one is a match, two say it is ambiguous.
+   * Reports show the start of an id (`shortId`).
+   */
+  matchIds(prefix: string): string[] {
+    if (!this.db || !/^[0-9a-f]{4,64}$/i.test(prefix)) return [];
+    const rows = this.db
+      .prepare('SELECT id FROM fix_patterns WHERE substr(id, 1, ?) = ? LIMIT 2')
+      .all(prefix.length, prefix.toLowerCase()) as { id: string }[];
+    return rows.map((row) => row.id);
+  }
+
+  /**
    * Marks an existing pattern accepted/rejected by id. Returns true if found. A rejected fix
    * has to be accepted as often as a new one before it is used again.
    */
@@ -266,7 +282,7 @@ export class FixPatternDB {
     if (!this.db) return 0;
     let count = 0;
     const stmt = this.db.prepare(
-      'INSERT INTO fix_patterns (id, category, css_patch, context_hash, accepted, confidence, created_at, route, viewport) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING',
+      'INSERT INTO fix_patterns (id, category, css_patch, context_hash, accepted, accept_count, confidence, created_at, route, viewport) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING',
     );
     for (const p of patterns) {
       const res = stmt.run(
@@ -274,7 +290,8 @@ export class FixPatternDB {
         p.category,
         p.cssPatch,
         p.contextHash,
-        p.accepted ? 1 : 0,
+        p.accepted ? 1 : p.pending ? -1 : 0,
+        p.accepted ? (p.acceptCount ?? 1) : 0,
         p.confidence,
         p.createdAt,
         p.route ?? null,
@@ -316,7 +333,9 @@ function rowToPattern(row: Record<string, unknown>): FixPattern {
     category: row.category as FixCategory,
     cssPatch: String(row.css_patch),
     contextHash: String(row.context_hash),
-    accepted: row.accepted === 1 || row.accepted === true,
+    accepted: Number(row.accepted) === 1,
+    ...(Number(row.accepted) === -1 ? { pending: true } : {}),
+    ...(Number(row.accepted) === 1 ? { acceptCount: Number(row.accept_count) } : {}),
     confidence: Number(row.confidence),
     createdAt: String(row.created_at),
     route: row.route != null ? String(row.route) : undefined,

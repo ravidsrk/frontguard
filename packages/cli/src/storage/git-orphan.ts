@@ -12,15 +12,20 @@ import { execFileSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
+import { createHash } from 'node:crypto';
 import type { BaselineStorage, BaselineManifest, BrowserEngine } from '../core/types.js';
 import { emptyBaselineManifest, isNamedMode, parseBaselineManifest } from '../core/fingerprint.js';
-import { DivergedBaselinesError, MissingBaselinesError, SetupError } from '../core/pipeline-errors.js';
+import { DivergedBaselinesError, MissingBaselinesError, SetupError, UnfetchedBaselinesError, UnknownBaselinesError } from '../core/pipeline-errors.js';
 export { isNamedMode };
+import { readableName, slashForms } from '../discovery/story-url.js';
 import { isCi } from '../utils/approve.js';
+import { BASELINE_GIT_ARGS, GIT_TIMEOUT, gitEnv } from '../utils/git.js';
 import { logger } from '../utils/logger.js';
+import { CLI_COMMAND } from '../utils/text.js';
+import { baselineBranch, elsewhereHint, type BaselineBranch } from './baseline-state.js';
+import { baselineStoragePath, baselineStoragePaths, projectPrefix, sanitizeRoutePath } from './baseline-path.js';
+import { shotsFromManifest } from './prune-baselines.js';
 
-const VALID_BROWSERS = new Set<string>(['chromium', 'firefox', 'webkit']);
-const NULL_OID = '0000000000000000000000000000000000000000';
 
 /**
  * Buffer ceiling for every git child process (install-2).
@@ -68,14 +73,44 @@ export function gitSpawnErrorMessage(
   return `git ${command} failed: ${raw}`;
 }
 
+/** The pages of a manifest by the files that their pictures can have. */
+type FileOwners = Map<string, FileOwner[]>;
+interface FileOwner {
+  page: string;
+  sha256: string;
+}
+
+function fileOwners(manifest: BaselineManifest | null): FileOwners {
+  const owners: FileOwners = new Map();
+  for (const { route: page, viewport, browser, mode, sha256 } of shotsFromManifest(manifest)) {
+    for (const path of baselineStoragePaths(page, viewport, browser as BrowserEngine, mode)) owners.set(path, [...(owners.get(path) ?? []), { page, sha256 }]);
+  }
+  return owners;
+}
+
+const isSamePage = (page: string, route: string): boolean => page === route || slashForms(readableName(route)).includes(page);
+
+/** The other page that `picture` belongs to, by the manifest. Names such as `/v1.2` and `/v1_2` give one file. */
+function ownerOfOther(sharing: FileOwner[] | undefined, route: string, picture: Buffer): string | undefined {
+  const others = (sharing ?? []).filter(({ page }) => !isSamePage(page, route));
+  if (others.length === 0) return undefined;
+  const own = sharing!.filter(({ page }) => isSamePage(page, route));
+  const sha256 = createHash('sha256').update(picture).digest('hex');
+  return own.some((mine) => mine.sha256 === sha256) ? undefined : others.find((other) => other.sha256 === sha256 || (own.length === 0 && other.sha256 === ''))?.page;
+}
+
+/** The repositories whose remote did not answer in this process, and those with a hint about another remote. */
+const couldNotRefresh = new Set<string>();
+const toldElsewhere = new Set<string>();
+
 export type GitOrphanStorageMode = 'compare' | 'update';
 
 export interface GitOrphanStorageOptions {
   branch?: string;
   mode?: GitOrphanStorageMode;
   /**
-   * Do not fetch origin. `frontguard review` must not make network calls.
-   * It goes on from the baselines that the last fetch or clone brought.
+   * Do not fetch. `frontguard review` goes on from the baselines that the last fetch
+   * or clone brought. It asks the remote only when this clone cannot know whether there are some.
    */
   offline?: boolean;
   /**
@@ -84,69 +119,20 @@ export interface GitOrphanStorageOptions {
    * pictures that way.
    */
   mayBeEmpty?: boolean;
-}
-
-/**
- * Converts a route path to a safe filesystem path for baseline storage.
- *
- * - Strips leading, trailing and repeated slashes, and path traversal attempts.
- *   Git merges repeated slashes when it saves a path but not when it looks one
- *   up, so a baseline saved under `about//390` would never be found again.
- * - Preserves directory structure for safe characters only
- * - Converts `/` root to `_root`
- *
- * @example
- * sanitizeRoutePath('/checkout/step-1') // => 'checkout/step-1'
- * sanitizeRoutePath('/about/')          // => 'about'
- * sanitizeRoutePath('/')                // => '_root'
- * sanitizeRoutePath('../../etc/passwd') // => '____etc_passwd'
- */
-function sanitizeRoutePath(route: string): string {
-  let sanitized = route.split('/').filter(Boolean).join('/').replace(/\.\./g, '_');
-  if (!sanitized || sanitized === '.') sanitized = '_root';
-  // Allow only safe characters: alphanumeric, underscore, hyphen, forward slash
-  return sanitized.replace(/[^a-zA-Z0-9_\-\/]/g, '_');
-}
-
-/**
- * Builds the storage path for a baseline image within the orphan branch.
- *
- * Default mode uses `baselines/<sanitized-route>/<viewport>/<browser>.png`.
- * Named modes use `baselines/<sanitized-route>/<viewport>/<mode>/<browser>.png`.
- */
-export function baselineStoragePath(
-  route: string,
-  viewport: number,
-  browser: BrowserEngine,
-  mode?: string,
-): string {
-  if (!VALID_BROWSERS.has(browser)) {
-    throw new Error(`Invalid browser engine "${String(browser)}"`);
-  }
-  if (!Number.isInteger(viewport) || viewport <= 0) {
-    throw new Error(`Invalid viewport "${String(viewport)}"`);
-  }
-  const trimmed = typeof mode === 'string' ? mode.trim() : '';
-  if (trimmed.length > 0 && trimmed !== 'default') {
-    const safeMode = trimmed.replace(/\.\./g, '_').replace(/[^a-zA-Z0-9_\-]/g, '_') || 'default';
-    return `baselines/${sanitizeRoutePath(route)}/${viewport}/${safeMode}/${browser}.png`;
-  }
-  return `baselines/${sanitizeRoutePath(route)}/${viewport}/${browser}.png`;
-}
-
-function baselinePath(
-  route: string,
-  viewport: number,
-  browser: BrowserEngine,
-  mode?: string,
-): string {
-  return baselineStoragePath(route, viewport, browser, mode);
+  /** `project` of the config. These baselines get a folder and a manifest of their own. */
+  project?: string;
 }
 
 function gitErrorOutput(err: unknown): string {
   const error = err as { message?: string; stderr?: string | Buffer };
   const stderr = Buffer.isBuffer(error.stderr) ? error.stderr.toString('utf8') : error.stderr;
   return [error.message, stderr].filter(Boolean).join('\n');
+}
+
+/** The manifest in a checked-out baseline branch, or an empty one. */
+function manifestOnDisk(path: string): BaselineManifest {
+  if (!existsSync(path)) return emptyBaselineManifest();
+  return parseBaselineManifest(readFileSync(path, 'utf8')) ?? emptyBaselineManifest();
 }
 
 /**
@@ -159,7 +145,7 @@ function gitErrorOutput(err: unknown): string {
  * Error handling:
  * - Not a git repo → clear error "frontguard requires a git repository"
  * - Permission denied → error with fix instructions
- * - Concurrent updates → detect, warn, retry once
+ * - Concurrent updates → detect, warn, retry on top of the newer commit
  * - Branch missing → create only in explicit update mode
  */
 export class GitOrphanStorage implements BaselineStorage {
@@ -168,9 +154,11 @@ export class GitOrphanStorage implements BaselineStorage {
   private readonly mode: GitOrphanStorageMode;
   private readonly offline: boolean;
   private readonly mayBeEmpty: boolean;
+  private readonly prefix: string;
   private readRef: string | null;
   private initialized = false;
-  private couldNotRefresh = false;
+  /** The pages by the files of their pictures, at `ref`. */
+  private owners: { ref: string; files: FileOwners } | undefined;
 
   constructor(
     repoDir: string,
@@ -181,6 +169,7 @@ export class GitOrphanStorage implements BaselineStorage {
     this.mode = options.mode ?? 'compare';
     this.offline = options.offline === true;
     this.mayBeEmpty = options.mayBeEmpty === true;
+    this.prefix = projectPrefix(options.project);
     this.readRef = null;
   }
 
@@ -198,17 +187,18 @@ export class GitOrphanStorage implements BaselineStorage {
   }
 
   /**
-   * Executes a git command in a specific directory.
+   * Executes a git command in a specific directory, without the person's hooks.
    */
   private gitIn(cwd: string, ...args: string[]): string {
     try {
-      return execFileSync('git', args, {
+      return execFileSync('git', [...BASELINE_GIT_ARGS, ...args], {
         cwd,
         encoding: 'utf-8',
         // Without this, git's stderr goes straight to the user's terminal. It is still in the thrown error.
         stdio: ['pipe', 'pipe', 'pipe'],
-        timeout: 30_000,
+        timeout: GIT_TIMEOUT,
         maxBuffer: GIT_MAX_BUFFER,
+        env: gitEnv(),
       }).trim();
     } catch (err: unknown) {
       throw new Error(gitSpawnErrorMessage(args[0] ?? 'command', err, cwd));
@@ -224,8 +214,9 @@ export class GitOrphanStorage implements BaselineStorage {
     return execFileSync('git', args, {
       cwd: this.repoDir,
       stdio: ['pipe', 'pipe', 'pipe'],
-      timeout: 30_000,
+      timeout: GIT_TIMEOUT,
       maxBuffer: GIT_MAX_BUFFER,
+      env: gitEnv(),
     });
   }
 
@@ -239,6 +230,7 @@ export class GitOrphanStorage implements BaselineStorage {
         stdio: ['pipe', 'pipe', 'pipe'],
         timeout: 10_000,
         maxBuffer: GIT_MAX_BUFFER,
+        env: gitEnv(),
       });
       return true;
     } catch {
@@ -256,6 +248,7 @@ export class GitOrphanStorage implements BaselineStorage {
         stdio: ['pipe', 'pipe', 'pipe'],
         timeout: 10_000,
         maxBuffer: GIT_MAX_BUFFER,
+        env: gitEnv(),
       });
       return true;
     } catch {
@@ -271,7 +264,7 @@ export class GitOrphanStorage implements BaselineStorage {
    * Initialise the orphan branch storage.
    *
    * 1. Verify we're inside a git repository.
-   * 2. Fetch the baseline branch from origin when it exists remotely.
+   * 2. Fetch the baseline branch from the remote when it exists remotely.
    * 3. Pin comparisons to an immutable commit without changing local state.
    * 4. Create a missing branch only for explicit baseline updates.
    *
@@ -291,65 +284,47 @@ export class GitOrphanStorage implements BaselineStorage {
       );
     }
 
-    // Refresh/adopt the remote branch before reading. A stale or missing local
-    // ref silently turns accepted screenshots into CHANGED or NEW results.
-    const hasLocalBranch = this.branchExists();
+    // A stale or missing local ref silently turns accepted screenshots into CHANGED or NEW results.
+    const found = baselineBranch(this.repoDir, { branch: this.branch, ask: this.offline ? 'if-needed' : 'always' });
     const strictCIComparison = isCi() && this.mode === 'compare' && !this.offline;
-    const hasOrigin = this.gitCheck('remote', 'get-url', 'origin');
-    if (strictCIComparison && !hasOrigin) {
-      throw new Error(
-        `CI comparison requires origin/${this.branch}; no "origin" remote is configured.`,
+    const hint = elsewhereHint(found, this.branch);
+    if (hint && !toldElsewhere.has(this.repoDir)) {
+      toldElsewhere.add(this.repoDir);
+      logger.warn(hint.replace('\n', '\n    '));
+    }
+    if (strictCIComparison && !found.hasRemote) {
+      throw new SetupError(
+        `This checkout has no remote with the name origin, so the baselines on ${this.branch} cannot be read.\n` +
+          'Check the repository out from where it is hosted, or add it first:\n' +
+          'git remote add origin <address of the repository>',
       );
     }
-
-    if (hasOrigin && !this.offline) {
-      try {
-        if (this.remoteBranchExists()) {
-          this.goOnFrom(this.fetchRemoteBranch(), strictCIComparison);
-        } else if (strictCIComparison && !this.mayBeEmpty) {
-          throw new MissingBaselinesError(this.branch);
-        }
-      } catch (err) {
-        // Local development can continue offline with an existing baseline.
-        // CI must fail closed rather than compare against stale screenshots.
-        if (!hasLocalBranch || isCi()) throw err;
-        if (!(err instanceof DivergedBaselinesError)) {
-          // An update opens the storage before and after the screenshots. Saying this once is enough.
-          if (!this.couldNotRefresh) {
-            logger.warn(
-              `Could not refresh origin/${this.branch}; using the existing local baseline branch`
-            );
-          }
-          this.couldNotRefresh = true;
-        } else if (this.mode === 'update') {
-          // Origin would refuse what is saved now.
-          throw err;
-        } else {
-          logger.warn(`${err.message.replace(/\n/g, '\n    ')}\n    This run compares with yours.`);
-        }
-        this.readRef = this.mode === 'update'
-          ? this.branch
-          : this.git('rev-parse', this.branch);
+    if (found.problem) {
+      // Local development can continue offline with an existing baseline.
+      // CI must fail closed rather than compare against stale screenshots.
+      if (found.state === 'unknown' || (isCi() && !this.offline)) throw new UnknownBaselinesError(this.branch, found.name, found.problem);
+      // A command opens the storage more than once. Saying this once is enough.
+      if (!couldNotRefresh.has(this.repoDir)) {
+        logger.warn(
+          found.local || found.remote
+            ? `Could not refresh ${found.name}/${this.branch}; using the baselines that are here already: ${found.problem}`
+            : `Could not check ${found.name}/${this.branch}, and the last fetch found no baselines, so new ones are the first: ${found.problem}`,
+        );
       }
-    } else if (hasOrigin && this.gitCheck('rev-parse', '--verify', '--quiet', this.remoteRef)) {
-      // Without this, a clone that never saved a baseline would start a branch of its own,
-      // which origin then refuses.
-      this.goOnFrom(this.git('rev-parse', this.remoteRef), false);
+      couldNotRefresh.add(this.repoDir);
+    } else if (found.note && !couldNotRefresh.has(this.repoDir)) {
+      logger.warn(found.note);
+      couldNotRefresh.add(this.repoDir);
     }
-
-    // A local branch may be stale, so CI compares with what was pushed or with nothing.
-    if (this.readRef === null && !strictCIComparison && this.branchExists()) {
-      this.readRef = this.mode === 'update'
-        ? this.branch
-        : this.git('rev-parse', this.branch);
-    }
+    if (this.mode === 'update') this.openForUpdate(found);
+    else this.readRef = this.comparisonReadRef(found, strictCIComparison);
 
     // Comparison mode is read-only. A missing branch means every capture is
     // new, but must not create or commit baseline state.
     if (this.mode === 'update' && !this.branchExists()) {
       if (!create) return;
       logger.info(`Creating orphan branch "${this.branch}" for baseline storage`);
-      await this.createOrphanBranch();
+      this.createOrphanBranch();
       this.readRef = this.branch;
     }
 
@@ -370,9 +345,24 @@ export class GitOrphanStorage implements BaselineStorage {
     mode?: string,
   ): Promise<Buffer | null> {
     this.ensureInitialized();
-    const path = baselinePath(route, viewport, browser, mode);
-    if (this.readRef === null) return null;
+    return (await this.find(route, viewport, browser, mode))?.picture ?? null;
+  }
 
+  /** The picture of a page and where it is. One that belongs to another page with the same file name is not it. */
+  private async find(route: string, viewport: number, browser: BrowserEngine, mode?: string): Promise<{ path: string; picture: Buffer } | null> {
+    if (this.readRef === null) return null;
+    const owners = await this.ownersNow(this.readRef);
+    const [current, ...older] = baselineStoragePaths(route, viewport, browser, mode);
+    for (const path of [current!, ...older]) {
+      const sharing = owners.get(path);
+      if (path !== current && !sharing?.some((owner) => isSamePage(owner.page, route))) continue;
+      const picture = this.readPicture(this.prefix + path);
+      if (picture && !ownerOfOther(sharing, route, picture)) return { path, picture };
+    }
+    return null;
+  }
+
+  private readPicture(path: string): Buffer | null {
     try {
       return this.gitBuffer('show', `${this.readRef}:${path}`);
     } catch (err) {
@@ -400,9 +390,12 @@ export class GitOrphanStorage implements BaselineStorage {
   ): Promise<string | null> {
     this.ensureInitialized();
     if (!/^\.(aria\.txt|json|md)$/.test(suffix)) throw new Error('Unknown text snapshot');
-    const path = baselinePath(route, viewport, browser, mode).replace(/\.png$/, suffix);
+    const own = baselineStoragePath(route, viewport, browser, mode);
+    let path = this.prefix + own.replace(/\.png$/, suffix);
     if (body === undefined) {
       if (this.readRef === null) return null;
+      const isShared = (await this.ownersNow(this.readRef)).get(own)?.some(({ page }) => !isSamePage(page, route));
+      if (isShared || baselineStoragePaths(route, viewport, browser, mode).length > 1) path = this.prefix + ((await this.find(route, viewport, browser, mode))?.path ?? own).replace(/\.png$/, suffix);
       try {
         return this.gitBuffer('show', `${this.readRef}:${path}`).toString('utf8');
       } catch (err) {
@@ -436,11 +429,10 @@ export class GitOrphanStorage implements BaselineStorage {
   ): Promise<void> {
     this.ensureInitialized();
     this.ensureWritable();
-    const path = baselinePath(route, viewport, browser, mode);
 
     await this.writeToOrphanBranch(
       (wt) => {
-        const fullPath = join(wt, path);
+        const fullPath = this.placeFor(wt, fileOwners(manifestOnDisk(join(wt, this.prefix, 'manifest.json'))), { route, viewport, browser, mode });
         if (existsSync(fullPath)) {
           try {
             if (readFileSync(fullPath).equals(buffer)) {
@@ -460,6 +452,10 @@ export class GitOrphanStorage implements BaselineStorage {
   /**
    * Write multiple baseline images, optional sibling text snapshots, and an
    * optional manifest in a single worktree transaction and single commit.
+   *
+   * Pass the manifest as a function to add to the one that is on the branch at the
+   * moment of writing. Another update may have saved its own entries since this
+   * one started, and a manifest worked out earlier would drop them.
    */
   async writeBaselines(
     entries: Array<{
@@ -469,7 +465,7 @@ export class GitOrphanStorage implements BaselineStorage {
       mode?: string;
       buffer: Buffer;
     }>,
-    manifest?: BaselineManifest,
+    manifest?: BaselineManifest | ((current: BaselineManifest) => BaselineManifest),
     textFiles?: Array<{
       route: string;
       viewport: number;
@@ -491,10 +487,11 @@ export class GitOrphanStorage implements BaselineStorage {
 
     await this.writeToOrphanBranch(
       (wt) => {
-        for (const entry of entries) {
-          const browser = entry.browser ?? 'chromium';
-          const path = baselinePath(entry.route, entry.viewport, browser, entry.mode);
-          const fullPath = join(wt, path);
+        const owners = fileOwners(manifestOnDisk(join(wt, this.prefix, 'manifest.json')));
+        // All before the first one is written, because they can share a file.
+        const places = entries.map((entry) => this.placeFor(wt, owners, { ...entry, browser: entry.browser ?? 'chromium' }));
+        for (const [i, entry] of entries.entries()) {
+          const fullPath = places[i]!;
           if (existsSync(fullPath)) {
             try {
               if (readFileSync(fullPath).equals(entry.buffer)) {
@@ -509,14 +506,16 @@ export class GitOrphanStorage implements BaselineStorage {
         }
         for (const item of texts) {
           const browser = item.browser ?? 'chromium';
-          const path = baselinePath(item.route, item.viewport, browser, item.mode).replace(/\.png$/, item.suffix);
+          const path = this.prefix + baselineStoragePath(item.route, item.viewport, browser, item.mode).replace(/\.png$/, item.suffix);
           const fullPath = join(wt, path);
           mkdirSync(dirname(fullPath), { recursive: true });
           writeFileSync(fullPath, item.body);
         }
         if (manifest) {
-          const manifestPath = join(wt, 'manifest.json');
-          writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n');
+          const manifestPath = join(wt, this.prefix, 'manifest.json');
+          mkdirSync(dirname(manifestPath), { recursive: true });
+          const next = typeof manifest === 'function' ? manifest(manifestOnDisk(manifestPath)) : manifest;
+          writeFileSync(manifestPath, JSON.stringify(next, null, 2) + '\n');
         }
       },
       `Update ${entries.length} baseline(s)`,
@@ -534,7 +533,7 @@ export class GitOrphanStorage implements BaselineStorage {
     if (this.readRef === null) return null;
 
     try {
-      const raw = this.git('show', `${this.readRef}:manifest.json`);
+      const raw = this.git('show', `${this.readRef}:${this.prefix}manifest.json`);
       return parseBaselineManifest(raw);
     } catch {
       return null;
@@ -550,7 +549,8 @@ export class GitOrphanStorage implements BaselineStorage {
 
     await this.writeToOrphanBranch(
       (wt) => {
-        const manifestPath = join(wt, 'manifest.json');
+        const manifestPath = join(wt, this.prefix, 'manifest.json');
+        mkdirSync(dirname(manifestPath), { recursive: true });
         writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n');
       },
       'Update baseline manifest'
@@ -566,8 +566,8 @@ export class GitOrphanStorage implements BaselineStorage {
 
     try {
       // Check if the branch has any baselines/ entries
-      const tree = this.git('ls-tree', '--name-only', this.readRef);
-      return tree.includes('baselines');
+      // Without `--full-tree`, git lists only the part of the current folder.
+      return this.git('ls-tree', '--full-tree', '--name-only', this.readRef, `${this.prefix}baselines`) !== '';
     } catch {
       return false;
     }
@@ -577,6 +577,31 @@ export class GitOrphanStorage implements BaselineStorage {
   // Private helpers
   // ---------------------------------------------------------------------------
 
+  private async ownersNow(ref: string): Promise<FileOwners> {
+    if (this.owners?.ref !== ref) this.owners = { ref, files: fileOwners(await this.readManifest()) };
+    return this.owners.files;
+  }
+
+  /** Where to write a picture. Its file under an older name goes, and the picture of another page is never replaced. */
+  private placeFor(wt: string, owners: FileOwners, shot: { route: string; viewport: number; browser: BrowserEngine; mode?: string }): string {
+    const [current, ...older] = baselineStoragePaths(shot.route, shot.viewport, shot.browser, shot.mode);
+    const at = (path: string): string => join(wt, this.prefix, path);
+    const full = at(current!);
+    const other = existsSync(full) ? ownerOfOther(owners.get(current!), shot.route, readFileSync(full)) : undefined;
+    if (other !== undefined) {
+      throw new SetupError(
+        `${shot.route} and ${other} would share one baseline file (${current}), and it has the picture of ${other}. Nothing was saved.\n` +
+          `If ${other} is gone, remove its baseline first with \`${CLI_COMMAND} prune-baselines --apply\`. Otherwise leave one of the two out.`,
+      );
+    }
+    for (const path of older) {
+      const sharing = owners.get(path);
+      if (!sharing || !sharing.every(({ page }) => isSamePage(page, shot.route))) continue;
+      for (const suffix of ['.png', '.aria.txt', '.json', '.md']) rmSync(at(path).replace(/\.png$/, suffix), { force: true });
+    }
+    return full;
+  }
+
   /**
    * Checks if the orphan branch exists locally.
    */
@@ -584,173 +609,67 @@ export class GitOrphanStorage implements BaselineStorage {
     return this.gitCheck('rev-parse', '--verify', this.branch);
   }
 
-  /** Checks for the branch without confusing network/auth failures with absence. */
-  private remoteBranchExists(): boolean {
-    try {
-      execFileSync(
-        'git',
-        ['ls-remote', '--exit-code', '--heads', 'origin', this.branch],
-        {
-          cwd: this.repoDir,
-          stdio: ['pipe', 'pipe', 'pipe'],
-          timeout: 30_000,
-          maxBuffer: GIT_MAX_BUFFER,
-        },
-      );
-      return true;
-    } catch (err) {
-      if ((err as { status?: number }).status === 2) return false;
+  /** Chooses an immutable comparison ref while preserving unpublished local work. Nothing means that every page is new. */
+  private comparisonReadRef({ state, local, remote, name, isFetched }: BaselineBranch, strictCIComparison: boolean): string | null {
+    // A local branch may be stale, so CI compares with what was pushed or with nothing.
+    if (strictCIComparison && !remote) {
+      if (this.mayBeEmpty) return null;
+      throw new MissingBaselinesError(this.branch, name);
+    }
+    if (remote && !isFetched) throw new UnfetchedBaselinesError(this.branch, name);
+    if (state === 'only-remote' || state === 'same' || state === 'behind') return remote!;
+    if (strictCIComparison && (state === 'ahead' || state === 'pruned')) {
       throw new Error(
-        `Could not check origin/${this.branch}: ${gitSpawnErrorMessage('ls-remote', err, this.repoDir)}`
+        `Local baseline branch "${this.branch}" is ahead of ${name}/${this.branch}. ` +
+          'CI comparison refuses unpublished baseline commits.',
       );
     }
-  }
-
-  /** What the last fetch or clone brought. */
-  private get remoteRef(): string {
-    return `refs/remotes/origin/${this.branch}`;
-  }
-
-  /** Fetches the remote tip into its tracking ref without moving a local branch. */
-  private fetchRemoteBranch(): string {
-    this.git(
-      'fetch',
-      '--no-tags',
-      'origin',
-      `+refs/heads/${this.branch}:${this.remoteRef}`,
-    );
-
-    return this.git('rev-parse', this.remoteRef);
-  }
-
-  /** Reads from origin's baselines, or puts new ones on top of them. */
-  private goOnFrom(remoteCommit: string, strictCIComparison: boolean): void {
-    if (this.mode === 'update') {
-      this.syncLocalBranch(remoteCommit);
-      this.readRef = this.branch;
-    } else {
-      this.readRef = this.comparisonReadRef(remoteCommit, strictCIComparison);
+    if (state === 'diverged') {
+      const error = new DivergedBaselinesError(this.branch, name);
+      if (strictCIComparison || this.offline) throw error;
+      logger.warn(`${error.message.replace(/\n/g, '\n    ')}\n    This run compares with yours.`);
     }
-  }
-
-  /** Chooses an immutable comparison ref while preserving unpublished local work. */
-  private comparisonReadRef(remoteCommit: string, strictCIComparison: boolean): string {
-    if (!this.branchExists()) return remoteCommit;
-
-    const localCommit = this.git('rev-parse', this.branch);
-    if (localCommit === remoteCommit) return remoteCommit;
-
-    if (this.gitCheck('merge-base', '--is-ancestor', this.branch, this.remoteRef)) {
-      return remoteCommit;
-    }
-
-    if (this.gitCheck('merge-base', '--is-ancestor', this.remoteRef, this.branch)) {
-      if (strictCIComparison) {
-        throw new Error(
-          `Local baseline branch "${this.branch}" is ahead of origin/${this.branch}. ` +
-            'CI comparison refuses unpublished baseline commits.',
-        );
-      }
-      logger.debug(`Using unpublished local baseline branch "${this.branch}"`);
-      return localCommit;
-    }
-
-    throw new DivergedBaselinesError(this.branch);
+    return local ?? null;
   }
 
   /** Adopts or fast-forwards the local branch for an explicit update. */
-  private syncLocalBranch(remoteCommit: string): void {
-    if (!this.branchExists()) {
+  private openForUpdate({ state, local, remote, name, isFetched }: BaselineBranch): void {
+    if (remote && !isFetched) throw new UnfetchedBaselinesError(this.branch, name);
+    // The remote would refuse what is saved now.
+    if (state === 'diverged') throw new DivergedBaselinesError(this.branch, name);
+    if (state === 'only-remote') {
       // `git branch --track` rejects explicitly fetched refs in single-branch
       // shallow clones, so create the branch directly and configure tracking.
-      this.git('branch', this.branch, this.remoteRef);
-      this.git('config', `branch.${this.branch}.remote`, 'origin');
+      this.git('branch', this.branch, remote!);
+      this.git('config', `branch.${this.branch}.remote`, name);
       this.git('config', `branch.${this.branch}.merge`, `refs/heads/${this.branch}`);
-      logger.debug(`Adopted baseline branch from origin/${this.branch}`);
+      logger.debug(`Adopted baseline branch from ${name}/${this.branch}`);
+    } else if (state === 'behind') {
+      this.git('branch', '--force', this.branch, remote!);
+      logger.debug(`Fast-forwarded baseline branch from ${name}/${this.branch}`);
+    } else if (!local) {
       return;
     }
-
-    const localCommit = this.git('rev-parse', this.branch);
-    if (localCommit === remoteCommit) return;
-
-    if (this.gitCheck('merge-base', '--is-ancestor', this.branch, this.remoteRef)) {
-      this.git('branch', '--force', this.branch, this.remoteRef);
-      logger.debug(`Fast-forwarded baseline branch from origin/${this.branch}`);
-      return;
-    }
-
-    if (this.gitCheck('merge-base', '--is-ancestor', this.remoteRef, this.branch)) {
-      logger.debug(`Local baseline branch is ahead of origin/${this.branch}`);
-      return;
-    }
-
-    throw new DivergedBaselinesError(this.branch);
+    this.readRef = this.branch;
   }
 
-  /**
-   * Creates the initial orphan branch with an empty manifest.
-   *
-   * Strategy: use a temporary worktree to avoid disturbing the current
-   * working directory. Falls back to checkout-based approach if worktree
-   * is not available (very old git).
-   */
-  private async createOrphanBranch(): Promise<void> {
-    // A newly initialized repository has no HEAD for `git worktree add` to
-    // detach from. Seed the orphan commit in an isolated temporary repository.
-    if (!this.gitCheck('rev-parse', '--verify', 'HEAD')) {
-      await this.createOrphanFromTemporaryRepository();
-      return;
-    }
-
-    // Try worktree approach first (safer — never touches main working tree)
-    if (this.supportsWorktree()) {
-      await this.createOrphanViaWorktree();
-    } else {
-      // The legacy checkout fallback touches the main working tree and cannot
-      // safely preserve uncommitted changes. Modern Git takes the path above.
-      const status = this.git('status', '--porcelain');
-      if (status.length > 0) {
-        throw new Error(
-          'Working tree has uncommitted changes. Commit or stash before updating baselines.'
-        );
-      }
-      // Get the current branch/ref to restore after checkout-based fallback
-      let originalRef: string;
+  /** Creates the branch with an empty manifest. It only adds git objects, so it touches no file, and it needs no commit in the project. */
+  private createOrphanBranch(): void {
+    const write = (input: string, ...args: string[]): string => {
       try {
-        originalRef = this.git('symbolic-ref', '--short', 'HEAD');
-      } catch {
-        // Detached HEAD
-        originalRef = this.git('rev-parse', 'HEAD');
+        return execFileSync('git', args, { cwd: this.repoDir, encoding: 'utf8', input, env: gitEnv() }).trim();
+      } catch (err) {
+        throw new Error(gitSpawnErrorMessage(args[0]!, err, this.repoDir), { cause: err });
       }
-      await this.createOrphanViaCheckout(originalRef);
-    }
-  }
-
-  /** Creates the initial branch without requiring a commit in the user's repo. */
-  private async createOrphanFromTemporaryRepository(): Promise<void> {
-    const tmpDir = mkdtempSync(join(tmpdir(), 'frontguard-seed-'));
-
+    };
+    const manifest = write(JSON.stringify(emptyBaselineManifest(), null, 2) + '\n', 'hash-object', '-w', '--stdin');
+    const tree = write(`100644 blob ${manifest}\tmanifest.json\n`, 'mktree');
+    const commit = this.git('-c', 'user.name=Frontguard', '-c', 'user.email=frontguard@local', '-c', 'commit.gpgsign=false', 'commit-tree', tree, '-m', 'Initialize frontguard baselines');
     try {
-      this.gitIn(tmpDir, 'init', '--quiet', `--initial-branch=${this.branch}`);
-      this.gitIn(tmpDir, 'config', 'user.name', 'Frontguard');
-      this.gitIn(tmpDir, 'config', 'user.email', 'frontguard@users.noreply.github.com');
-      this.gitIn(tmpDir, 'config', 'commit.gpgsign', 'false');
-
-      const manifest: BaselineManifest = emptyBaselineManifest();
-      writeFileSync(
-        join(tmpDir, 'manifest.json'),
-        JSON.stringify(manifest, null, 2) + '\n',
-      );
-      this.gitIn(tmpDir, 'add', 'manifest.json');
-      this.gitIn(tmpDir, 'commit', '--quiet', '-m', 'Initialize frontguard baselines');
-
-      this.git(
-        'fetch',
-        tmpDir,
-        `refs/heads/${this.branch}:refs/heads/${this.branch}`,
-      );
-    } finally {
-      rmSync(tmpDir, { recursive: true, force: true });
+      this.git('update-ref', `refs/heads/${this.branch}`, commit, '');
+    } catch (err) {
+      // Another command was faster.
+      if (!this.branchExists()) throw err;
     }
   }
 
@@ -779,91 +698,6 @@ export class GitOrphanStorage implements BaselineStorage {
   }
 
   /**
-   * Create orphan branch using a detached worktree + atomic ref creation so
-   * `this.branch` is never checked out or locked out across crashes.
-   */
-  private async createOrphanViaWorktree(): Promise<void> {
-    const scratch = mkdtempSync(join(tmpdir(), 'frontguard-init-'));
-    chmodSync(scratch, 0o700);
-    const wt = join(scratch, 'wt');
-
-    try {
-      this.git('worktree', 'add', '--detach', '--no-checkout', wt);
-      this.gitIn(wt, 'read-tree', '--empty');
-
-      const manifest: BaselineManifest = emptyBaselineManifest();
-      writeFileSync(
-        join(wt, 'manifest.json'),
-        JSON.stringify(manifest, null, 2) + '\n',
-      );
-
-      this.gitIn(wt, 'add', 'manifest.json');
-      const tree = this.gitIn(wt, 'write-tree');
-      const commit = this.gitIn(
-        wt,
-        '-c',
-        'user.name=Frontguard',
-        '-c',
-        'user.email=frontguard@local',
-        '-c',
-        'commit.gpgsign=false',
-        'commit-tree',
-        tree,
-        '-m',
-        'Initialize frontguard baselines',
-      );
-      try {
-        this.git('update-ref', `refs/heads/${this.branch}`, commit, NULL_OID);
-      } catch (err) {
-        if (!this.branchExists()) throw err;
-      }
-    } finally {
-      this.cleanupWorktree(scratch, wt);
-    }
-  }
-
-  /**
-   * Create orphan branch via checkout (fallback for old git versions).
-   *
-   * ⚠️  This touches the main working tree. Used only when git worktree
-   * is unavailable. The working tree is restored to originalRef after.
-   */
-  private async createOrphanViaCheckout(originalRef: string): Promise<void> {
-    try {
-      this.git('checkout', '--orphan', this.branch);
-      this.git('rm', '-rf', '.');
-
-      const manifest: BaselineManifest = emptyBaselineManifest();
-      writeFileSync(
-        join(this.repoDir, 'manifest.json'),
-        JSON.stringify(manifest, null, 2) + '\n'
-      );
-
-      this.git('add', 'manifest.json');
-      this.git(
-        '-c',
-        'user.name=Frontguard',
-        '-c',
-        'user.email=frontguard@local',
-        '-c',
-        'commit.gpgsign=false',
-        'commit',
-        '-m',
-        'Initialize frontguard baselines',
-      );
-      this.git('checkout', originalRef);
-    } catch (err) {
-      // Attempt recovery
-      try {
-        this.git('checkout', originalRef);
-      } catch {
-        logger.warn('Could not switch back to original branch automatically');
-      }
-      throw err;
-    }
-  }
-
-  /**
    * Performs a write operation on the orphan branch using a temporary worktree.
    *
    * This is the safest approach: the user's working tree is never touched.
@@ -876,7 +710,7 @@ export class GitOrphanStorage implements BaselineStorage {
     writeFn: (wt: string) => void,
     commitMessage: string
   ): Promise<void> {
-    const maxAttempts = 3;
+    const maxAttempts = 6;
 
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       const scratch = mkdtempSync(join(tmpdir(), 'frontguard-wt-'));
@@ -905,7 +739,8 @@ export class GitOrphanStorage implements BaselineStorage {
         writeFn(wt);
 
         // Stage and commit from the worktree. Callers decide when to push the branch.
-        this.gitIn(wt, 'add', '-A');
+        // An ignore file of the project or the person, such as `build/`, says nothing about baselines.
+        this.gitIn(wt, 'add', '-A', '--force');
 
         // Check if there are changes to commit
         if (this.gitCheckIn(wt, 'diff', '--cached', '--quiet')) {
@@ -929,12 +764,15 @@ export class GitOrphanStorage implements BaselineStorage {
 
         // Atomic compare-and-swap update so concurrent writes retry instead of colliding
         this.git('update-ref', `refs/heads/${this.branch}`, nextTip, expectedTip);
+        this.owners = undefined;
         logger.debug(`Committed to ${this.branch}: ${commitMessage}`);
         return;
       } catch (err) {
+        if (err instanceof SetupError) throw err;
         const msg = err instanceof Error ? err.message : String(err);
 
         // Detect concurrent update / CAS conflicts
+        if (/No space left|ENOSPC/.test(msg)) throw new Error(`Failed to write baseline: ${msg}`);
         if (
           msg.includes('lock') ||
           msg.includes('index.lock') ||
@@ -945,7 +783,8 @@ export class GitOrphanStorage implements BaselineStorage {
             logger.warn(
               `Concurrent update detected on "${this.branch}", retrying (attempt ${attempt}/${maxAttempts})...`
             );
-            await new Promise((resolve) => setTimeout(resolve, 250 * attempt));
+            // The random part keeps updates that collided once from colliding again.
+            await new Promise((resolve) => setTimeout(resolve, (0.5 + Math.random()) * 250 * attempt));
             continue;
           }
         }
@@ -968,13 +807,6 @@ export class GitOrphanStorage implements BaselineStorage {
   }
 
   /**
-   * Checks if `git worktree` is supported.
-   */
-  private supportsWorktree(): boolean {
-    return this.gitCheck('worktree', 'list');
-  }
-
-  /**
    * Guards against using storage before init() is called.
    */
   private ensureInitialized(): void {
@@ -992,4 +824,4 @@ export class GitOrphanStorage implements BaselineStorage {
   }
 }
 
-export { sanitizeRoutePath };
+export { baselineStoragePath, sanitizeRoutePath };

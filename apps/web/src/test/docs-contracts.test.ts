@@ -3,6 +3,7 @@ import { Readable } from 'node:stream';
 import { resolve } from 'node:path';
 import ts from 'typescript';
 import { articles } from '../lib/docs-content';
+import { NPM_IS_BEHIND } from '../lib/release';
 
 // core/config.ts statically imports tsx/esm/api (which loads esbuild, incompatible
 // with jsdom's cross-realm Uint8Array). configSchema itself never invokes tsImport.
@@ -58,7 +59,7 @@ function documentedType(declared: string) {
 describe('copyable documentation contracts', () => {
   it('typechecks the plugin and configuration recipes against the built public packages', () => {
     const examples = [
-      ...['cli/configuration', 'guides/accessibility', 'guides/performance-budgets', 'guides/ai-fixes',
+      ...['cli/configuration', 'guides/accessibility', 'guides/performance-budgets', 'guides/figma-and-text', 'guides/ai-fixes',
         'guides/custom-plugins', 'guides/create-plugin', 'integrations/storybook']
         .flatMap((id) => snippets(id).filter((text) => /export default|export function/.test(text))),
       ...['skills/frontguard/SKILL.md', 'skills/frontguard/references/setup.md'].flatMap((file) =>
@@ -125,8 +126,9 @@ describe('copyable documentation contracts', () => {
     expect(rows).toHaveLength(Object.keys(schemas).length);
     for (const row of rows) {
       const [name, inputs] = [...row.querySelectorAll('td')].map((cell) => cell.textContent ?? '');
-      const schema = schemas[name as keyof typeof schemas];
-      expect(schema, name).toBeDefined();
+      const inputSchema = schemas[name as keyof typeof schemas];
+      expect(inputSchema, name).toBeDefined();
+      const schema: Record<string, { isOptional(): boolean }> = inputSchema.shape;
       const requiredText = inputs.startsWith('optional ') ? '' : inputs.split(';')[0];
       const required = requiredText.match(/\b[a-z_]+\b/g)?.filter((key) => key !== 'true') ?? [];
       expect(required.sort(), name).toEqual(
@@ -194,6 +196,65 @@ describe('copyable documentation contracts', () => {
     }
   });
 
+  it('documents every config setting, every page setting and every option of the run command', () => {
+    const names = (id: string) =>
+      [...articleElement(id).querySelectorAll('tbody td:first-child')].flatMap((cell) =>
+        (cell.textContent ?? '').split(', '),
+      );
+    const settings = names('cli/configuration');
+    // Set by the command line and the config loader, not in a config file.
+    const internal = ['includeAllRoutes', 'explicitBaseUrl', 'configDir', 'configFile', 'noConfigFile', 'somePages', 'unlisted'];
+    expect(settings).toEqual(
+      expect.arrayContaining(Object.keys(configSchema.shape).filter((key) => !internal.includes(key))),
+    );
+
+    const routeEntry = configSchema.shape.routes.unwrap().element.options.find(
+      (option) => 'shape' in option,
+    );
+    // `mode` is the older way to write `modes` with one name.
+    const pageSettings = Object.keys((routeEntry as { shape: object }).shape).filter((key) => key !== 'mode');
+    expect(pageSettings.length).toBeGreaterThan(5);
+    const pageTable = [...articleElement('cli/configuration').querySelectorAll('h3')].find(
+      (heading) => heading.textContent === 'One page',
+    )?.nextElementSibling?.nextElementSibling;
+    expect(
+      [...(pageTable?.querySelectorAll('td:first-child') ?? [])].flatMap((cell) => (cell.textContent ?? '').split(', ')),
+    ).toEqual(expect.arrayContaining(pageSettings));
+
+    // The same lists for agents.
+    const llms = readFileSync(`${repoRoot}/apps/web/public/llms-full.txt`, 'utf8');
+    for (const setting of [...Object.keys(configSchema.shape), ...pageSettings]) {
+      if (!internal.includes(setting)) expect(llms, setting).toMatch(new RegExp(`\`${setting}[\`.]`));
+    }
+    for (const { id, label } of articles) expect(llms).toContain(`[${label}](https://frontguard.dev/docs/${id})`);
+    const exitCodes = [...articleElement('cli/commands').querySelectorAll('td')].filter((cell) => /^\d$/.test(cell.textContent ?? ''));
+    expect(exitCodes).toHaveLength(3);
+    for (const cell of exitCodes) expect(llms).toContain(`- \`${cell.textContent}\`: `);
+
+    const cli = readFileSync(`${repoRoot}/packages/cli/src/cli/index.ts`, 'utf8');
+    const run = cli.slice(cli.indexOf(".command('run'"), cli.indexOf(".command('init')"));
+    const options = [...run.matchAll(/\.option\(\s*'(?:-\w, )?(--[\w-]+)/g)].map((match) => match[1]);
+    expect(options.length).toBeGreaterThan(20);
+    const commands = articleElement('cli/commands').textContent ?? '';
+    for (const option of options) expect(commands, option).toContain(option);
+  });
+
+  it('gives workflow examples the action versions that `init --ci` writes', () => {
+    const template = readFileSync(`${repoRoot}/packages/cli/src/templates/github-actions.ts`, 'utf8');
+    const versionsIn = (text: string) =>
+      [...text.matchAll(/uses: (actions\/[\w-]+)@(v\d+)/g)].map((match) => [match[1], match[2]] as const);
+    const versions = new Map(versionsIn(template));
+    const docs = [
+      ...articles.map(({ id }) => [id, snippets(id).join('\n')] as const),
+      ...['apps/web/public/llms-full.txt', 'skills/frontguard/references/ci.md'].map(
+        (file) => [file, readFileSync(`${repoRoot}/${file}`, 'utf8')] as const,
+      ),
+    ];
+    const used = docs.flatMap(([name, text]) => versionsIn(text).map((use) => [name, ...use] as const));
+    expect(used.length).toBeGreaterThan(10);
+    for (const [name, action, version] of used) expect(`${action}@${version}`, name).toBe(`${action}@${versions.get(action)}`);
+  });
+
   it('aligns guides/cloud-api endpoint rows with public/openapi.json', () => {
     const openapi = JSON.parse(
       readFileSync(`${repoRoot}/apps/web/public/openapi.json`, 'utf8'),
@@ -220,7 +281,8 @@ describe('copyable documentation contracts', () => {
     );
   });
 
-  it('matches the Playwright setup to the installed published example package and clock requirement', () => {
+  // Once npm has this version there is no separate list of options for the published one.
+  it.runIf(NPM_IS_BEHIND)('matches the Playwright setup to the installed published example package and clock requirement', () => {
     // The @frontguard/playwright workspace can be ahead of this registry-installed alias.
     const publishedPackage = ts.resolveModuleName(
       '@frontguard/playwright-published',

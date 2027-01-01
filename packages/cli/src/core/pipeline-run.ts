@@ -12,6 +12,7 @@ import type {
   AccessibilityResult,
   AccessibilityViolation,
 } from './types.js';
+import { routeUrl, slashForms } from '../discovery/story-url.js';
 import { withCliTrace, type CliTrace } from '../utils/otel.js';
 import {
   mkdtempSync,
@@ -28,30 +29,23 @@ import {
   noteComparedFingerprint,
   rendererBypassReason,
 } from './fingerprint.js';
-import { smartFilter } from '../graph/filter.js';
+import { loadSibling } from '../cli/load-sibling.js';
+import type * as SmartFilter from '../graph/filter.js';
 import { failedCaptures, renderPages } from '../render/playwright.js';
 import { overflowReports } from '../render/horizontal-overflow.js';
-import {
-  compareScreenshot,
-  createNewPageResult,
-} from '../diff/pixel.js';
-import { compareDiffToThreshold } from '../diff/threshold.js';
+import type * as ComparePools from '../diff/compare-pool.js';
+import { compareScreenshot, createNewPageResult } from '../diff/pixel.js';
 import { isMonitoring } from '../utils/approve.js';
-import { analyzeWithAI } from '../diff/ai-vision.js';
 import { AIUsageTracker, formatAIUsage } from './ai-usage.js';
 import { loadFixStage } from '../sandbox/load-fix-stage.js';
 import { GitOrphanStorage } from '../storage/git-orphan.js';
-import { uploadImages } from '../storage/upload-stage.js';
-import {
-  detectPreviewUrl,
-  waitForUrl,
-} from '../utils/preview-url.js';
+import { ProjectFolder } from '../storage/project-folder.js';
 import { logger } from '../utils/logger.js';
+import { knowLogins } from '../utils/known-logins.js';
 import { plural } from '../utils/text.js';
-import { PluginManager } from './plugins.js';
+import { PipelinePlugins } from './pipeline-plugins.js';
 import {
   AI_BATCH_SIZE,
-  COMPARE_BATCH_SIZE,
   RENDER_CHUNK_SIZE,
   disposeBuffers,
   persistBufferToTemp,
@@ -66,17 +60,28 @@ import {
   SetupError,
   UnreachableBaseUrlError,
   isUnreachableHostError,
+  pagesNotFound,
 } from './pipeline-errors.js';
-import { discoverAllRoutes, resolveThreshold } from './pipeline-discover.js';
+import { baselineClash, discoverAllRoutes, resolveThreshold } from './pipeline-discover.js';
+import {
+  Discovery,
+  goneProblem,
+  isDeadLink,
+  lostPages,
+  mayPassWithStatus,
+  noteNotChecked,
+  noteTakenOut,
+  warnAboutLogins,
+  RENAMED,
+  renamedPages,
+  statusProblem,
+  withoutDoubles,
+  isElsewhere,
+  warnAboutRedirects,
+  withSavedNames,
+} from './pipeline-pages.js';
 import { buildResult } from './pipeline-result.js';
-
-/** URL patterns that indicate no real base URL has been configured. */
-const DEFAULT_URL_PATTERNS = [
-  'http://localhost',
-  'https://localhost',
-  'http://127.0.0.1',
-  'https://127.0.0.1',
-];
+import { Origins } from '../storage/saved-from.js';
 
 /**
  * Runs the full Frontguard visual regression pipeline.
@@ -97,6 +102,7 @@ export async function runPipeline(
   config: FrontguardConfig,
   reporter: Reporter,
 ): Promise<RunResult> {
+  knowLogins(config);
   return withCliTrace((trace) => runCapturedPipeline(config, reporter, trace));
 }
 
@@ -118,65 +124,30 @@ async function runCapturedPipeline(
   // -----------------------------------------------------------------------
   // Plugin setup
   // -----------------------------------------------------------------------
-  const pm = new PluginManager();
-  const pluginCtx = { config, logger, metadata: new Map<string, unknown>() };
-  if (config.plugins) {
-    for (const plugin of config.plugins) {
-      pm.register(plugin);
-    }
-  }
+  const plugins = new PipelinePlugins(config);
 
   // One message is enough for the person at the terminal. Scripts, pull request
   // comments and alerts are made from the result, so they need one in any case.
-  const needsResult = rp.needsResult || pm.getPlugins().some((plugin) => plugin.afterRun);
+  const needsResult = rp.needsResult || plugins.has('afterRun');
 
   let tempDir: string | undefined;
+  let removeTempDir = (): void => {};
   const diffs: DiffResult[] = [];
 
   try {
-  await pm.setup(pluginCtx);
-
-  // -----------------------------------------------------------------------
-  // Stage 0: PREVIEW URL DETECTION
-  // -----------------------------------------------------------------------
-  const isDefaultUrl =
-    !config.explicitBaseUrl &&
-    (!config.baseUrl ||
-      DEFAULT_URL_PATTERNS.some((pattern) => config.baseUrl.startsWith(pattern)));
-
-  if (isDefaultUrl) {
-    const previewUrl = detectPreviewUrl();
-    if (previewUrl) {
-      logger.info(`Using preview URL: ${previewUrl}`);
-      config = { ...config, baseUrl: previewUrl };
-
-      // Wait for the deployment to be ready before proceeding
-      const isReady = await waitForUrl(previewUrl, {
-        maxAttempts: 10,
-        intervalMs: 15_000,
-      });
-
-      if (!isReady) {
-        logger.warn(
-          `Preview URL ${previewUrl} is not responding — proceeding anyway (may fail during render)`,
-        );
-      }
-    } else {
-      logger.debug('No preview URL detected — using configured baseUrl');
-    }
-  }
+  await plugins.start();
+  config = plugins.config;
 
   // -----------------------------------------------------------------------
   // Stage 1: DISCOVER
   // -----------------------------------------------------------------------
   let routes: Route[] = [];
-
-  // Plugin hook: beforeDiscover — can modify config before discovery
-  config = await pm.runHook('beforeDiscover', config);
+  let found = new Discovery();
+  let cannotCompare: SetupError | undefined;
 
   rp.onStageStart('discover', 'Determining routes to test…');
   try {
-    const [discovered, duration] = await timed(() => discoverAllRoutes(config));
+    const [discovered, duration] = await timed(() => discoverAllRoutes(config, found));
 
     routes = discovered;
     timing.discovery = duration;
@@ -193,12 +164,13 @@ async function runCapturedPipeline(
         `Failed — ${config.baseUrl} is unreachable`,
       );
       if (!needsResult) throw new UnreachableBaseUrlError(config.baseUrl, err);
-    } else if (err instanceof SetupError) {
-      rp.onStageComplete('discover', 'Failed');
-      if (!needsResult) throw err;
+      found = new Discovery();
     } else {
-      logger.error(`Discovery failed: ${msg}`);
-      rp.onStageComplete('discover', `Failed — falling back to /`);
+      // A run of `/` alone would pass, and nobody would hear of the pages that were not checked.
+      rp.onStageComplete('discover', 'Failed');
+      cannotCompare = pagesNotFound(err);
+      if (!needsResult) throw cannotCompare;
+      found = new Discovery();
     }
 
     // Absolute fallback: just test the root
@@ -210,25 +182,16 @@ async function runCapturedPipeline(
     logger.warn('No routes discovered — testing base URL only');
   }
 
-  // Plugin hook: afterDiscover — can add, remove, or modify routes
-  routes = await pm.runHook('afterDiscover', routes, config);
-
-  // -----------------------------------------------------------------------
-  // Stage 2: FILTER (dependency graph analysis)
-  // -----------------------------------------------------------------------
-  let fr: Route[] = routes;
-
-  // Read the baseline manifest before filtering. A browser-build or pixelmatch
-  // change has to render every route. A missing or unreadable manifest must
-  // not crash this stage and must not force that bypass.
+  // Read the baseline manifest first. It names the pages that are checked although nothing leads to
+  // them anymore, and a browser-build or pixelmatch change has to render every route. A missing or
+  // unreadable manifest must not crash this stage and must not force that bypass.
   let cs: GitOrphanStorage | undefined;
   let comparisonStorageReady = false;
   let baselineManifest: BaselineManifest | null = null;
   let manifestReadable = false;
   let manifestReadAttempted = false;
-  let cannotCompare: SetupError | undefined;
   try {
-    cs = new GitOrphanStorage(process.cwd(), { mayBeEmpty: isMonitoring(config) });
+    cs = new GitOrphanStorage(process.cwd(), { mayBeEmpty: isMonitoring(config), ...(config.project ? { project: config.project } : {}) });
     await cs.init();
     comparisonStorageReady = true;
   } catch (err) {
@@ -256,33 +219,57 @@ async function runCapturedPipeline(
       );
     }
   }
-  const bypassReason = manifestReadable
-    ? rendererBypassReason(baselineManifest, config.browsers, {
-        routes,
-        viewports: config.viewports,
-      })
-    : undefined;
 
-  rp.onStageStart('filter', 'Analyzing dependency graph…');
-  try {
-    const [filterResult, filterDuration] = await timed(async () =>
-      smartFilter(routes, config, bypassReason ? { bypassReason } : undefined),
-    );
+  warnAboutLogins(baselineManifest, config);
 
-    fr = filterResult.filtered;
-    logger.info(`Smart filter: ${filterResult.reason} (${filterDuration}ms)`);
+  // Plugin hook: afterDiscover — can add, remove, or modify routes
+  routes = withSavedNames(routes, baselineManifest, found, config.unlisted);
+  const lost = lostPages(routes, baselineManifest, config, found, () => ProjectFolder.of(config));
+  const known = [...routes, ...lost];
+  routes = withoutDoubles(await plugins.afterDiscover(known), lost);
+  noteTakenOut(known, routes, baselineManifest, found);
+  cannotCompare = baselineClash(routes, config) ?? cannotCompare;
+  if (cannotCompare && !needsResult) throw cannotCompare;
 
-    rp.onStageComplete(
-      'filter',
-      fr.length === routes.length
-        ? `Checking every route${filterResult.warned ? '' : `: ${filterResult.reason.replace(/; rendering all routes$/, '')}`}`
-        : `Checking ${fr.length} of ${plural(routes.length, 'route')}: your changes do not affect the rest (--all-routes checks them too)`,
-    );
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    logger.warn(`Smart filter failed: ${msg} — rendering all ${routes.length} routes`);
-    fr = routes;
-    rp.onStageComplete('filter', 'Checking every route: could not tell which ones changed');
+  // -----------------------------------------------------------------------
+  // Stage 2: FILTER (dependency graph analysis)
+  // -----------------------------------------------------------------------
+  let fr: Route[] = routes;
+  const notChecked: string[] = [];
+  if (config.onlyChanged && !config.includeAllRoutes) {
+    const bypassReason = manifestReadable
+      ? rendererBypassReason(baselineManifest, config.browsers, {
+          routes,
+          viewports: config.viewports,
+        })
+      : undefined;
+
+    rp.onStageStart('filter', 'Looking for pages that your changes reach…');
+    try {
+      const [filterResult, filterDuration] = await timed(async () => {
+        const { smartFilter } = await loadSibling<typeof SmartFilter>('smart-filter', 'graph/filter');
+        return smartFilter(routes, config, bypassReason ? { bypassReason } : undefined);
+      });
+
+      // The filter knows the code. It does not know that the app has just failed to show a page.
+      const isInTrouble = ({ path }: Route): boolean => found.failing.has(path) || lost.some((page) => page.path === path);
+      const skipped = filterResult.skipped.filter((route) => !isInTrouble(route));
+      fr = skipped.length < filterResult.skipped.length ? routes.filter((route) => !skipped.includes(route)) : filterResult.filtered;
+      notChecked.push(...skipped.map((route) => route.path));
+      logger.info(`Smart filter: ${filterResult.reason} (${filterDuration}ms)`);
+
+      rp.onStageComplete(
+        'filter',
+        notChecked.length === 0
+          ? `Checking every route${filterResult.warned ? '' : `: ${filterResult.reason.replace(/; rendering all routes$/, '')}`}`
+          : `Checking ${fr.length} of ${plural(routes.length, 'route')}: your changes do not seem to reach the rest (--all-routes checks them too)`,
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      logger.warn(`Smart filter failed: ${msg} — rendering all ${routes.length} routes`);
+      fr = routes;
+      rp.onStageComplete('filter', 'Checking every route: could not tell which ones changed');
+    }
   }
 
   const globalModeCount = config.modes ? Math.max(1, Object.keys(config.modes).length) : 1;
@@ -307,14 +294,13 @@ async function runCapturedPipeline(
   let shots: ScreenshotResult[] = [];
 
   // Plugin hook: beforeRender — can modify routes or config per-render
-  {
-    const renderInput = await pm.runHook(
-      'beforeRender',
-      { routes: fr, config },
-    );
-    if (renderInput && renderInput.routes) fr = renderInput.routes;
-    if (renderInput && renderInput.config) config = renderInput.config;
-  }
+  const asked = fr;
+  fr = withoutDoubles(await plugins.beforeRender(asked), lost);
+  noteTakenOut(asked, fr, baselineManifest, found);
+  const renamed = renamedPages([...routes, ...fr], baselineManifest);
+  config = plugins.config;
+  cannotCompare ??= baselineClash(fr, config);
+  if (cannotCompare && !needsResult) throw cannotCompare;
 
   const captureSpan = trace.start('frontguard.capture');
   if (!cannotCompare) rp.onStageStart('render', `Capturing ${plural(totalCombinations, 'screenshot')}…`);
@@ -349,12 +335,16 @@ async function runCapturedPipeline(
 
   // Plugin hook: afterRender — can modify screenshots before comparison
   if (shots.length > 0) {
-    shots = await pm.runHook('afterRender', shots, pluginCtx);
+    if (notChecked.length + found.leftOut.size > 0) plugins.metadata.set('partial', true);
+    shots = await plugins.afterRender(shots);
   }
 
   if (shots.length === 0) {
     logger.error('No screenshots were captured — cannot proceed with comparison');
     const emptyResult = buildResult([], timing, totalStart, config);
+    noteNotChecked(emptyResult, notChecked, found.leftOut);
+    // Nothing was checked: that is when an alert matters most.
+    await plugins.finish(emptyResult);
     await rp.onComplete(emptyResult);
     return emptyResult;
   }
@@ -364,8 +354,11 @@ async function runCapturedPipeline(
   // -----------------------------------------------------------------------
   // Create a temp directory for persisting images of changed pages
   // so we can free memory during comparison and restore lazily for reports.
-  tempDir = mkdtempSync(join(tmpdir(), 'frontguard-compare-'));
-  const compareTempDir: string = tempDir;
+  const compareTempDir = mkdtempSync(join(tmpdir(), 'frontguard-compare-'));
+  tempDir = compareTempDir;
+  // A signal ends the process without the `finally` below.
+  removeTempDir = () => rmSync(compareTempDir, { recursive: true, force: true });
+  process.once('exit', removeTempDir);
 
   // Track temp file paths for changed diffs so we can restore buffers for reporting
   const tempPaths = new Map<number, { baseline: string; current: string; diff: string }>();
@@ -373,7 +366,7 @@ async function runCapturedPipeline(
   const compareSpan = trace.start('frontguard.compare');
   rp.onStageStart('compare', 'Comparing against baselines…');
   if (!cs) {
-    cs = new GitOrphanStorage(process.cwd(), { mayBeEmpty: isMonitoring(config) });
+    cs = new GitOrphanStorage(process.cwd(), { mayBeEmpty: isMonitoring(config), ...(config.project ? { project: config.project } : {}) });
   }
   const storage = cs;
   if (!comparisonStorageReady && !cannotCompare) {
@@ -381,9 +374,8 @@ async function runCapturedPipeline(
       await storage.init();
       comparisonStorageReady = true;
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      logger.error(`Baseline storage init failed: ${msg}`);
-      rp.onStageComplete('compare', `Failed: ${msg}`);
+      // The command prints the error that is thrown.
+      rp.onStageComplete('compare', 'Failed');
       compareSpan.end('error', { 'frontguard.shots': 0 });
       throw err;
     }
@@ -401,18 +393,28 @@ async function runCapturedPipeline(
     }
   }
 
+  const elsewhere = ProjectFolder.of(config)?.conflict(baselineManifest, shots.map((shot) => shot.route.path));
+  if (elsewhere) logger.warn(elsewhere);
+
   const fingerprintAccum = createFingerprintAccum();
   const schemeNotes: string[] = [];
+  const origins = new Origins(process.cwd(), config);
   const seenSchemes = new Set<string>();
+  const { ComparePool } = await loadSibling<typeof ComparePools>('compare-pool', 'diff/compare-pool');
+  const pool = new ComparePool(compareScreenshot);
 
   try {
     const [, duration] = await timed(async () => {
       let completed = 0;
       const batchResults = await processBatched(
         shots,
-        COMPARE_BATCH_SIZE,
-        async (shot, i) => {
+        pool.size,
+        async (shot, i): Promise<{ diff?: DiffResult; index: number }> => {
           let diff: DiffResult;
+          const gone = await goneProblem(shot, baselineManifest, found, origins);
+          const isRenamed = renamed.has(shot.route.path);
+          const answered = shot.httpStatus === undefined ? undefined : statusProblem(shot, config) + (gone.note ?? '');
+          const problem = answered ?? (isRenamed ? RENAMED : undefined);
 
           // Resolve the effective threshold: per-route override wins over global.
           const effectiveThreshold = resolveThreshold(shot.route, config.threshold);
@@ -451,12 +453,29 @@ async function runCapturedPipeline(
                   shot.browser,
                 );
 
-            if (!baseline) {
+            // A picture of an error page is not a picture of the page, so nobody can save it by mistake.
+            const isBroken = {
+              route: shot.route,
+              viewport: shot.viewport,
+              browser: shot.browser,
+              ...(hasNamedShotMode ? { mode: shotMode } : {}),
+              status: 'error' as const,
+              diffPercentage: 0,
+              error: problem,
+            };
+            if (isDeadLink(shot, isRenamed || Boolean(baseline ?? baselineManifest?.routes?.[shot.route.path]))) {
+              found.leftOut.set(shot.route.path, `the app answered HTTP ${shot.httpStatus}`);
+              return { index: i };
+            }
+            if (gone.leftOut) {
+              found.leftOut.set(shot.route.path, gone.leftOut);
+              return { index: i };
+            }
+            if (problem && (!baseline || isRenamed || !mayPassWithStatus(shot.route))) {
+              diff = isBroken;
+            } else if (!baseline) {
               // No baseline exists — this is a new page
-              diff = {
-                ...createNewPageResult(shot),
-                ...(hasNamedShotMode ? { mode: shotMode } : {}),
-              };
+              diff = createNewPageResult(shot);
               logger.debug(`New page: ${shot.route.path} @ ${shot.viewport}px [${shot.browser}]`);
             } else {
               noteComparedFingerprint(
@@ -491,21 +510,20 @@ async function runCapturedPipeline(
                 }
               }
               // Compare against existing baseline using the effective threshold
-              diff = compareScreenshot(shot, baseline, effectiveThreshold, {
+              diff = await pool.compare(shot, baseline, effectiveThreshold, {
                 enabled: config.ssimFallback,
                 ssimThreshold: config.ssimThreshold,
               });
               if (hasNamedShotMode) {
                 diff = { ...diff, mode: shotMode };
               }
-
-              // Mark regressions vs changes based on the effective threshold
-              if (
-                diff.status === 'changed' &&
-                compareDiffToThreshold(diff.diffPercentage, effectiveThreshold) > 0
-              ) {
-                diff = { ...diff, status: 'regression' };
+              if (problem && diff.status === 'regression') diff = isBroken;
+              else if (diff.status === 'regression' && lost.some(({ path }) => path === shot.route.path)) {
+                // An app with its pages in code shows its first page, or "not found", for a page that it does not have.
+                const note = await origins.elsewhereNote(baselineManifest, shot.route.path);
+                if (note) diff.dimensionNote = [diff.dimensionNote, note].filter(Boolean).join(' ');
               }
+              else if (problem) logger.warn(`${shot.route.path} looks like its baseline, but it answered HTTP ${shot.httpStatus}`);
             }
           }
 
@@ -519,23 +537,27 @@ async function runCapturedPipeline(
             shots.length,
             `${shot.route.path} @ ${shot.viewport}px → ${diff.status} (${diff.diffPercentage.toFixed(2)}%)`,
           );
+          // Comparing never waits for anything, and Node frees the pictures and hears Ctrl-C only in between.
+          await new Promise((done) => setImmediate(done));
 
           return { diff, index: i };
         },
       );
 
       // Collect results
-      for (const outcome of batchResults) {
+      for (const [i, outcome] of batchResults.entries()) {
         if (outcome.status === 'fulfilled') {
-          const { diff } = outcome.value;
-          diffs.push(diff);
+          if (outcome.value.diff) diffs.push(outcome.value.diff);
         } else {
           const msg = outcome.reason instanceof Error ? outcome.reason.message : String(outcome.reason);
-          logger.error(`Comparison failed: ${msg}`);
+          const { route, viewport, browser, mode } = shots[i]!;
+          const modeName = (mode ?? route.mode)?.trim();
+          logger.error(`Comparison failed for ${route.path} @ ${viewport}px [${browser}]: ${msg}`);
           diffs.push({
-            route: { path: 'unknown', label: 'unknown' },
-            viewport: 0,
-            browser: 'chromium',
+            route,
+            viewport,
+            browser,
+            ...(modeName && modeName !== 'default' ? { mode: modeName } : {}),
             status: 'error',
             diffPercentage: 0,
             error: msg,
@@ -553,6 +575,8 @@ async function runCapturedPipeline(
     logger.error(`Compare stage failed: ${msg}`);
     rp.onStageComplete('compare', `Failed: ${msg}`);
     compareSpan.end('error', { 'frontguard.shots': diffs.length });
+  } finally {
+    await pool.close();
   }
 
   const fingerprintCheck = finishFingerprintCheck(
@@ -571,6 +595,12 @@ async function runCapturedPipeline(
     );
   }
 
+  const open = new Set(diffs.filter(({ status }) => status === 'new' || status === 'regression').map(({ route }) => route.path));
+  const otherPages = warnAboutRedirects(shots, found, config, (page) => slashForms(page).some((name) => open.has(name)));
+  for (const diff of diffs) {
+    const landed = diff.status === 'new' && shots.find(({ route, viewport, browser }) => route === diff.route && viewport === diff.viewport && browser === diff.browser)?.landed;
+    if (landed && isElsewhere(routeUrl(config.baseUrl, diff.route), landed)) diff.landed = landed;
+  }
   const hx = await overflowReports(shots);
 
   // Free the screenshots array — all data has been extracted
@@ -579,7 +609,7 @@ async function runCapturedPipeline(
   // Plugin hook: afterCompare — can modify diff results or add custom analysis
   // Runs before buffer disposal so plugins (e.g. Figma compliance) can read diff.currentImage.
   {
-    const modifiedDiffs = await pm.runHook('afterCompare', diffs, pluginCtx);
+    const modifiedDiffs = await plugins.afterCompare(diffs);
     // Only replace diffs if the hook returned a DIFFERENT array
     if (modifiedDiffs !== undefined && modifiedDiffs !== diffs) {
       diffs.length = 0;
@@ -593,11 +623,11 @@ async function runCapturedPipeline(
     const diff = diffs[i];
     const isChanged = diff.status === 'changed' || diff.status === 'regression' || diff.status === 'new';
     if (isChanged) {
-      const key = `${i}_${diff.route.path}_${diff.viewport}_${diff.browser}`;
+      // Named by number: a route can be longer than a file name may be.
       tempPaths.set(i, {
-        baseline: persistBufferToTemp(compareTempDir, `${key}_baseline`, diff.baselineImage),
-        current: persistBufferToTemp(compareTempDir, `${key}_current`, diff.currentImage),
-        diff: persistBufferToTemp(compareTempDir, `${key}_diff`, diff.diffImage),
+        baseline: persistBufferToTemp(compareTempDir, `${i}_baseline`, diff.baselineImage),
+        current: persistBufferToTemp(compareTempDir, `${i}_current`, diff.currentImage),
+        diff: persistBufferToTemp(compareTempDir, `${i}_diff`, diff.diffImage),
       });
     }
     disposeBuffers(diff);
@@ -612,6 +642,8 @@ async function runCapturedPipeline(
     const aiDiffs: Array<{ diff: DiffResult; index: number }> = [];
     for (let i = 0; i < diffs.length; i++) {
       const d = diffs[i];
+      // The design of an app is not a picture of it, and nobody agreed to send it.
+      if (d.design) continue;
       if (d.status === 'changed' || d.status === 'regression') {
         // Restore buffers from temp so AI can access the images
         const paths = tempPaths.get(i);
@@ -641,14 +673,15 @@ async function runCapturedPipeline(
       // contrast regression that is also a visual change). Populated by the
       // accessibility plugin's afterRender hook, which runs before this stage.
       const a11yByKey = new Map<string, AccessibilityViolation[]>();
-      const a11yMeta = pluginCtx.metadata.get('accessibility:results');
+      const a11yMeta = plugins.metadata.get('accessibility:results');
       if (Array.isArray(a11yMeta)) {
         for (const r of a11yMeta as AccessibilityResult[]) {
-          if (r?.violations?.length) a11yByKey.set(`${r.route}@${r.viewport}`, r.violations);
+          if (r?.violations?.length) a11yByKey.set(`${r.route}@${r.viewport}@${r.mode ?? ''}`, r.violations);
         }
       }
 
       try {
+        const { analyzeWithAI } = await loadFixStage();
         const [analysisOutcomes, duration] = await timed(async () => {
           return processBatched(
             aiDiffs,
@@ -662,7 +695,7 @@ async function runCapturedPipeline(
                 rp.onStageProgress('analyze', completed, aiDiffs.length, `${diff.route.path} → skipped (ai.maxCalls)`);
                 return undefined;
               }
-              const accessibility = a11yByKey.get(`${diff.route.path}@${diff.viewport}`);
+              const accessibility = a11yByKey.get(`${diff.route.path}@${diff.viewport}@${diff.mode ?? ''}`);
               const analysis = await analyzeWithAI(
                 diff,
                 aiConfig,
@@ -878,6 +911,8 @@ async function runCapturedPipeline(
 
   timing.total = Math.round(performance.now() - totalStart);
   const result = buildResult(diffs, timing, totalStart, config);
+  noteNotChecked(result, notChecked, found.leftOut);
+  if (otherPages.length > 0) result.otherPages = otherPages;
   if (fingerprintCheck) result.fingerprintCheck = fingerprintCheck;
   if (aiUsage) {
     result.aiUsage = aiUsage.summary();
@@ -888,10 +923,6 @@ async function runCapturedPipeline(
 
   // Surface accessibility results (Task 5.1) from plugin metadata onto the
   // result so reporters can render them.
-  const a11yResults = pluginCtx.metadata.get('accessibility:results');
-  if (Array.isArray(a11yResults) && a11yResults.length > 0) {
-    result.accessibility = a11yResults as RunResult['accessibility'];
-  }
   if (hx.length > 0) result.horizontalOverflow = hx;
 
   // -----------------------------------------------------------------------
@@ -899,7 +930,10 @@ async function runCapturedPipeline(
   // -----------------------------------------------------------------------
   if (config.imageUpload) {
     try {
-      const runId = process.env.GITHUB_RUN_ID ?? `local-${Date.now()}`;
+      const { GITHUB_RUN_ID: job, GITHUB_RUN_ATTEMPT: attempt = '1' } = process.env;
+      // GitHub keeps a copy of each picture, so a second try needs other addresses.
+      const runId = job ? job + (attempt === '1' ? '' : `.${attempt}`) : `local-${Date.now()}`;
+      const { uploadImages } = await loadFixStage();
       const count = await uploadImages(diffs, config, runId);
       if (count > 0) {
         logger.info(`Uploaded ${count} screenshot image(s) via ${config.imageUpload.provider}`);
@@ -912,7 +946,7 @@ async function runCapturedPipeline(
   }
 
   // Plugin hook: afterRun — notifications, uploads, custom reporting
-  await pm.runHook('afterRun', result, pluginCtx);
+  await plugins.finish(result);
 
   // -----------------------------------------------------------------------
   // Stage 7: REPORT
@@ -925,14 +959,7 @@ async function runCapturedPipeline(
 
   } catch (pipelineError) {
     // Plugin hook: onError — plugins can inspect or suppress errors
-    let suppressed = false;
-    if (pipelineError instanceof Error) {
-      const suppressResult = await pm.runHook('onError', pipelineError, 'pipeline');
-      // runHook returns the last non-undefined value. If any plugin returned true, suppress.
-      if (suppressResult === true) suppressed = true;
-    }
-
-    if (!suppressed) throw pipelineError;
+    if (!(await plugins.suppresses(pipelineError))) throw pipelineError;
 
     // Error suppressed by a plugin — return an empty result
     timing.total = Math.round(performance.now() - totalStart);
@@ -943,12 +970,13 @@ async function runCapturedPipeline(
     }
     if (tempDir) {
       try {
-        rmSync(tempDir, { recursive: true, force: true });
+        process.removeListener('exit', removeTempDir);
+        removeTempDir();
       } catch {
         logger.debug(`Could not clean up temp directory: ${tempDir}`);
       }
     }
     // Plugin hook: teardown — always called, even on error
-    await pm.teardown();
+    await plugins.teardown();
   }
 }

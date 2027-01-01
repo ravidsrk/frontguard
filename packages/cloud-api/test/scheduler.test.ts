@@ -12,7 +12,7 @@ import * as alerts from '../src/alerts/index.js';
 import { currentMonth } from '../src/db/store.js';
 import { screenshotKey } from '../src/storage/screenshots.js';
 import { resetMemoryScreenshotStore } from '../src/storage/screenshots.js';
-import { routeToSlug } from '../src/monitor-screenshots.js';
+import { routeToSlug } from '../src/storage/screenshots.js';
 
 function makeMonitor(over: Partial<Monitor> = {}): Monitor {
   return {
@@ -37,7 +37,7 @@ describe('scheduler', () => {
   });
   afterEach(() => vi.restoreAllMocks());
 
-  it('runMonitor records an error when no comparison ran (no Daytona)', async () => {
+  it('runMonitor records an error when there is no sandbox (no Daytona)', async () => {
     const store = getMemoryStore();
     const monitor = makeMonitor();
     await store.createMonitor(monitor);
@@ -48,7 +48,7 @@ describe('scheduler', () => {
     expect(run.attempts).toBe(2);
     expect(alerts).toHaveLength(1);
     expect(alerts[0].kind).toBe('error');
-    expect(alerts[0].message).toMatch(/comparison/);
+    expect(alerts[0].message).toMatch(/no DAYTONA_API_KEY/);
     const updated = await store.getMonitor('m1');
     expect(updated?.lastRunAt).toBe(now.toISOString());
     expect(updated?.lastStatus).toBe('error');
@@ -79,6 +79,24 @@ describe('scheduler', () => {
     await runMonitor({}, store, monitor, now);
     const usage = await store.getUsage('u1', currentMonth(now));
     expect(usage.runsCount).toBe(1);
+  });
+
+  // R-912
+  it('counts no check whose sandbox never started', async () => {
+    const store = getMemoryStore();
+    const monitor = makeMonitor();
+    await store.createMonitor(monitor);
+    const now = new Date('2026-01-01T12:00:00Z');
+    const process = vi.spyOn(processor, 'processRun').mockImplementation(async (run) => {
+      Object.assign(run, { status: 'failed', error: '503 no sandbox is free' });
+    });
+    await runMonitor({}, store, monitor, now);
+    expect((await store.getUsage('u1', currentMonth(now))).runsCount).toBe(0);
+    process.mockImplementation(async (run) => {
+      Object.assign(run, { status: 'failed', error: 'the sandbox stopped', duration: 5000 });
+    });
+    await runMonitor({}, store, monitor, now);
+    expect((await store.getUsage('u1', currentMonth(now))).runsCount).toBe(1);
   });
 
   it('retries once then marks the run as error on persistent failure', async () => {
@@ -154,6 +172,16 @@ describe('scheduler', () => {
     const history = await store.listMonitorRuns('m1');
     // The old run is gone; the fresh run from this tick remains.
     expect(history.every((r) => r.id !== 'old')).toBe(true);
+  });
+
+  it('says so when the history could not be pruned', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const store = getMemoryStore();
+    await store.createUser({ id: 'u1', plan: 'business', createdAt: '2026-01-01T00:00:00Z' });
+    await store.createMonitor(makeMonitor({ lastRunAt: '2026-01-01T10:00:00Z' }));
+    vi.spyOn(store, 'pruneMonitorRuns').mockRejectedValue(new Error('D1_ERROR: timed out'));
+    expect(await runScheduledChecks({}, new Date('2026-01-01T12:00:00Z'))).toMatchObject({ processed: 1, pruned: 0 });
+    expect(logged).toHaveBeenCalledWith(expect.stringContaining('user u1'), expect.any(Error));
   });
 
   it('skips monitors whose owner lacks production monitoring (downgraded plan)', async () => {
@@ -259,7 +287,7 @@ describe('scheduler', () => {
       expect(ref!.r2Key).toContain('-current.png');
     }
 
-    const dispatchSpy = vi.spyOn(alerts, 'dispatchAlertsWithState').mockResolvedValue({
+    const dispatchSpy = vi.spyOn(alerts, 'tellNews').mockResolvedValue({
       reason: 'sent',
       deliveries: [],
     });
@@ -404,7 +432,7 @@ describe('scheduler', () => {
       run.error = 'sandbox timeout';
     });
 
-    const dispatchSpy = vi.spyOn(alerts, 'dispatchAlertsWithState').mockResolvedValue({
+    const dispatchSpy = vi.spyOn(alerts, 'tellNews').mockResolvedValue({
       reason: 'sent',
       deliveries: [],
     });
@@ -451,5 +479,52 @@ describe('scheduler', () => {
     expect(result.run.screenshots?.map((s) => s.route)).toEqual(
       expect.arrayContaining(['/', '/blog/post-1']),
     );
+  });
+});
+
+describe('monitor outcomes', () => {
+  beforeEach(() => {
+    resetMemoryStore();
+    resetMemoryScreenshotStore();
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  function mockResults(...batches: Array<Array<{ route: string; status: string; diffPercentage: number }>>) {
+    const spy = vi.spyOn(processor, 'processRun');
+    for (const rows of batches) {
+      spy.mockImplementationOnce(async (run) => {
+        run.status = 'completed';
+        run.results = rows.map((r) => ({ ...r, viewport: 1440, timestamp: 'now' }));
+      });
+    }
+  }
+  const pass = { route: '/', status: 'pass', diffPercentage: 0 };
+  const bad = { route: '/', status: 'regression', diffPercentage: 40 };
+
+  it('reports pages that could not be compared instead of passing', async () => {
+    const store = getMemoryStore();
+    const monitor = makeMonitor();
+    await store.createMonitor(monitor);
+    mockResults([pass, { route: '/a', status: 'error', diffPercentage: 0 }]);
+    const { run, alerts: raised } = await runMonitor({}, store, monitor, new Date());
+    expect(run.status).toBe('error');
+    expect(raised).toHaveLength(1);
+    expect(raised[0]).toMatchObject({ kind: 'error', message: '1 of 2 screenshots could not be compared: /a' });
+  });
+
+  it('alerts again after a recovery', async () => {
+    const store = getMemoryStore();
+    const monitor = makeMonitor({ alerts: { pagerduty: 'rk' } });
+    await store.createMonitor(monitor);
+    mockResults([bad], [pass], [bad]);
+    const actions: string[] = [];
+    const fetchImpl = (async (_url: string, init: RequestInit) => {
+      actions.push(JSON.parse(init.body as string).event_action);
+      return new Response('{}', { status: 202 });
+    }) as unknown as typeof fetch;
+    for (const hour of ['12', '13', '14']) {
+      await runMonitor({}, store, monitor, new Date(`2026-01-01T${hour}:00:00Z`), fetchImpl);
+    }
+    expect(actions).toEqual(['trigger', 'resolve', 'trigger']);
   });
 });

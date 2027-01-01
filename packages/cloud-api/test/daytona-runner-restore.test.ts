@@ -42,21 +42,24 @@ const h = vi.hoisted(() => {
 
 vi.mock('@daytona/sdk', () => ({
   Daytona: class {
-    async create() {
-      h.calls.push('create');
-      return h.sandbox;
-    }
-    async delete() {
-      h.calls.push('delete');
-    }
+    v0 = {
+      create: async () => {
+        h.calls.push('create');
+        return h.sandbox;
+      },
+      delete: async () => {
+        h.calls.push('delete');
+      },
+    };
   },
 }));
 
 import { restoreBaselines, executeInSandbox } from '../src/daytona-runner.js';
+import { BASELINE_GONE, BASELINE_NOT_RESTORED } from '../src/expected-pages.js';
 import type { BaselineRestore } from '../src/daytona-runner.js';
 
 /** Fake R2 bucket whose objects map key → bytes. */
-function fakeBucket(objects: Record<string, Uint8Array>): BaselineRestore['bucket'] {
+function fakeBucket(objects: Record<string, Uint8Array>): NonNullable<BaselineRestore['bucket']> {
   return {
     async get(key: string) {
       if (!(key in objects)) return null;
@@ -90,9 +93,10 @@ describe('restoreBaselines (cloud-1)', () => {
       ],
     };
 
-    const count = await restoreBaselines(sandbox, restore, '/home/daytona');
+    const { restored, notRestored } = await restoreBaselines(sandbox, restore, '/home/daytona');
 
-    expect(count).toBe(2);
+    expect(restored).toEqual(restore.baselines);
+    expect(notRestored).toEqual([]);
     expect(uploads).toEqual([
       '/home/daytona/baselines/_root/1440/chromium.png',
       '/home/daytona/baselines/_root/1440/firefox.png',
@@ -103,14 +107,14 @@ describe('restoreBaselines (cloud-1)', () => {
     const uploads: string[] = [];
     const sandbox = { fs: { uploadFile: async (_b: Buffer | Uint8Array, p: string) => void uploads.push(p) } };
 
-    expect(await restoreBaselines(sandbox, undefined, '/home/daytona')).toBe(0);
+    expect(await restoreBaselines(sandbox, undefined, '/home/daytona')).toEqual({ restored: [], notRestored: [] });
     expect(
       await restoreBaselines(sandbox, { bucket: fakeBucket({}), baselines: [] }, '/home/daytona'),
-    ).toBe(0);
+    ).toEqual({ restored: [], notRestored: [] });
     expect(uploads).toEqual([]);
   });
 
-  it('skips a baseline whose bytes are missing from R2', async () => {
+  it('names a baseline whose bytes are missing from R2', async () => {
     const uploads: string[] = [];
     const sandbox = { fs: { uploadFile: async (_b: Buffer | Uint8Array, p: string) => void uploads.push(p) } };
     const restore: BaselineRestore = {
@@ -120,8 +124,34 @@ describe('restoreBaselines (cloud-1)', () => {
         { route: '/about', viewport: 1440, browser: 'chromium', r2Key: 'missing.png' },
       ],
     };
-    expect(await restoreBaselines(sandbox, restore, '/w')).toBe(1);
+    expect(await restoreBaselines(sandbox, restore, '/w')).toEqual({
+      restored: [restore.baselines[0]],
+      notRestored: [{ route: '/about', viewport: 1440, browser: 'chromium', reason: BASELINE_GONE }],
+    });
     expect(uploads).toEqual(['/w/baselines/_root/1440/chromium.png']);
+  });
+
+  it('tries a read and an upload again, and names a baseline that never gets there', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.useFakeTimers();
+    try {
+      const uploads: string[] = [];
+      const sandbox = { fs: { uploadFile: vi.fn(async (_b: Buffer | Uint8Array, p: string) => void uploads.push(p)).mockRejectedValueOnce(new Error('504')) } };
+      const { get } = fakeBucket({ 'a.png': PNG });
+      const bucket = { get: vi.fn(async (key: string) => (key === 'a.png' ? get(key) : Promise.reject(new Error('R2 is down')))).mockRejectedValueOnce(new Error('once')) };
+      const restoring = restoreBaselines(sandbox, {
+        bucket,
+        baselines: ['a', 'b'].map((name) => ({ route: `/${name}`, viewport: 1440, browser: 'chromium', r2Key: `${name}.png` })),
+      }, '/w');
+      await vi.runAllTimersAsync();
+      const { restored, notRestored } = await restoring;
+      expect(restored.map((b) => b.route)).toEqual(['/a']);
+      expect(uploads).toEqual(['/w/baselines/a/1440/chromium.png']);
+      expect(notRestored).toEqual([{ route: '/b', viewport: 1440, browser: 'chromium', reason: `${BASELINE_NOT_RESTORED} (R2 is down)` }]);
+    } finally {
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+    }
   });
 });
 
@@ -176,6 +206,24 @@ describe('executeInSandbox — restore happens before the run (cloud-1)', () => 
       outputDir?: string;
     };
     expect(config.outputDir).toBe('/home/daytona/output');
+  });
+
+  it('masks only the baselines that could be fetched', async () => {
+    h.uploads.clear();
+    const page = (route: string) => ({ route, viewport: 1440, browser: 'chromium', r2Key: `${route}.png` });
+    await executeInSandbox({
+      url: 'https://shop.example.com',
+      routes: [{ path: '/' }, { path: '/about' }],
+      viewports: [1440],
+      browsers: ['chromium'],
+      threshold: 0.01,
+      baselineRestore: { bucket: fakeBucket({ '/.png': PNG }), baselines: [page('/'), page('/about')] },
+      masks: ['/', '/about'].map((route) => ({ route, viewport: 1440, x: 1, y: 2, width: 3, height: 4 })),
+    });
+    // The script stops at a file that is not there, and with it the whole run.
+    expect(JSON.parse(h.uploads.get('/home/daytona/masks.json')!)).toEqual([
+      { file: 'baselines/_root/1440/chromium.png', rects: [{ x: 1, y: 2, width: 3, height: 4 }] },
+    ]);
   });
 
   it('parses CLI json diffs from stdout when results.json is absent', async () => {

@@ -1,5 +1,22 @@
 # @frontguard/netlify-plugin
 
+## Unreleased
+
+- `failBuild` never stopped a deploy, because the plugin runs when the deploy is already live. It now
+  fails the plugin and sets the commit status `frontguard/netlify/<site name>` on GitHub, which a branch
+  protection rule can require. Several sites of one repository each have their own, and `statusContext`
+  gives it another name. `GITHUB_TOKEN` needs permission to write commit statuses.
+- A `changed` result, a difference under the threshold, is a warning and no longer a regression.
+- The plugin waits 10 minutes for a run instead of two. Change it with `waitMinutes` or
+  `FRONTGUARD_WAIT_MINUTES`.
+- The commit status is `pending` while the run is going on, and stays so, with a link to the run, when the
+  time is over. Before, a slow run became an `error`.
+- `teamId` or `FRONTGUARD_TEAM_ID` names the team that is billed, for owners of several paid teams.
+- A request that gets no answer no longer fails the check. The plugin asks again until its time is
+  over, and sends the run a second time with the same `Idempotency-Key`, so it counts once.
+- The build log says why the Cloud API refused a run, and when to set `FRONTGUARD_TEAM_ID`.
+- Links open the run in the dashboard. The report link of the API needs an API key.
+
 ## 0.3.0
 
 ### Minor Changes

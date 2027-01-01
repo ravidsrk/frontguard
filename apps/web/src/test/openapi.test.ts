@@ -43,6 +43,7 @@ const EXPECTED_PATHS = [
   '/v1/monitors/{id}/test-alert',
   '/v1/reports/{id}',
   '/v1/run',
+  '/v1/run/validate',
   '/v1/runs',
   '/v1/runs/{id}',
   '/v1/screenshots/{runId}',
@@ -79,6 +80,7 @@ const EXPECTED_METHODS: Record<string, string[]> = {
   '/v1/monitors/{id}/test-alert': ['post'],
   '/v1/reports/{id}': ['get'],
   '/v1/run': ['post'],
+  '/v1/run/validate': ['post'],
   '/v1/runs': ['get'],
   '/v1/runs/{id}': ['delete', 'get'],
   '/v1/screenshots/{runId}': ['get'],
@@ -113,7 +115,7 @@ function operations(pathItem: PathItemObject): OperationObject[] {
 
 describe('public OpenAPI contract', () => {
   it('is valid OpenAPI 3.1', async () => {
-    const result = await validate(readSpec())
+    const result = await validate(readSpec() as Parameters<typeof validate>[0])
     if (!result.valid) {
       throw new Error(compileErrors(result))
     }

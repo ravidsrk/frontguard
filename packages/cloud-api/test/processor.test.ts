@@ -14,7 +14,8 @@ import type { Run } from '../src/types.js';
 const executeInSandbox = vi.fn();
 vi.mock('../src/daytona-runner.js', () => ({ executeInSandbox }));
 
-import { NO_COMPARISON_ERROR, processRun } from '../src/processor.js';
+import { NO_COMPARISON_ERROR } from '../src/outcome.js';
+import { NO_SANDBOX_ERROR, processRun } from '../src/processor.js';
 
 function makeRun(overrides: Partial<Run> = {}): Run {
   return {
@@ -40,7 +41,7 @@ describe('processRun — simulated branch (no Daytona)', () => {
     await processRun(run, {});
     expect(run.status).not.toBe('completed');
     expect(run.status).toBe('failed');
-    expect(run.error).toBe(NO_COMPARISON_ERROR);
+    expect(run.error).toBe(NO_SANDBOX_ERROR);
     expect(run.results).toHaveLength(4); // 2 routes × 2 viewports
     expect(run.results!.every((r) => r.status === 'new_baseline')).toBe(true);
     expect(run.results!.every((r) => r.diffPercentage === 0)).toBe(true);
@@ -65,7 +66,7 @@ describe('processRun — simulated branch (no Daytona)', () => {
       await processRun(run, {});
       expect(executeInSandbox).not.toHaveBeenCalled();
       expect(run.status).toBe('failed');
-      expect(run.error).toBe(NO_COMPARISON_ERROR);
+      expect(run.error).toBe(NO_SANDBOX_ERROR);
     } finally {
       if (prev === undefined) delete process.env.DAYTONA_API_KEY;
       else process.env.DAYTONA_API_KEY = prev;
@@ -85,7 +86,7 @@ describe('processRun — Daytona branch', () => {
       ],
       reportHtml: '<html>real report</html>',
     });
-    const run = makeRun();
+    const run = makeRun({ routes: [{ path: '/' }], viewports: [1440] });
     await processRun(run, { DAYTONA_API_KEY: 'dt_key' });
     expect(executeInSandbox).toHaveBeenCalledOnce();
     // The key from the binding must reach the runner — Workers has no
@@ -111,7 +112,7 @@ describe('processRun — Daytona branch', () => {
     expect(run.results![0].timestamp).toBeTruthy();
   });
 
-  it('does not mark a run completed when the sandbox returns no comparison', async () => {
+  it('does not mark a run completed when the sandbox returns nothing', async () => {
     executeInSandbox.mockResolvedValue({
       results: [],
       reportHtml: '<p>No report generated</p>',
@@ -120,7 +121,9 @@ describe('processRun — Daytona branch', () => {
     await processRun(run, { DAYTONA_API_KEY: 'dt_key' });
     expect(run.status).not.toBe('completed');
     expect(run.status).toBe('failed');
-    expect(run.error).toBe(NO_COMPARISON_ERROR);
+    // No first run: nothing was taken that could be saved as a baseline.
+    expect(run.error).toBe('The sandbox sent no result for this page');
+    expect(run.results!.map((r) => r.status)).toEqual(['error', 'error', 'error', 'error']);
     expect(run.reportUrl).toBeFalsy();
   });
 
@@ -150,6 +153,7 @@ describe('processRun — Daytona branch', () => {
     const run = makeRun();
     await processRun(run, { DAYTONA_API_KEY: 'dt_key' }, async (got) => {
       seen.push(got);
+      got[0]!.id = 'stored';
     });
     expect(run.status).toBe('failed');
     expect(run.error).toBe(NO_COMPARISON_ERROR);

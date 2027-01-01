@@ -49,9 +49,10 @@ export function buildSpec(
   opts: { description?: string; author?: string; template?: PluginTemplate } = {},
 ): PluginSpec {
   const shortName = toShortName(rawName);
+  const scope = /^\s*(@[a-z0-9][a-z0-9._-]*\/)/i.exec(rawName)?.[1]?.toLowerCase() ?? '';
   return {
     shortName,
-    packageName: `${PLUGIN_PREFIX}${shortName}`,
+    packageName: `${scope}${PLUGIN_PREFIX}${shortName}`,
     description: opts.description ?? `A Frontguard plugin: ${shortName}`,
     author: opts.author,
     ...(opts.template ? { template: opts.template } : {}),
@@ -81,7 +82,7 @@ function packageJson(spec: PluginSpec): string {
         devDependencies: {
           '@types/node': '^22.0.0',
           typescript: '^5.9.0',
-          vitest: '^4.1.2',
+          vitest: '^5.1.2',
         },
         ...(spec.author ? { author: spec.author } : {}),
         license: 'MIT',
@@ -139,19 +140,19 @@ function indexTs(spec: PluginSpec): string {
  * required. See https://frontguard.dev/docs/guides/create-plugin for the full
  * hook reference.
  */
-${template === 'reporter' ? "\nimport { writeFile } from 'node:fs/promises';\n" : ''}
+${template === 'reporter' ? "\nimport { mkdir, writeFile } from 'node:fs/promises';\nimport { dirname } from 'node:path';\n" : ''}
 // NOTE: when @frontguard/cli is installed, import the real types instead:
 //   import type { FrontguardPlugin, PluginContext } from '@frontguard/cli';
 export interface FrontguardPlugin {
   name: string;
   setup?(ctx: unknown): void | Promise<void>;
-  beforeDiscover?(config: unknown, ctx: unknown): unknown;
-  afterDiscover?(routes: unknown[], config: unknown, ctx: unknown): unknown;
-  beforeRender?(input: unknown, ctx: unknown): unknown;
+  beforeDiscover?(config: unknown): unknown;
+  afterDiscover?(routes: unknown[], config: unknown): unknown;
+  beforeRender?(input: unknown): unknown;
   afterRender?(shots: unknown[], ctx: unknown): unknown;
   afterCompare?(diffs: unknown[], ctx: unknown): unknown;
   afterRun?(result: unknown, ctx: unknown): void | Promise<void>;
-  onError?(error: Error, stage: string, ctx: unknown): boolean | void | Promise<boolean | void>;
+  onError?(error: Error, stage: string): boolean | void | Promise<boolean | void>;
   teardown?(): void | Promise<void>;
 }
 
@@ -181,9 +182,10 @@ export function ${fnName}(options: ${typeName}Options = {}): FrontguardPlugin {
       // React to the completed run (post results, send alerts, etc.).
       const r = result as { summary?: { regressions?: number } };
       const regressions = r.summary?.regressions ?? 0;
-      // eslint-disable-next-line no-console
-      console.log('[${spec.shortName}] run complete — regressions:', regressions);${template === 'reporter' ? `
+      // Standard output is for \`--output json\`, so write messages to standard error.
+      console.error('[${spec.shortName}] run complete — regressions:', regressions);${template === 'reporter' ? `
       if (options.outputPath) {
+        await mkdir(dirname(options.outputPath), { recursive: true });
         await writeFile(options.outputPath, JSON.stringify(r.summary ?? {}, null, 2));
       }` : ''}
     },
@@ -205,7 +207,7 @@ describe('${spec.shortName} plugin', () => {
   });
 
   it('is disabled when enabled=false', async () => {
-    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     const plugin = ${fnName}({ enabled: false });
     await plugin.afterRun?.({ summary: { regressions: 1 } }, {});
     expect(log).not.toHaveBeenCalled();
@@ -213,7 +215,7 @@ describe('${spec.shortName} plugin', () => {
   });
 
   it('reports regressions on afterRun when enabled', async () => {
-    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     const plugin = ${fnName}({ enabled: true });
     await plugin.afterRun?.({ summary: { regressions: 3 } }, {});
     expect(log).toHaveBeenCalledWith('[${spec.shortName}] run complete — regressions:', 3);
@@ -232,7 +234,10 @@ function tsconfig(): string {
           module: 'ESNext',
           moduleResolution: 'bundler',
           declaration: true,
+          // TypeScript 6 does not work out where the sources are, and reads no `@types` that nobody names.
+          rootDir: 'src',
           outDir: 'dist',
+          types: ['node'],
           strict: true,
           esModuleInterop: true,
           skipLibCheck: true,
@@ -258,6 +263,12 @@ export default defineConfig({
 `;
 }
 
+const HOOKS: Record<PluginTemplate, string> = {
+  basic: 'the `setup` and `afterRun` hooks',
+  lifecycle: 'all nine hooks',
+  reporter: 'the `setup`, `afterRun` and `teardown` hooks',
+};
+
 function readme(spec: PluginSpec): string {
   const fnName = `create${pascal(spec.shortName)}Plugin`;
   return `# ${spec.packageName}
@@ -267,7 +278,7 @@ ${spec.description}
 ## Install
 
 \`\`\`bash
-frontguard plugin install ${spec.shortName}
+npx -p @frontguard/cli frontguard plugin install ${spec.packageName.replace(PLUGIN_PREFIX, '')}
 # or
 npm install -D ${spec.packageName}
 \`\`\`
@@ -294,7 +305,7 @@ npm run build
 
 ## Hooks
 
-This plugin implements the \`setup\` and \`afterRun\` hooks. See the
+This plugin implements ${HOOKS[spec.template ?? 'basic']}. See the
 [plugin authoring guide](https://frontguard.dev/docs/guides/create-plugin) for
 the full lifecycle.
 `;

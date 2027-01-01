@@ -35,6 +35,12 @@
           "description": "Explicit path to a local Frontguard report directory (containing report.json or results.json) or JSON report file for read-only offline mode.",
           "isRequired": false,
           "isSecret": false
+        },
+        {
+          "name": "FRONTGUARD_MCP_WRITES",
+          "description": "Set to 1 to add the two tools that approve a run in a Cloud API. Leave it unset for read-only use.",
+          "isRequired": false,
+          "isSecret": false
         }
       ]
     }

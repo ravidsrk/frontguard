@@ -7,7 +7,7 @@ export const Route = createFileRoute('/status')({
   head: () =>
     buildSeoHead({
       title: 'Release status — Frontguard',
-      description: 'Which parts of Frontguard you can use today, and which are not ready yet.',
+      description: 'Which parts of Frontguard you can use today, such as the CLI and the Playwright plugin, and which are not ready yet, such as the Cloud API.',
       path: '/status',
     }),
   component: StatusPage,
@@ -15,7 +15,7 @@ export const Route = createFileRoute('/status')({
 
 function State({ level, children }: { level: 'full' | 'half' | 'none'; children: string }) {
   return (
-    <p className="fg-mark">
+    <p className="fg-mark" data-level={level}>
       <Mark level={level} />
       {children}
     </p>
@@ -25,7 +25,7 @@ function State({ level, children }: { level: 'full' | 'half' | 'none'; children:
 function DocsLink({ to, hash, children }: { to: string; hash?: string; children: string }) {
   return (
     <p>
-      <Link to="/docs/$" params={{ _splat: to }} hash={hash} className="fg-link">
+      <Link to="/docs/$" params={{ _splat: to }} hash={hash} className="fg-link fg-link-alone">
         {children}
       </Link>
     </p>

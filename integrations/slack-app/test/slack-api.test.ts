@@ -7,17 +7,15 @@ import {
 } from '../src/slack-api.js';
 
 describe('escapeSlackMrkdwn', () => {
-  it('escapes all mrkdwn special chars and neutralizes broadcast mentions', () => {
+  it('escapes the three characters Slack decodes and neutralizes broadcast mentions', () => {
     const out = escapeSlackMrkdwn('<!channel> <!here> <!everyone> *b* _i_ ~s~ `c` & <x>');
     expect(out).not.toContain('<!channel>');
     expect(out).not.toContain('<!here>');
     expect(out).not.toContain('<!everyone>');
-    expect(out).not.toContain('*');
-    expect(out).not.toContain('_');
-    expect(out).not.toContain('~');
-    expect(out).not.toContain('`');
     expect(out).toContain('&amp;');
     expect(out).toContain('&lt;!channel&gt;');
+    // Slack shows any other entity as text, so /my_page would read /my&#95;page.
+    expect(escapeSlackMrkdwn('https://x.com/my_page~a*b')).toBe('https://x.com/my_page~a*b');
   });
 });
 
@@ -36,7 +34,12 @@ describe('buildVisualResultBlocks', () => {
     expect((blocks as Array<{ type: string }>).some((b) => b.type === 'actions')).toBe(false);
   });
 
-  it('omits non-https reportUrl buttons and escapes mrkdwn in URL field', () => {
+  it('links to the run on a self-hosted server without https', () => {
+    const summary: RunSummary = { url: 'https://x.com', total: 1, regressions: 0, warnings: 0, reportUrl: 'http://frontguard.internal:8787/dashboard/runs/r' };
+    expect(JSON.stringify(buildVisualResultBlocks(summary))).toContain('"url":"http://frontguard.internal:8787/dashboard/runs/r"');
+  });
+
+  it('omits reportUrl buttons that are no web page and escapes mrkdwn in URL field', () => {
     const blocks = buildVisualResultBlocks({
       url: 'https://x.com/<!channel>',
       total: 1,

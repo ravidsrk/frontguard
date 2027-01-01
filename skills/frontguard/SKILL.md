@@ -1,11 +1,11 @@
 ---
 name: frontguard
-description: Visual regression testing, perceptual diff clustering, sensitive-DOM redaction, component-scoped Playwright assertions, and agentic MCP visual verification with Frontguard. Activate when setting up visual regression tests, verifying UI changes after frontend edits, debugging visual regressions, or configuring @frontguard/cli, @frontguard/playwright, or @frontguard/mcp.
+description: "Visual regression testing with Frontguard: compare pages with approved screenshots, find the element that changed, cover sensitive fields, check one component in a Playwright test, and read the report through MCP. Activate when setting up visual regression tests, verifying UI changes after frontend edits, debugging visual regressions, or configuring @frontguard/cli, @frontguard/playwright, or @frontguard/mcp."
 ---
 
-# Frontguard Visual Verification Skill
+# Frontguard
 
-Frontguard is a local-first visual regression and perceptual UI verification toolkit with zero-SaaS git baseline storage (`frontguard-baselines` orphan branch), perceptual diff clustering (`YIQ` + `Chroma-SSIM` + `CW-SSIM`), sensitive-DOM redaction, and an active Visual Cortex MCP server (`@frontguard/mcp`).
+Frontguard takes screenshots of a web app and compares them with approved ones. It runs on your machine and in CI, and keeps the approved screenshots on a git branch called `frontguard-baselines`. Pixels decide whether a run passes. `@frontguard/mcp` lets an agent read the report.
 
 ## Quick Decision Tree
 
@@ -20,7 +20,7 @@ Frontguard is a local-first visual regression and perceptual UI verification too
 3. **Writing or running Playwright E2E / component visual assertions?**
    Use `@frontguard/playwright` (`visualTest`) with `selector`, `waitForStable`, and `redactSensitive`.
 4. **Operating as an AI coding agent inspecting visual regressions?**
-   Stop at evidence. Use `@frontguard/mcp` reads: start with `list_regressions` and `{"pr_id": "latest"}`, then `inspect_diff_cluster_dom` → `verify_css_patch` (a static check that renders nothing; re-run `frontguard run` to confirm the pixels). Do not call `promote_baseline` or `accept_baseline`, and do not run `update-baselines`. Tell a human to run `frontguard update-baselines --confirm-baselines` after they review the report. `confirm_reviewed: true` is UX only; an agent setting it on itself is not a human review.
+   Stop at evidence. Use `@frontguard/mcp` reads: start with `list_regressions` and `{"pr_id": "latest"}`, then `inspect_diff_cluster_dom` → `verify_css_patch` (a static check that renders nothing; re-run `npx -p @frontguard/cli frontguard run` with the same options as before to confirm the pixels, and write the report file again if you read one). Do not call `promote_baseline` or `accept_baseline`, and do not run `update-baselines`. Tell a human to run `npx -p @frontguard/cli frontguard update-baselines --confirm-baselines --wait-for-stability --redact-sensitive` after they review the report, with the same options as the check. `confirm_reviewed: true` is UX only; an agent setting it on itself is not a human review.
 
 ---
 
@@ -32,9 +32,10 @@ Frontguard is a local-first visual regression and perceptual UI verification too
 npx -p @frontguard/cli frontguard doctor
 
 # A human records or updates baselines on the git orphan branch (frontguard-baselines).
+# With the options of the check below. Without them, private text is saved as it is and pages show as changed.
 # The agent stops before this command. Judge mode and an advisory caption cannot confirm it.
 # An agent setting confirm_reviewed: true on itself is not a human review.
-npx -p @frontguard/cli frontguard update-baselines --confirm-baselines --url http://localhost:3000
+npx -p @frontguard/cli frontguard update-baselines --confirm-baselines --url http://localhost:3000 --wait-for-stability --redact-sensitive
 ```
 
 ### 2. Running Deterministic Visual Regression Checks
@@ -44,11 +45,11 @@ npx -p @frontguard/cli frontguard run --url http://localhost:3000 --wait-for-sta
 
 # Emulate dark mode and emit machine-readable JSON.
 # Uses the same baseline files as the default scheme unless named capture modes (`modes` in frontguard.config.ts) are configured. A stored scheme that differs warns; the exit code stays a pixel result.
-npx -p @frontguard/cli frontguard run --url http://localhost:3000 --color-scheme dark --output json
+npx -p @frontguard/cli frontguard run --url http://localhost:3000 --wait-for-stability --redact-sensitive --color-scheme dark --output json
 ```
 
 ### 3. Pre-Capture Route Actions & Sensitive Input Redaction
-Configure `frontguard.config.ts` to open menus, modals, or drawers before capture and automatically mask sensitive inputs:
+Configure `frontguard.config.ts` to open menus, modals, or drawers before capture and automatically mask sensitive inputs. A config that imports `@frontguard/cli` needs it in the project: `npm install -D @frontguard/cli`.
 ```ts
 import { defineConfig } from '@frontguard/cli';
 
@@ -99,7 +100,7 @@ test('checkout form stays visually stable', async ({ page }) => {
 ## Reference Guides
 
 - [Setup & Configuration (`references/setup.md`)](references/setup.md)
-- [Perceptual Diffing, Frame Stability & Redaction (`references/diffing.md`)](references/diffing.md)
-- [MCP Visual Cortex Workflow (`references/mcp.md`)](references/mcp.md)
+- [How it compares, frame stability & redaction (`references/diffing.md`)](references/diffing.md)
+- [MCP server (`references/mcp.md`)](references/mcp.md)
 - [Playwright Integration (`references/playwright.md`)](references/playwright.md)
 - [CI/CD & GitHub Actions (`references/ci.md`)](references/ci.md)

@@ -3,17 +3,18 @@
  *
  * Boots a remote Daytona sandbox, renders a URL with the staged CSS patch
  * injected, and returns the screenshot. The `@daytona/sdk` is imported
- * dynamically so it stays optional. Falls back to {@link LocalSandbox}
- * semantics if Daytona is unavailable (the caller decides).
+ * dynamically so it stays optional. `verifyFix` uses the local sandbox when this one cannot start.
  *
  * @module sandbox/daytona
  */
 
 import type { BrowserEngine } from '../core/types.js';
-import type { Daytona, Sandbox as DaytonaRemoteSandbox } from '@daytona/sdk';
+import type { DaytonaV0Client } from '@daytona/sdk';
+import type { Sandbox as DaytonaRemoteSandbox } from '@daytona/sdk/v0';
 import type { Sandbox, SandboxPatch, SandboxScreenshotParams } from './types.js';
 import { assertSafeCssPatch } from './css-sanitize.js';
 import { logger } from '../utils/logger.js';
+import { oneLineError } from '../utils/text.js';
 import { cropToMaxHeight } from '../render/crop.js';
 
 /** Pre-baked snapshot with Playwright + Frontguard installed. */
@@ -57,36 +58,29 @@ function validateUrl(raw: string): string {
 export class DaytonaSandbox implements Sandbox {
   private cssPatches: string[] = [];
   private sandbox: DaytonaRemoteSandbox | null = null;
-  private daytona: Daytona | null = null;
+  private daytona: DaytonaV0Client | null = null;
 
   async create(): Promise<void> {
     // Validate config BEFORE attempting the SDK import. Otherwise a missing
     // transitive dep (`ws`, etc.) masks the real reason — "you forgot to set
     // DAYTONA_API_KEY" — behind a confusing module-resolution error.
     if (!process.env.DAYTONA_API_KEY) {
-      // The caller (verifyFix) catches this and surfaces the message verbatim.
-      // Phrasing is deliberate: it tells the user *why* this came up (fix
-      // verification needed the Daytona path), what to do (set the env var),
-      // and that nothing is broken in the meantime (local sandbox keeps
-      // working). The CLI flag is `--fix-sandbox=local|daytona`.
-      throw new Error(
-        'Daytona fix verification unconfigured: DAYTONA_API_KEY is not set. ' +
-          'Falling back to local sandbox. Set DAYTONA_API_KEY or run with ' +
-          '--fix-sandbox=local to suppress this warning.',
-      );
+      throw new Error('DAYTONA_API_KEY is not set.');
     }
 
     let mod: typeof import('@daytona/sdk');
     try {
       mod = await import('@daytona/sdk');
     } catch {
-      throw new Error(
-        'Daytona sandbox requires "@daytona/sdk". Install it or use the local sandbox.',
-      );
+      throw new Error('Daytona needs the package "@daytona/sdk".');
     }
 
-    this.daytona = new mod.Daytona();
-    this.sandbox = await this.daytona.create({ snapshot: FRONTGUARD_SNAPSHOT });
+    this.daytona = new mod.Daytona().v0;
+    try {
+      this.sandbox = await this.daytona.create({ snapshot: FRONTGUARD_SNAPSHOT });
+    } catch (err) {
+      throw new Error(`Daytona could not start the snapshot ${FRONTGUARD_SNAPSHOT}: ${oneLineError(err instanceof Error ? err.message : String(err))}`, { cause: err });
+    }
     logger.debug('Daytona sandbox created');
   }
 
@@ -139,6 +133,26 @@ export class DaytonaSandbox implements Sandbox {
       buffer = Buffer.from(await cropToMaxHeight(buffer, params.maxHeight));
     }
     return buffer;
+  }
+
+  /** The remote renderer knows the address, the viewport and the browser, nothing else. */
+  difference({ capture }: SandboxScreenshotParams): string | undefined {
+    if (!capture) return undefined;
+    const { config, task } = capture;
+    const route = task.route;
+    const settings = Object.entries({
+      mode: task.mode ?? task.modeConfig ?? route.modeConfig,
+      colorScheme: route.colorScheme ?? config.colorScheme,
+      ignore: config.ignore?.length || route.ignore?.length,
+      storageState: config.auth?.storageState,
+      freezeTime: route.freezeTime ?? config.freezeTime,
+      seedRandom: route.seedRandom ?? config.seedRandom,
+      redactSensitive: config.redactSensitive,
+      waitForSelector: route.waitForSelector,
+      actions: route.actions?.length,
+    }).flatMap(([name, value]) => (value ? [name] : []));
+    if (settings.length === 0) return undefined;
+    return `The Daytona sandbox renders without ${settings.join(', ')}. Use fixSandbox: "local"`;
   }
 
   async destroy(): Promise<void> {

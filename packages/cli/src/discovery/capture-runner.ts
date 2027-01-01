@@ -29,6 +29,26 @@ export function selectedCaptureRunner(
   return null;
 }
 
+/** A path that a story runner makes: `/iframe.html?id=`, `/?story=` or `/__sandbox.html?storyId=`. */
+export const STORY_PATH_RE = /^\/(?:iframe\.html\?id|\?story|__sandbox\.html\?storyId)=/;
+
+/** The runner whose stories a run compares. Pages listed under `routes` win over it, unless they all are stories. */
+export function comparedRunner(
+  config: Pick<FrontguardConfig, 'storybook' | 'ladle' | 'histoire' | 'routes'>,
+): CaptureRunnerName | null {
+  const listed = config.routes ?? [];
+  const areStories = listed.every((path) => typeof path === 'string' && STORY_PATH_RE.test(path));
+  return areStories ? selectedCaptureRunner(config) : null;
+}
+
+/** The address that a run opens: that of the stories when it compares them, or else `baseUrl`. */
+export function comparedAddress(
+  config: Pick<FrontguardConfig, 'storybook' | 'ladle' | 'histoire' | 'routes' | 'baseUrl'>,
+): string {
+  const runner = comparedRunner(config);
+  return (runner && config[runner]?.url) || config.baseUrl;
+}
+
 /**
  * Previous-runner notes from the environment and config, in that order,
  * with duplicates removed. Unset notes are omitted.

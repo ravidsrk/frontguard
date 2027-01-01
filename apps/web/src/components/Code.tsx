@@ -1,8 +1,9 @@
+import { Fragment } from 'react'
 import { copyableCode, escapeHtml, highlightCode, terminalHtml } from '../lib/code'
 import { CopyButton } from './CopyButton'
 
 /** Text that may wrap at spaces, but never inside a flag such as --ci. */
-function Unsplit({ text }: { text: string }) {
+export function Unsplit({ text }: { text: string }) {
   return text.split(/(\S*-\S*)/).map((part, i) =>
     i % 2 ? (
       <span key={i} className="fg-nowrap">
@@ -34,7 +35,14 @@ export function CodeBlock({ title, note, code }: { title: string; note?: string;
   return (
     <figure className="fg-code">
       <figcaption className="fg-code-head">
-        <span>{title}</span>
+        <span>
+          {title.split('/').map((part, at) => (
+            <Fragment key={at}>
+              {at > 0 && <>/<wbr /></>}
+              {part}
+            </Fragment>
+          ))}
+        </span>
         {note ? <span>{note}</span> : <CopyButton text={copyableCode(code)} label={`Copy ${title}`} />}
       </figcaption>
       <pre tabIndex={0} dangerouslySetInnerHTML={{ __html: highlightCode(escapeHtml(code)) }} />
@@ -58,7 +66,7 @@ export function Terminal({
         <span>{title}</span>
         <span>{note}</span>
       </figcaption>
-      <pre dangerouslySetInnerHTML={{ __html: terminalHtml(lines) }} />
+      <pre tabIndex={0} dangerouslySetInnerHTML={{ __html: terminalHtml(lines) }} />
     </figure>
   )
 }

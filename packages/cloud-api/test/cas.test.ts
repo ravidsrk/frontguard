@@ -1,7 +1,10 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { createHash } from 'node:crypto';
 import { app } from '../src/index.js';
-import { resetMemoryStore } from '../src/db/factory.js';
+import { allocateDemoUserId } from '../src/auth/demo-user.js';
+import { getPlan } from '../src/billing/plans.js';
+import { getMemoryStore, resetMemoryStore } from '../src/db/factory.js';
+import { currentMonth } from '../src/db/store.js';
 import { resetCasMemoryStore, type CasR2Bucket } from '../src/routes/cas.js';
 
 function sha256(bytes: Uint8Array): string {
@@ -164,6 +167,52 @@ describe('Cloud CAS routes (/v1/cas)', () => {
       headers: { Authorization: 'Bearer user-b' },
     });
     expect(getB.status).toBe(404);
+  });
+
+  it.each(['memory', 'R2'])('counts two uploads of one new image at the same time once (%s)', async (kind) => {
+    const images = new Map<string, unknown>();
+    // As R2 does it: `If-None-Match: *` stores nothing over an image that is there, and answers null.
+    const bucket = {
+      head: async (key: string) => images.get(key) ?? null,
+      get: async () => null,
+      put: async (key: string, value: unknown, options?: { onlyIf?: Headers }) => {
+        if (options?.onlyIf?.get('If-None-Match') === '*' && images.has(key)) return null;
+        images.set(key, value);
+        return { key };
+      },
+    };
+    const env = kind === 'R2' ? { SCREENSHOT_BUCKET: bucket } : {};
+    const upload = () =>
+      app.request(`/v1/cas/blobs/${hash1}`, { method: 'PUT', headers: authBinary('twice'), body: pngBytes1 }, env);
+    expect((await Promise.all([upload(), upload(), upload()])).map((res) => res.status)).toEqual([201, 201, 201]);
+    const usage = await app.request('/v1/billing/usage', { headers: authJson('twice') });
+    expect(((await usage.json()) as { usage: { screenshots: number } }).usage.screenshots).toBe(1);
+  });
+
+  it.each(['memory', 'R2'])('accepts an image that another upload stores with the last screenshot of the month (%s)', async (kind) => {
+    const images = new Map<string, unknown>();
+    const bucket = {
+      head: async (key: string) => images.get(key) ?? null,
+      get: async () => null,
+      put: async (key: string, value: unknown) => {
+        await new Promise((done) => setTimeout(done, 100));
+        images.set(key, value);
+        return { key };
+      },
+    };
+    const env = kind === 'R2' ? { SCREENSHOT_BUCKET: bucket } : {};
+    const store = getMemoryStore();
+    const user = await allocateDemoUserId(store, 'last-one');
+    const month = currentMonth();
+    const limit = getPlan('free').limits.screenshotsPerMonth!;
+    await store.incrementUsage(user, month, 0, limit - 1);
+    const upload = async (hash: string, body: Uint8Array) =>
+      (await app.request(`/v1/cas/blobs/${hash}`, { method: 'PUT', headers: authBinary('last-one'), body }, env)).status;
+    // The third one comes after the last screenshot is counted, and before the image is there.
+    const later = new Promise((done) => setTimeout(done, 40)).then(() => upload(hash1, pngBytes1));
+    expect(await Promise.all([upload(hash1, pngBytes1), upload(hash1, pngBytes1), later])).toEqual([201, 201, 201]);
+    expect((await store.getUsage(user, month)).screenshotsCount).toBe(limit);
+    expect(await upload(hash2, pngBytes2)).toBe(402);
   });
 
   it('uses SCREENSHOT_BUCKET R2 binding when provided', async () => {

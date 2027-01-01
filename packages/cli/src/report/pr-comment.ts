@@ -12,14 +12,24 @@
 
 import type { AccessibilityViolation, DiffResult, DiffStatus, RunResult } from '../core/types.js';
 import { isHttpUrl } from '../discovery/story-url.js';
+import { arePushedByAction, beforePush, pushCommand } from '../storage/baseline-state.js';
+import { cleanCommentKey } from '../utils/comment-key.js';
 import { redact } from '../utils/redact.js';
 import { approveInCiUrl, setupNote } from '../utils/approve.js';
 import { formatDeltaPct, formatPerfValue, oneLineError, plural } from '../utils/text.js';
 import { captureName, captureVariant } from './html-shot.js';
 import { formatPercent, formatSeconds } from './html-util.js';
-import { runFailed, sharedError, verdict, verdictNote } from './verdict.js';
+import { cutPagesNote, notCheckedGroups, runFailed, sharedError, tally, textSnapshotNote, verdict, verdictNote } from './verdict.js';
 
-export const COMMENT_MARKER = '<!-- frontguard-report -->';
+/**
+ * The hidden line that finds the comment again on the next run. Two jobs on one
+ * pull request need different keys, or the second one replaces the first
+ * one's comment.
+ */
+export function commentMarker(key: string | undefined): string {
+  const name = cleanCommentKey(key);
+  return name ? `<!-- frontguard-report:${name} -->` : '<!-- frontguard-report -->';
+}
 
 /** GitHub stops at 65,536 characters. */
 const MAX_COMMENT_SIZE = 60_000;
@@ -40,19 +50,35 @@ function escapeHtml(text: string): string {
     .replace(/'/g, '&#39;');
 }
 
-/** Plain words. Nothing in them becomes a tag, a link, a new column, a mention or a reference to an issue. */
+/** Plain words. Nothing in them becomes a tag, a link, bold, a new column, a mention or a reference to an issue. */
 function words(text: string): string {
+  // Our own commands stay as they are: an invisible character in them would be pasted into a terminal.
+  // Other code could come from the tested page, and a stray backtick before it would make it plain text.
+  return text.split(OUR_COMMAND).map((part, i) => {
+    if (i % 2) return part;
+    // Inside backticks a backslash would show.
+    return safe(part).split(/(`[^`]*`)/).map((piece, n) => (n % 2 ? piece : piece.replace(/[*_~]/g, '\\$&'))).join('');
+  }).join('');
+}
+
+const OUR_COMMAND = /(`npx -p @frontguard\/cli frontguard [a-z -]+`)/;
+
+/** Text that may use bold and lists, such as a note of a model. */
+function safe(text: string): string {
   return redact(text)
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
-    .replace(/([[\]|])/g, '\\$1')
+    .replace(/([\\[\]|])/g, '\\$1')
     .replace(/@(?=[a-zA-Z0-9-])/g, '@\u200b')
+    // GitHub makes a link of a bare address too. The text can come from the tested page.
+    .replace(/:(?=\/\/)/g, ':\u200b')
+    .replace(/\bwww(?=\.)/gi, '$&\u200b')
     .replace(/(^|\W)#(?=\d)/g, '$1#\u200b');
 }
 
 function quote(text: string): string {
-  return words(text)
+  return safe(text)
     .split(/\r?\n/)
     // A line that starts with a slash could run another bot's command.
     .map((line) => `> ${line.replace(/^(\s*\/)/, '$1\u200b')}`)
@@ -63,7 +89,10 @@ const longestRun = (text: string): number => Math.max(0, ...(text.match(/`+/g) ?
 
 /** Inline code. A longer fence keeps backticks inside it literal. */
 function code(raw: string): string {
-  const text = redact(raw).replace(/[\r\n]+/g, ' ').replace(/\|/g, '\\|');
+  const text = redact(raw).replace(/[\r\n]+/g, ' ')
+    // In a table a bar needs a backslash, and a backslash before it would undo that.
+    .replace(/\\(?=\|)/g, '\\\u200b')
+    .replace(/\|/g, '\\|');
   const fence = '`'.repeat(longestRun(text) + 1);
   const pad = text.startsWith('`') || text.endsWith('`') ? ' ' : '';
   return `${fence}${pad}${text}${pad}${fence}`;
@@ -105,10 +134,10 @@ function runPage(): string | undefined {
 }
 
 /** How to get to the report. The workflow and the Action keep it as an artifact, on github.com only. */
-function openReport(result: RunResult): string {
+function openReport(result: RunResult, key: string): string {
   const run = runPage();
   if (run?.startsWith('https://github.com/')) {
-    return `download \`frontguard-report\` from [this run](${run}#artifacts) and open \`report.html\`.`;
+    return `download \`frontguard-report${key && `-${key}`}\` from [this run](${run}#artifacts) and open \`report.html\`.`;
   }
   return `open \`report.html\` in ${code(result.config.outputDir)}${run ? ` of [this run](${run})` : ''}.`;
 }
@@ -169,12 +198,13 @@ const rowMatches = (row: Row): boolean => row.shots.every((d) => d.status === 'p
 /** The elements that changed, or why a page could not be compared. */
 function whatChanged(row: Row): string {
   const elements = row.shots.flatMap((d) => (d.clusters ?? []).flatMap((c) => c.targetSelector ?? []));
+  const limits = new Set(row.shots.filter((d) => d.design && d.status === 'changed').map((d) => `The tolerance for the design is ${Number((d.design!.tolerance * 100).toFixed(4))}%`));
   const errors = new Set(row.shots.filter((d) => d.status === 'error').map((d) => shorten(oneLineError(d.error ?? ''))));
-  return [names(elements), ...[...errors].map(words)].filter(Boolean).join('. ');
+  return [names(elements), ...limits, ...[...errors].map(words)].filter(Boolean).join('. ');
 }
 
 function shorten(text: string, max = 300): string {
-  return text.length > max ? `${text.slice(0, max)}…` : text;
+  return text.length > max ? `${text.slice(0, max).replace(/[\ud800-\udbff]$/, '')}…` : text;
 }
 
 function changes(result: RunResult): string {
@@ -191,11 +221,24 @@ function changes(result: RunResult): string {
       ...(hasDetails ? [details[i]!] : []),
     ]),
   );
-  // Without this, "✘ 0.4%" near "⚠ 5.2%" looks like a mistake.
-  const sizes = (status: DiffStatus): number[] => result.diffs.filter((d) => d.status === status).map((d) => d.diffPercentage);
-  return Math.min(...sizes('regression')) < Math.max(...sizes('changed'))
-    ? `${list}\n\nA smaller change can still fail, when its pixels are packed into one spot.`
-    : list;
+  // Without these, "✘ 0.4%" near "⚠ 5.2%" looks like a mistake.
+  const sizes = (status: DiffStatus): number[] =>
+    result.diffs.filter((d) => d.status === status && !d.ssimOverride && !d.design).map((d) => d.diffPercentage);
+  const notes = [
+    ...(Math.min(...sizes('regression')) < Math.max(...sizes('changed'))
+      ? ['A smaller change can still fail, when its pixels are packed into one spot.']
+      : []),
+    ...(result.diffs.some((d) => d.status === 'changed' && d.ssimOverride)
+      ? ['A change over the limit still passes when the shapes are the same and no color changed clearly.']
+      : []),
+  ];
+  return [list, notes.join(' ')].filter(Boolean).join('\n\n');
+}
+
+function notChecked(result: RunResult): string {
+  return notCheckedGroups(result)
+    .map(({ count, pages, hint }) => fold(count, `${names(pages, 100)}.${hint && ` ${hint.replace('--all-routes', '`--all-routes`')}`}`))
+    .join('\n\n');
 }
 
 function matchingPages(result: RunResult): string {
@@ -221,7 +264,7 @@ function pictures(diff: DiffResult, result: RunResult): string {
   // This provider returns links to the run, not to pictures.
   if (result.config.imageUpload?.provider === 'github-artifacts') return '';
   const images = ([
-    ['Baseline', diff.baselineImageUrl],
+    [diff.design ? 'Design' : 'Baseline', diff.baselineImageUrl],
     ['Current', diff.currentImageUrl],
     ['Changed pixels', diff.diffImageUrl],
   ] as const).filter((image): image is [typeof image[0], string] => image[1] !== undefined && isHttpUrl(image[1]));
@@ -253,9 +296,10 @@ function modelNote(diff: DiffResult): string {
 function suggestedFix(diff: DiffResult): string {
   const fix = diff.suggestedFix;
   if (!fix) return '';
-  const verified = diff.fixVerification?.verified;
+  const { verified, error } = diff.fixVerification ?? {};
   const state = verified === undefined
     ? 'Not tested yet.'
+    : error ? `⚠ Not verified: ${words(shorten(oneLineError(error)))}`
     : verified ? '✓ Verified: with it, the page matches its baseline.' : '⚠ Not verified: the page still looks different with it.';
   const target = fix.target ? ` for ${code(fix.target)}` : '';
   return `**Suggested fix**${target}, ${percent(fix.confidence)} sure. ${state}\n\n${quote(fix.explanation)}\n\n${codeBlock(fix.patch, 'css')}`;
@@ -263,6 +307,8 @@ function suggestedFix(diff: DiffResult): string {
 
 /** A page that changed and got slower in the same run is worth saying in one place. */
 function speed(diff: DiffResult, result: RunResult): string {
+  // The other result of this shot says it.
+  if (diff.design) return '';
   const perf = result.perf?.find((p) =>
     p.route === diff.route.path && p.viewport === diff.viewport &&
     (p.browser ?? diff.browser) === diff.browser && p.mode === diff.mode);
@@ -293,17 +339,18 @@ function shots(result: RunResult): string {
 // What to do
 // ---------------------------------------------------------------------------
 
-function nextSteps(result: RunResult): string {
+function nextSteps(result: RunResult, key: string): string {
   if (!runFailed(result) || result.baselineRefusal) return '';
-  const { regressions, newPages, total } = result.summary;
+  const { regressions, newPages } = result.summary;
+  const { total } = tally(result);
   if (regressions + newPages === 0) return '';
 
   const picturesAbove = result.diffs.some((d) => pictures(d, result) !== '');
-  const look = picturesAbove ? `They are above. For a closer look, ${openReport(result)}` : capital(openReport(result));
+  const look = picturesAbove ? `They are above. For a closer look, ${openReport(result, key)}` : capital(openReport(result, key));
   const steps = newPages === total
     ? [
         `**Look at the screenshots.** ${look}`,
-        `**Save them as your baselines.** If you already did that on your machine, share them with \`git push origin frontguard-baselines\`. If not, [here is how to make them in CI](${approveInCiUrl(result)}).`,
+        `**Save them as your baselines.** If you already did that on your machine, share them with \`${pushCommand()}\`. If not, [here is how to make them in CI](${approveInCiUrl(result)}).`,
         '**Run this check again.**',
       ]
     : [
@@ -322,11 +369,11 @@ function judgements(result: RunResult): string {
   const rows = result.judgements ?? [];
   if (rows.length === 0) return '';
   const lines = rows.slice(0, MAX_ROWS).map((j) => {
-    const name = `${code(j.route.path)} at ${j.viewport} px`;
+    const name = `${code(j.route.path)} at ${j.viewport} px${j.mode ? `, ${words(j.mode)}` : ''}`;
     if (j.skipped) return `- ~ ${name}: skipped, the limit of model calls was reached`;
     if (j.error) return `- ✘ ${name}: ${words(shorten(oneLineError(j.error)))}`;
     const issues = j.issues.map((issue) => `\n  - ${words(issue.category)}: ${words(oneLineError(issue.description))}${issue.suggestion ? ` ${words(oneLineError(issue.suggestion))}` : ''}`);
-    return `- ${j.pass ? '✓' : '⚠'} ${name}${issues.join('')}`;
+    return `- ${j.pass ? '✓' : '⚠'} ${name}${j.cropped ? ` (only the top ${j.cropped.shownHeight} of ${j.cropped.pageHeight} px)` : ''}${issues.join('')}`;
   });
   if (rows.length > MAX_ROWS) lines.push(`- and ${rows.length - MAX_ROWS} more`);
   return lines.join('\n');
@@ -370,7 +417,7 @@ function accessibility(result: RunResult): string {
     names(elements),
     names(pages),
   ]);
-  return fold(`Accessibility: ${plural(count, 'violation')}`, table(['Rule', 'Impact', 'What to do', 'Elements', 'Pages'], rows));
+  return fold(`Accessibility: ${plural(count, 'violation')}`, table(['Rule', 'Impact', 'What to do', 'Elements', 'Pages'], rows), result.accessibilityFailure !== undefined);
 }
 
 function overflow(result: RunResult): string {
@@ -378,7 +425,7 @@ function overflow(result: RunResult): string {
   if (rows.length === 0) return '';
   return fold(
     `Horizontal overflow: ${plural(rows.length, 'page scrolls', 'pages scroll')} sideways`,
-    table(['Page', 'Size', 'Too wide'], rows.map((row) => [code(row.route), `${row.viewport} px`, names(row.elements.map((el) => el.selector))])),
+    table(['Page', 'Size', 'Too wide'], rows.map((row) => [code(row.route), `${row.viewport} px${row.mode ? `, ${words(row.mode)}` : ''}`, names(row.elements.map((el) => el.selector))])),
   );
 }
 
@@ -398,11 +445,15 @@ function scripts(result: RunResult): string {
 function textSnapshots(result: RunResult): string {
   const rows = (result.textSnapshots ?? []).filter((row) => row.status !== 'match');
   if (rows.length === 0) return '';
+  const count = (status: string, what: string): string[] => {
+    const { length } = rows.filter((row) => row.status === status);
+    return length > 0 ? [`${length} ${what}`] : [];
+  };
   return fold(
-    `Text snapshots: ${rows.length} different`,
+    `Text snapshots: ${[...count('mismatch', 'changed'), ...count('replaced', 'changed and saved'), ...count('new', 'new'), ...count('error', 'not compared')].join(', ')}`,
     `They do not change the pixel result.\n\n${table(
       ['Page', 'Size', 'Snapshot', 'Difference'],
-      rows.map((row) => [code(row.route), `${row.viewport} px, ${words(row.browser)}`, `${words(row.kind)}: ${words(row.status)}`, row.excerpt ? code(row.excerpt) : '']),
+      rows.map((row) => [code(row.route), `${row.viewport} px, ${words([row.browser, row.mode].filter(Boolean).join(', '))}`, textSnapshotNote(row), row.excerpt ? code(row.excerpt) : '']),
     )}`,
   );
 }
@@ -423,7 +474,7 @@ function explain(reason: string): string {
   return blocks
     .map((block) => (block.command
       ? codeBlock(block.lines.join('\n'))
-      : words(block.lines.join(' ')).replace(/Here is how: (https:\/\/frontguard\.dev\/\S+)/, '[Here is how]($1).')))
+      : words(block.lines.join(' ')).replace(/Here is how: https:\u200b(\/\/frontguard\.dev\/\S+)/, '[Here is how](https:$1).')))
     .join('\n\n');
 }
 
@@ -431,13 +482,15 @@ function introduction(result: RunResult, reason: string | undefined): string {
   const makeInCi = `[Here is how to make new baselines in CI](${approveInCiUrl(result)}).`;
   if (reason) return explain(shorten(reason, 1000));
   if (result.baselineRefusal) return quote(shorten(result.baselineRefusal, 1000));
-  if (result.baselineUpdate) return 'They are on this machine only. To use them in CI, run `git push origin frontguard-baselines`.';
+  const otherPages = words(shorten((result.otherPages ?? []).join(' '), 1000));
+  if (result.baselineUpdate) return `${otherPages && `${otherPages}\n\n`}${arePushedByAction() ? 'The job pushes them to `origin` now, so later runs compare with them.' : `They are on this machine only. ${beforePush()}To use them in CI, run \`${pushCommand()}\`.`}`;
   if (result.fingerprintCheck?.strictFailure) {
     const lines = result.fingerprintCheck.lines.slice(0, 10).map((line) => `- ${code(line)}`);
     return `Your config has \`fingerprint: 'strict'\`, so this run does not count. ${makeInCi}\n\n${lines.join('\n')}`;
   }
   const note = result.summary.regressions > 0 ? setupNote(result) : undefined;
-  return [verdictNote(result), note ? `${note.join(' ')} ${makeInCi}` : ''].filter(Boolean).join('\n\n');
+  const accessibilityNote = result.accessibilityFailure ? words(result.accessibilityFailure) : '';
+  return [otherPages, words(verdictNote(result)), accessibilityNote, words(cutPagesNote(result) ?? ''), note ? `${note.join(' ')} ${makeInCi}` : ''].filter(Boolean).join('\n\n');
 }
 
 function footer(result: RunResult, started: boolean, linked: boolean): string {
@@ -447,17 +500,31 @@ function footer(result: RunResult, started: boolean, linked: boolean): string {
   return `<sub>${took}${linked ? '' : ` ${where}`}</sub>`;
 }
 
-export function renderComment(result: RunResult): string {
+/** What replaces the comment of an earlier run when this one could not start, for example because of a mistake in the config. */
+export function renderFailure(message: string, commentKey?: string): string {
+  const key = cleanCommentKey(commentKey);
+  const run = runPage();
+  return [
+    commentMarker(key),
+    `### ❌ Frontguard${key ? ` (${words(key)})` : ''}: the run stopped with an error`,
+    'It has no result, so earlier results on this pull request do not count for its last commit.',
+    `<pre>${escapeHtml(shorten(message, 5_000))}</pre>`,
+    run && `<sub>[See the log of the run](${run})</sub>`,
+  ].filter(Boolean).join('\n\n');
+}
+
+export function renderComment(result: RunResult, commentKey?: string): string {
+  const key = cleanCommentKey(commentKey);
   const title = verdict(result);
   const reason = sharedError(result);
   const head = [
-    COMMENT_MARKER,
-    `### ${runFailed(result) ? '❌' : '✅'} Frontguard: ${title.charAt(0).toLowerCase()}${title.slice(1)}`,
+    commentMarker(key),
+    `### ${runFailed(result) ? '❌' : '✅'} Frontguard${key ? ` (${words(key)})` : ''}: ${title.charAt(0).toLowerCase()}${title.slice(1)}`,
     introduction(result, reason),
   ];
   const list = reason ? '' : changes(result);
   const details = shots(result);
-  const steps = nextSteps(result);
+  const steps = nextSteps(result, key);
   const other = [
     judgements(result),
     performance(result),
@@ -465,6 +532,7 @@ export function renderComment(result: RunResult): string {
     overflow(result),
     scripts(result),
     textSnapshots(result),
+    notChecked(result),
     matchingPages(result),
   ].filter(Boolean).join('\n');
   const cut = 'This comment got too long, so some of it is left out. The report has everything.';

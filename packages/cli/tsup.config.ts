@@ -61,6 +61,8 @@ export default defineConfig([
       'cli/review-command': 'src/cli/review-command.ts',
       'cli/prune-baselines': 'src/cli/prune-baselines.ts',
       'cli/guide': 'src/cli/guide.ts',
+      'cli/init': 'src/cli/init.ts',
+      'cli/doctor': 'src/cli/doctor.ts',
     },
     format: ['esm'],
     target: 'node18',
@@ -73,6 +75,7 @@ export default defineConfig([
     esbuildPlugins: [copyRuntimeFiles()],
     esbuildOptions(options) {
       options.minifyWhitespace = true;
+      options.minifySyntax = true;
     },
   },
   // frontguard-render — thin renderer bin (imported by ./bin/frontguard-render
@@ -92,8 +95,21 @@ export default defineConfig([
   {
     entry: {
       'index': 'src/core/pipeline.ts',
+      'compare-worker': 'src/diff/compare-worker.ts',
+      'compare-pool': 'src/diff/compare-pool.ts',
       'plugins/index': 'src/plugins/index.ts',
       'fix-stage': 'src/sandbox/fix-stage.ts',
+      'smart-filter': 'src/graph/filter.ts',
+      'added-page': 'src/storage/added-page.ts',
+      'github-pr': 'src/report/github-pr.ts',
+      'hidden-parts': 'src/render/hidden-parts.ts',
+      'crawler': 'src/discovery/crawler.ts',
+      'filesystem': 'src/discovery/filesystem.ts',
+      'trace-export': 'src/utils/trace-export.ts',
+      'preview-url': 'src/utils/preview-url.ts',
+      'storybook': 'src/discovery/storybook.ts',
+      'ladle': 'src/discovery/ladle.ts',
+      'histoire': 'src/discovery/histoire.ts',
     },
     format: ['esm'],
     target: 'node18',
@@ -105,6 +121,16 @@ export default defineConfig([
     esbuildPlugins: [copyRuntimeFiles()],
     esbuildOptions(options) {
       options.minifyWhitespace = true;
+      options.minifySyntax = true;
     },
+  },
+  // The same types for CommonJS projects, which is what `npm init -y` makes. They load the library
+  // entries above with require(), which Node.js supports for ES modules.
+  {
+    entry: { index: 'src/core/pipeline.ts', 'plugins/index': 'src/plugins/index.ts' },
+    format: ['cjs'],
+    dts: { only: true },
+    clean: false,
+    external: EXTERNAL,
   },
 ]);

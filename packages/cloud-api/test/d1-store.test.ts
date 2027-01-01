@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { D1Store } from '../src/db/d1-store.js';
 import { migrate } from '../src/db/migrate.js';
+import { InMemoryStore } from '../src/db/store.js';
 import { createSqliteD1 } from './helpers/sqlite-d1.js';
 import type { Run } from '../src/types.js';
 
@@ -36,6 +37,14 @@ describe('D1Store (SQLite-backed)', () => {
     expect(r?.url).toBe('https://example.com');
     expect(r?.routes).toHaveLength(2);
     expect(r?.ai?.provider).toBe('openai');
+  });
+
+  // R-980: two browsers of one person, at the same time.
+  it.each(['d1', 'memory'])('keeps one user for a GitHub account that is created twice (%s)', async (kind) => {
+    const users = kind === 'd1' ? store : new InMemoryStore();
+    for (const id of ['first', 'second']) await users.createUser({ id, githubId: 'gh9', plan: 'free', createdAt: 'now' });
+    expect((await users.getUserByGithubId('gh9'))?.id).toBe('first');
+    expect(await users.getUser('second')).toBeNull();
   });
 
   it('round-trips users and api keys', async () => {
@@ -148,7 +157,11 @@ describe('D1Store (SQLite-backed)', () => {
       id: 's1', runId: 'r1', route: '/', viewport: 1440, browser: 'chromium',
       type: 'baseline', r2Key: 'k1', sizeBytes: 100, createdAt: 'now',
     });
-    expect((await store.listScreenshots('r1')).length).toBe(1);
+    const sized = { id: 's2', runId: 'r1', route: '/', viewport: 1440, browser: 'chromium', type: 'current' as const, r2Key: 'k2', sizeBytes: 100, width: 1440, height: 3000, createdAt: 'now' };
+    await store.addScreenshot(sized);
+    const [plain, second] = await store.listScreenshots('r1');
+    expect(plain).not.toHaveProperty('width');
+    expect(second).toEqual(sized);
 
     await store.incrementUsage('u1', '2026-05', 1, 4);
     await store.incrementUsage('u1', '2026-05', 2, 6);
@@ -168,6 +181,35 @@ describe('D1Store (SQLite-backed)', () => {
     }
     expect((await store.listScreenshotDecisions('r1')).map((d) => d.id)).toEqual(['second', 'first']);
     expect((await store.listApprovals('r1')).map((a) => a.id)).toEqual(['second', 'first']);
+  });
+
+  // R-727: the list of what is left out was written from an older read, so one of two answers at the same moment got lost.
+  it.each(['d1', 'memory'])('saves and takes out only the named pictures of a run (%s)', async (kind) => {
+    const s = kind === 'd1' ? store : new InMemoryStore();
+    await s.createUser({ id: 'u1', plan: 'free', createdAt: 'now' });
+    for (const runId of ['r1', 'r2']) {
+      await s.createRun(makeRun(runId), 'u1');
+      for (const name of ['a', 'b', 'c']) {
+        await s.addScreenshot({ id: `${runId}-${name}`, runId, route: `/${name}`, viewport: 1440, browser: 'chromium', type: 'current', r2Key: 'k', createdAt: 'now' });
+      }
+    }
+    const saved = async (runId = 'r1') =>
+      (await s.getRun(runId))!.baselinesApproved ? (await s.listScreenshots(runId)).filter((shot) => !shot.leftOut).map(({ id }) => id).sort() : [];
+
+    expect(await s.leaveOut('r1', ['r1-a'])).toBe(false);
+    await s.savePictures('r1', ['r1-a']);
+    expect(await saved()).toEqual(['r1-a']);
+    await s.savePictures('r1', ['r1-b', 'r1-c']);
+    expect(await saved()).toEqual(['r1-a', 'r1-b', 'r1-c']);
+    expect(await Promise.all([s.leaveOut('r1', ['r1-a']), s.leaveOut('r1', ['r1-b'])])).toEqual([true, true]);
+    expect(await saved()).toEqual(['r1-c']);
+    expect(await s.leaveOut('r1', ['r1-a'])).toBe(false);
+    expect(await s.leaveOut('r1', ['r1-c'])).toBe(true);
+    expect((await s.getRun('r1'))!.baselinesApproved).toBe(false);
+    // What was saved before the run lost its approval does not come back with the next one.
+    await s.savePictures('r1', ['r1-b']);
+    expect(await saved()).toEqual(['r1-b']);
+    expect(await saved('r2')).toEqual([]);
   });
 
   it('Task 8.1: github invites, reviewer flag, project runs, approvals, activity, usage', async () => {

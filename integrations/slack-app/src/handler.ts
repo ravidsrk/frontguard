@@ -17,7 +17,8 @@
  * @module handler
  */
 
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
+import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
 import { verifySlackSignature, timingSafeEqual } from './verify.js';
 import {
@@ -38,10 +39,17 @@ import {
   submitCloudRun,
   deliverRunResult,
   assertSafeRunUrl,
+  buildErrorResponse,
   buildFollowUpResponse,
-  postSlackResponse,
+  reply,
+  runPageUrl,
   DEFAULT_DNS_TIMEOUT_MS,
+  DEFAULT_POLL_MAX_WAIT_MS,
   DEFAULT_SUBMIT_TIMEOUT_MS,
+  PermanentApiError,
+  RETRY_DNS_TIMEOUT_MS,
+  RETRY_POLL_MAX_WAIT_MS,
+  RETRY_SUBMIT_TIMEOUT_MS,
   type CloudRunStatus,
 } from './runs.js';
 import {
@@ -49,7 +57,10 @@ import {
   escapeSlackMrkdwn,
   escapeSlackCodeSpan,
 } from './slack-api.js';
+import { resolveCredential, UNREADABLE } from './credentials.js';
+import { withoutSecretParams } from '@frontguard/cloud-api/redact';
 import { SafeRenderTargetError } from '@frontguard/cloud-api/render-target';
+import { actionLink, noticePage, wantsHtml } from '@frontguard/cloud-api/message-page';
 
 export type { KVNamespace } from './storage.js';
 
@@ -75,14 +86,19 @@ export interface SlackAppEnv {
   SLACK_CLIENT_SECRET?: string;
   /** Public OAuth redirect URL — must exactly match the manifest. */
   SLACK_REDIRECT_URI?: string;
-  /** Bot scopes (comma-separated). Defaults to `chat:write,commands`. */
+  /** Bot scopes (comma-separated). Defaults to {@link DEFAULT_SCOPES}. */
   SLACK_SCOPES?: string;
   /** Optional static bot token fallback for single-workspace deployments. */
   SLACK_BOT_TOKEN?: string;
   /** Frontguard Cloud API base URL (your self-hosted deployment). */
   FRONTGUARD_API_URL?: string;
-  /** Frontguard API key used to submit runs on behalf of the workspace. */
+  /** API key of a deployment for one workspace, `FRONTGUARD_SINGLE_TENANT_SLACK_TEAM_ID`. */
   FRONTGUARD_API_KEY?: string;
+  FRONTGUARD_SINGLE_TENANT_SLACK_TEAM_ID?: string;
+  /** Optional Frontguard team that runs with `FRONTGUARD_API_KEY` are billed to. */
+  FRONTGUARD_TEAM_ID?: string;
+  /** JSON: `{ "<Slack team id>": "<apiKey>" }` or `{ "...": { "apiKey": "...", "teamId": "..." } }`. */
+  FRONTGUARD_WORKSPACE_KEYS?: string;
   /** Optional shared bearer secret for event-driven `/slack/runs/:runId/complete` callbacks. */
   FRONTGUARD_CALLBACK_SECRET?: string;
   /** KV namespace holding one record per installed Slack team. */
@@ -90,6 +106,9 @@ export interface SlackAppEnv {
   /** Optional Cloudflare Queue binding for asynchronous run follow-up. */
   RUN_POLL_QUEUE?: QueueLike;
 }
+
+/** The same scopes as in manifest.yml. Slack sends `app_mention` only with `app_mentions:read`. */
+const DEFAULT_SCOPES = 'app_mentions:read,chat:write,commands';
 
 const TS_HEADER = 'x-slack-request-timestamp';
 const SIG_HEADER = 'x-slack-signature';
@@ -126,6 +145,10 @@ async function isDuplicateEvent(env: SlackAppEnv, eventId: string): Promise<bool
 }
 
 async function markEventProcessed(env: SlackAppEnv, eventId: string): Promise<void> {
+  // KV first: if that fails, Slack sends the event again, and this isolate must not know it yet.
+  if (env.SLACK_TEAMS) {
+    await env.SLACK_TEAMS.put(`event:${eventId}`, '1', { expirationTtl: EVENT_DEDUP_TTL_SEC });
+  }
   const now = Date.now();
   if (seenEvents.size >= MAX_EVENT_DEDUP_ENTRIES) {
     for (const [k, exp] of seenEvents) {
@@ -138,9 +161,6 @@ async function markEventProcessed(env: SlackAppEnv, eventId: string): Promise<vo
     seenEvents.delete(oldest);
   }
   seenEvents.set(eventId, now + EVENT_DEDUP_TTL_MS);
-  if (env.SLACK_TEAMS) {
-    await env.SLACK_TEAMS.put(`event:${eventId}`, '1', { expirationTtl: EVENT_DEDUP_TTL_SEC });
-  }
 }
 
 /** Reads a request body up to `maxBytes`; returns `null` if the limit is exceeded. */
@@ -228,6 +248,27 @@ async function verified(
   );
 }
 
+/** What a workspace still needs before `/frontguard status` works, if anything. */
+async function missingForRuns(env: SlackAppEnv, teamId: string): Promise<string | null> {
+  if (!env.FRONTGUARD_API_URL) return 'the setting FRONTGUARD_API_URL';
+  const credential = await resolveCredential(env, teamId);
+  if (credential === UNREADABLE) return `a readable Frontguard API key for this workspace, ${teamId}. The stored one is damaged`;
+  return credential ? null : `a Frontguard API key for this workspace, ${teamId}`;
+}
+
+const OAUTH_PATH = '/slack/oauth/callback';
+const RETRY = actionLink(OAUTH_PATH, 'Add to Slack');
+
+/** The end of an install: a page for a person, JSON for everything else. */
+const answerInstall = (
+  c: Context,
+  status: ContentfulStatusCode,
+  body: Record<string, unknown>,
+  title: string,
+  message: string,
+  action?: string,
+): Response => (wantsHtml(c) ? noticePage(c, { title, message, action }, status) : c.json(body, status));
+
 export function createSlackApp() {
   const app = new Hono<{ Bindings: SlackAppEnv }>();
 
@@ -264,10 +305,13 @@ export function createSlackApp() {
         if (await isDuplicateEvent(env, decision.eventId)) {
           return c.json({ ok: true, deduplicated: true });
         }
-        await markEventProcessed(env, decision.eventId);
       } else if (isRetry) {
         return c.json({ ok: true, deduplicated: true });
       }
+      // Only once nothing can fail any more: otherwise Slack's retry would be taken for a duplicate.
+      const processed = async () => {
+        if (decision.eventId) await markEventProcessed(env, decision.eventId);
+      };
 
       // Clean up stored workspace credentials on uninstall / token revocation.
       if (
@@ -275,8 +319,12 @@ export function createSlackApp() {
         decision.eventType === 'tokens_revoked'
       ) {
         if (env.SLACK_TEAMS && decision.teamId) {
-          await deleteTeamInstall(env.SLACK_TEAMS, decision.teamId);
+          // Slack can deliver it again, or for the first time, after somebody installed the app again.
+          const install = await getTeamInstall(env.SLACK_TEAMS, decision.teamId);
+          const isOlder = decision.time !== undefined && install !== null && decision.time < Math.floor(Date.parse(install.installedAt) / 1000);
+          if (!isOlder) await deleteTeamInstall(env.SLACK_TEAMS, decision.teamId);
         }
+        await processed();
         return c.json({ ok: true, revoked: true });
       }
 
@@ -285,6 +333,7 @@ export function createSlackApp() {
       }
 
       const botToken = await resolveBotToken(env, decision.teamId);
+      await processed();
       if (botToken && decision.channel && decision.eventType === 'app_mention') {
         let ctx: ExecutionContextLike | undefined;
         try {
@@ -331,88 +380,105 @@ export function createSlackApp() {
 
     if (decision.kind === 'status') {
       const apiUrl = env.FRONTGUARD_API_URL;
-      const apiKey = env.FRONTGUARD_API_KEY;
-      if (!apiUrl || !apiKey) {
+      const credential = await resolveCredential(env, cmd.teamId);
+      if (!apiUrl || !credential) {
+        const missing = apiUrl ? 'a Frontguard API key for this workspace' : 'FRONTGUARD_API_URL';
         return c.json({
           response_type: 'ephemeral',
-          text: ':warning: Slack app is missing FRONTGUARD_API_URL / FRONTGUARD_API_KEY — ask an admin to finish setup.',
+          text: `:warning: Slack app is missing ${missing} — ask an admin to finish setup.`,
         });
       }
+      if (credential === UNREADABLE) {
+        return c.json({
+          response_type: 'ephemeral',
+          text: ':warning: The stored Frontguard API key of this workspace cannot be read. Ask an admin to save it again.',
+        });
+      }
+
+      let ctx: ExecutionContextLike | undefined;
+      try {
+        ctx = c.executionCtx as ExecutionContextLike | undefined;
+      } catch {
+        ctx = undefined;
+      }
+      const inBackground = (work: Promise<unknown>) => {
+        if (ctx?.waitUntil) ctx.waitUntil(work);
+        else void work.catch(() => undefined);
+      };
+      const { url: address } = decision;
+      // In messages, in storage and in the queue.
+      const url = withoutSecretParams(address);
+      const target = { responseUrl: cmd.responseUrl, botToken, channelId: cmd.channelId };
+      const submission = {
+        apiBaseUrl: apiUrl,
+        apiKey: credential.apiKey,
+        frontguardTeamId: credential.teamId,
+        url: address,
+        idempotencyKey: `slack-${cmd.triggerId || crypto.randomUUID()}`,
+      };
+
+      /** Keeps where the answer goes, then waits for the result. */
+      const follow = async (runId: string, maxWaitMs = DEFAULT_POLL_MAX_WAIT_MS) => {
+        // An event-driven callback (`/slack/runs/:runId/complete`) can deliver late results.
+        try {
+          await env.SLACK_TEAMS?.put(
+            `run:${runId}`,
+            JSON.stringify({ url, responseUrl: cmd.responseUrl, channelId: cmd.channelId, teamId: cmd.teamId }),
+            { expirationTtl: PENDING_RUN_TTL_SEC },
+          );
+        } catch (err) {
+          console.error(`[slack-app] The callback of run ${runId} was not saved`, err);
+        }
+        if (env.RUN_POLL_QUEUE) {
+          try {
+            const { responseUrl, channelId, teamId } = cmd;
+            await env.RUN_POLL_QUEUE.send({ runId, url, responseUrl, channelId, teamId, since: Date.now() });
+            return;
+          } catch (err) {
+            console.error(`[slack-app] Run ${runId} could not be queued and is waited for here`, err);
+          }
+        }
+        await deliverRunResult({ apiBaseUrl: apiUrl, apiKey: credential.apiKey, runId, url, maxWaitMs, ...target });
+      };
 
       // Bound total ack-path I/O (DoH + submit) strictly under 2s so we always
       // meet Slack's 3-second response deadline.
       try {
         const startedAt = Date.now();
-        await assertSafeRunUrl(decision.url, { dnsTimeoutMs: DEFAULT_DNS_TIMEOUT_MS });
+        await assertSafeRunUrl(address, { dnsTimeoutMs: DEFAULT_DNS_TIMEOUT_MS });
         const elapsed = Date.now() - startedAt;
-        const submitBudget = Math.max(300, Math.min(DEFAULT_SUBMIT_TIMEOUT_MS, 1_800 - elapsed));
-        const run = await submitCloudRun({
-          apiBaseUrl: apiUrl,
-          apiKey,
-          url: decision.url,
-          timeoutMs: submitBudget,
-        });
+        const timeoutMs = Math.max(300, Math.min(DEFAULT_SUBMIT_TIMEOUT_MS, 1_800 - elapsed));
+        const run = await submitCloudRun({ ...submission, timeoutMs });
+        inBackground(follow(run.id));
 
-        // Persist delivery target in KV when available so an event-driven
-        // callback (`/slack/runs/:runId/complete`) can deliver late results.
-        if (env.SLACK_TEAMS) {
-          await env.SLACK_TEAMS.put(
-            `run:${run.id}`,
-            JSON.stringify({
-              url: decision.url,
-              responseUrl: cmd.responseUrl,
-              channelId: cmd.channelId,
-              teamId: cmd.teamId,
-            }),
-            { expirationTtl: PENDING_RUN_TTL_SEC },
-          );
-        }
-
-        let ctx: ExecutionContextLike | undefined;
-        try {
-          ctx = c.executionCtx as ExecutionContextLike | undefined;
-        } catch {
-          ctx = undefined;
-        }
-
-        if (env.RUN_POLL_QUEUE) {
-          const enqueue = env.RUN_POLL_QUEUE.send({
-            runId: run.id,
-            url: decision.url,
-            responseUrl: cmd.responseUrl,
-            channelId: cmd.channelId,
-            teamId: cmd.teamId,
-          });
-          if (ctx?.waitUntil) ctx.waitUntil(enqueue);
-          else void enqueue.catch(() => undefined);
-        } else {
-          const work = deliverRunResult({
-            apiBaseUrl: apiUrl,
-            apiKey,
-            runId: run.id,
-            url: decision.url,
-            responseUrl: cmd.responseUrl,
-            botToken,
-            channelId: cmd.channelId,
-          });
-          if (ctx?.waitUntil) ctx.waitUntil(work);
-          else void work.catch(() => undefined);
-        }
-
+        const page = escapeSlackMrkdwn(runPageUrl(apiUrl, run.id));
+        const promise = env.RUN_POLL_QUEUE
+          ? `I'll post the result here when it's done. You can also follow it at ${page}`
+          : `If it finishes within ${DEFAULT_POLL_MAX_WAIT_MS / 1000} seconds, I'll post the result here. Otherwise see ${page}`;
         return c.json({
           response_type: 'ephemeral',
-          text: `🔍 Queued visual check \`${escapeSlackCodeSpan(run.id)}\` for \`${escapeSlackMrkdwn(decision.url)}\`. I'll post the result here when it's done.`,
+          text: `🔍 Queued visual check \`${escapeSlackCodeSpan(run.id)}\` for \`${escapeSlackCodeSpan(url)}\`. ${promise}`,
         });
       } catch (err) {
-        const message =
-          err instanceof SafeRenderTargetError
-            ? err.message
-            : err instanceof Error
-              ? err.message
-              : String(err);
+        const isUnknown = err instanceof SafeRenderTargetError && err.isTemporary;
+        if (!isUnknown && (err instanceof SafeRenderTargetError || err instanceof PermanentApiError)) {
+          return c.json({
+            response_type: 'ephemeral',
+            text: `:warning: Could not submit the run: ${escapeSlackMrkdwn(err.message)}`,
+          });
+        }
+        // No answer in time. The API may have the run already, so ask again with the same key.
+        // Nor was the address looked up, if that is what took long.
+        const lookedUp = isUnknown ? assertSafeRunUrl(address, { dnsTimeoutMs: RETRY_DNS_TIMEOUT_MS }) : Promise.resolve();
+        inBackground(
+          lookedUp.then(() => submitCloudRun({ ...submission, timeoutMs: RETRY_SUBMIT_TIMEOUT_MS })).then(
+            (run) => follow(run.id, RETRY_POLL_MAX_WAIT_MS - (isUnknown ? RETRY_DNS_TIMEOUT_MS : 0)),
+            (reason) => reply(target, buildErrorResponse(url, reason)),
+          ),
+        );
         return c.json({
           response_type: 'ephemeral',
-          text: `:warning: Could not submit the run: ${escapeSlackMrkdwn(message)}`,
+          text: `🔍 The visual check for \`${escapeSlackCodeSpan(url)}\` takes a moment to start. I'll post here how it goes, so there is no need to send the command again.`,
         });
       }
     }
@@ -452,27 +518,26 @@ export function createSlackApp() {
       return c.json({ error: 'Invalid JSON' }, 400);
     }
 
-    const followUp = buildFollowUpResponse({ ...runBody, id: runId }, stored.url);
-    const posted = stored.responseUrl
-      ? await postSlackResponse(stored.responseUrl, followUp)
-      : { ok: false };
-    if (!posted.ok && stored.channelId) {
-      const botToken = await resolveBotToken(env, stored.teamId);
-      if (botToken) {
-        await postSlackMessage(botToken, stored.channelId, followUp.blocks, followUp.text);
-      }
-    }
-    if (typeof env.SLACK_TEAMS.delete === 'function') {
-      await env.SLACK_TEAMS.delete(`run:${runId}`);
-    }
+    const followUp = buildFollowUpResponse({ ...runBody, id: runId }, stored.url, env.FRONTGUARD_API_URL);
+    await reply({ ...stored, botToken: await resolveBotToken(env, stored.teamId) }, followUp);
+    // It is delivered, whatever happens now. The entry also expires by itself.
+    await env.SLACK_TEAMS.delete?.(`run:${runId}`).catch((err: unknown) => {
+      console.error(`[slack-app] The callback of run ${runId} was not removed`, err);
+    });
     return c.json({ delivered: true });
   });
 
   // ----- OAuth install --------------------------------------------------------
-  app.get('/slack/oauth/callback', async (c) => {
+  app.get(OAUTH_PATH, async (c) => {
     const env = c.env ?? {};
     if (!env.SLACK_CLIENT_ID || !env.SLACK_CLIENT_SECRET || !env.SLACK_REDIRECT_URI) {
-      return c.json({ error: 'OAuth not configured' }, 500);
+      return answerInstall(
+        c,
+        500,
+        { error: 'OAuth not configured' },
+        'Slack is not set up here',
+        'Whoever runs this server has to set SLACK_CLIENT_ID, SLACK_CLIENT_SECRET and SLACK_REDIRECT_URI.',
+      );
     }
 
     // Handle Slack OAuth error callbacks (e.g. `?error=access_denied`) cleanly
@@ -480,12 +545,13 @@ export function createSlackApp() {
     const oauthError = c.req.query('error');
     if (oauthError) {
       deleteCookie(c, STATE_COOKIE, { path: '/' });
-      return c.json(
-        {
-          ok: false,
-          error: `Slack OAuth authorization cancelled or failed: ${oauthError}`,
-        },
+      return answerInstall(
+        c,
         400,
+        { ok: false, error: `Slack OAuth authorization cancelled or failed: ${oauthError}` },
+        'Frontguard was not added to Slack',
+        oauthError === 'access_denied' ? 'The installation was cancelled in Slack.' : `Slack answered: ${oauthError}.`,
+        RETRY,
       );
     }
 
@@ -493,7 +559,7 @@ export function createSlackApp() {
       clientId: env.SLACK_CLIENT_ID,
       clientSecret: env.SLACK_CLIENT_SECRET,
       redirectUri: env.SLACK_REDIRECT_URI,
-      scopes: (env.SLACK_SCOPES ?? 'chat:write,commands').split(','),
+      scopes: (env.SLACK_SCOPES ?? DEFAULT_SCOPES).split(','),
     };
 
     const code = c.req.query('code');
@@ -516,7 +582,14 @@ export function createSlackApp() {
     const expectedState = getCookie(c, STATE_COOKIE);
     deleteCookie(c, STATE_COOKIE, { path: '/' });
     if (!expectedState || !returnedState || !timingSafeEqual(returnedState, expectedState)) {
-      return c.json({ error: 'Invalid OAuth state' }, 403);
+      return answerInstall(
+        c,
+        403,
+        { error: 'Invalid OAuth state' },
+        'Frontguard was not added to Slack',
+        'The installation took too long or was started in another browser. Please try again.',
+        RETRY,
+      );
     }
 
     try {
@@ -535,14 +608,36 @@ export function createSlackApp() {
         });
       }
 
-      return c.json({
-        ok: true,
-        team: install.teamId,
-        teamName: install.teamName,
-        persisted: Boolean(env.SLACK_TEAMS && install.teamId),
-      });
+      const persisted = Boolean(env.SLACK_TEAMS && install.teamId);
+      const workspace = install.teamName || 'your workspace';
+      let title = `Frontguard is in ${workspace}`;
+      let message = 'Go back to Slack and type /frontguard help to see what it can do.';
+      if (!persisted) {
+        title = 'The installation was not saved';
+        message = 'This server has no KV namespace SLACK_TEAMS. Tell whoever runs it, then add Frontguard again.';
+      } else {
+        const missing = await missingForRuns(env, install.teamId!);
+        if (missing) {
+          title = `Added to ${workspace}, but it cannot check pages yet`;
+          message = `Whoever runs this server has to add ${missing}.`;
+        }
+      }
+      return answerInstall(
+        c,
+        200,
+        { ok: true, team: install.teamId, teamName: install.teamName, persisted },
+        title,
+        message,
+      );
     } catch (err) {
-      return c.json({ error: err instanceof Error ? err.message : 'OAuth exchange failed' }, 400);
+      return answerInstall(
+        c,
+        400,
+        { error: err instanceof Error ? err.message : 'OAuth exchange failed' },
+        'Frontguard was not added to Slack',
+        'Slack did not confirm the installation. Please try again.',
+        RETRY,
+      );
     }
   });
 

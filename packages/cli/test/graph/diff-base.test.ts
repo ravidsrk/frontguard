@@ -77,10 +77,10 @@ describe('getChangedFiles diff base', () => {
     expect(names(dir, { FRONTGUARD_DIFF_BASE: '-evil' })).toEqual(['feature.txt', 'pin.txt']);
   });
 
-  it('does not fall back to origin/main when the pinned diff is empty', () => {
+  it('compares with nothing else when the pinned diff is empty', () => {
     const { dir } = repo();
     const head = git(dir, ['rev-parse', 'HEAD']);
-    expect(names(dir, { FRONTGUARD_DIFF_BASE: head })).toEqual(['feature.txt']);
+    expect(names(dir, { FRONTGUARD_DIFF_BASE: head })).toEqual([]);
   });
 
   it('does not narrow to HEAD~1 when the pinned base cannot be compared', () => {

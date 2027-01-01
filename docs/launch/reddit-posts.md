@@ -1,5 +1,7 @@
 # Reddit Posts
 
+> Post this after 0.3.0 is on npm. It describes features that 0.2.2 does not have.
+
 > Each post leads with value and discloses affiliation. Engage in the comments;
 > don't drop-and-run. Space posts across 2–3 days.
 
@@ -51,7 +53,7 @@ advisory vision triage so reviewers see what moved while pixelmatch stays the
 deterministic gate.
 
 I packaged this as an open-source tool, @frontguard/cli + @frontguard/playwright
-(MIT; latest registry-verified release: 0.2.2). The Playwright integration is a
+(MIT; latest release: 0.3.0). The Playwright integration is a
 small helper call plus an explicit assertion:
 
 ```ts
@@ -80,7 +82,7 @@ Sharing an approach in case it's useful for anyone wiring visual checks into a
 Node CI pipeline. The goal was a tool that runs entirely from the command line, no
 mandatory SaaS, with results you actually trust.
 
-The flow: `npm exec --yes --package="@frontguard/cli@0.2.2" -- frontguard run --url <url>` captures screenshots with Playwright
+The flow: `npm exec --yes --package="@frontguard/cli@0.3.0" -- frontguard run --url <url>` captures screenshots with Playwright
 (with optional clock freeze, PRNG seeding, request blocking, frame stability,
 and multi-render consensus), compares deterministically with `pixelmatch` + SSIM
 fallback, and optionally sends failing diffs to a vision model (OpenAI,
@@ -90,7 +92,7 @@ pass through any server I run) for advisory `regression` / `intentional` /
 bloating `main`. It's MIT and runs locally or in your own CI with no hosted
 dependency.
 
-Packages (latest registry-verified release: 0.2.2): @frontguard/cli and
+Packages (latest release: 0.3.0): @frontguard/cli and
 @frontguard/playwright. Repo:
 https://github.com/ravidsrk/frontguard. Feedback on the CLI ergonomics and CI
 integration especially welcome — what would make this drop cleanly into your

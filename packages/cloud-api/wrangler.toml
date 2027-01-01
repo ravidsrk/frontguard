@@ -1,6 +1,6 @@
 name = "frontguard-cloud-api"
 main = "src/index.ts"
-compatibility_date = "2024-11-01"
+compatibility_date = "2026-12-01"
 compatibility_flags = ["nodejs_compat"]
 
 # Production routes — bind the worker to api.frontguard.dev.
@@ -28,7 +28,20 @@ database_id = "REPLACE_WITH_D1_DATABASE_ID"
 binding = "SCREENSHOTS"
 bucket_name = "frontguard-screenshots"
 
-# Cron trigger — drives the monitoring scheduler (Task 6.1).
+# Queue for runs. Needed for runs with a real sandbox: without it the work happens
+# in `waitUntil`, which Cloudflare ends 30 seconds after the response, and the cron
+# trigger later fails and refunds the run. Create it with
+# `wrangler queues create frontguard-runs`, then uncomment both blocks.
+# [[queues.producers]]
+# binding = "RUN_QUEUE"
+# queue = "frontguard-runs"
+#
+# [[queues.consumers]]
+# queue = "frontguard-runs"
+# max_batch_size = 1
+# max_retries = 3
+
+# Cron trigger: due monitors (Task 6.1) and runs that never finished.
 [triggers]
 crons = ["*/15 * * * *"]
 
@@ -42,6 +55,8 @@ PUBLIC_BASE_URL = "https://api.frontguard.dev"
 #   GITHUB_CLIENT_ID
 #   GITHUB_CLIENT_SECRET
 #   DAYTONA_API_KEY
+#   FRONTGUARD_CALLBACK_SECRET  (GitHub App: the same value as there. With GITHUB_APP_URL under [vars],
+#                              the address of the App's worker. Without both, checks on GitHub never end.)
 #   DASHBOARD_SESSION_SECRET  (REQUIRED in production — signs the `fg_session`
 #                              dashboard cookie. Must be a high-entropy value of
 #                              at least 32 chars, e.g.
@@ -56,3 +71,7 @@ PUBLIC_BASE_URL = "https://api.frontguard.dev"
 #   STRIPE_WEBHOOK_SECRET  (billing, Task 8.2)
 #   STRIPE_PRICE_PRO       (billing — Stripe Price id)
 #   STRIPE_PRICE_BUSINESS  (billing — Stripe Price id)
+# Optional: BILLING_SUCCESS_URL and BILLING_CANCEL_URL, where Stripe sends people after they paid
+# or went back. Default: the dashboard at PUBLIC_BASE_URL.
+# Optional, under [vars]: FRONTGUARD_MONITOR_FIXED_BASELINE = "1" compares each monitored page with the
+# screenshot somebody last accepted, or else with its oldest one. Default: or else with the last check that passed.

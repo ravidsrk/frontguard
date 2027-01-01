@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { createHmac, generateKeyPairSync } from 'node:crypto';
 import {
   verifyGitHubSignature,
@@ -115,16 +115,23 @@ describe('decidePullRequest', () => {
     for (const action of ['opened', 'synchronize', 'reopened', 'ready_for_review']) {
       const d = decidePullRequest(prEvent(action));
       expect(d.trigger).toBe(true);
-      expect(d.commitSha).toBe(VALID_SHA);
-      expect(d.owner).toBe('acme');
-      expect(d.baseRef).toBe('main');
-      expect(d.installationId).toBe(123);
+      expect(d).toMatchObject({ request: { commitSha: VALID_SHA, owner: 'acme', baseRef: 'main', installationId: 123 } });
     }
   });
   it('ignores closed/labeled', () => {
     expect(decidePullRequest(prEvent('closed')).trigger).toBe(false);
     expect(decidePullRequest(prEvent('labeled')).trigger).toBe(false);
   });
+  it('runs for a pull request within a repository that is itself a fork', () => {
+    const event = prEvent('opened');
+    // GitHub's `fork` says that the repository was made from another one, not that this pull request was.
+    event.pull_request.head.repo = { full_name: 'acme/web', fork: true };
+    event.pull_request.base.repo = { full_name: 'Acme/web' };
+    expect(decidePullRequest(event).trigger).toBe(true);
+    event.pull_request.head.repo = { fork: true };
+    expect(decidePullRequest(event).trigger).toBe(false);
+  });
+
   it('rejects fork PRs and deleted/missing head repos by default', () => {
     const fork = prEvent('opened');
     fork.pull_request.head.repo = { full_name: 'attacker/web', fork: true };
@@ -278,7 +285,7 @@ describe('GitHub App handler', () => {
       });
       const json = await res.json();
       expect(json.triggered).toBe(false);
-      expect(json.reason).toMatch(/tenant API credential/i);
+      expect(json.reason).toMatch(/no Frontguard API key is set for this installation/);
       expect(runCalled).toBe(false);
     } finally {
       globalThis.fetch = orig;
@@ -367,9 +374,10 @@ describe('GitHub App handler — installation bootstrap', () => {
       { test: (u, i) => u.includes('/contents/') && (i?.method ?? 'GET') === 'GET', res: () => new Response('no', { status: 404 }) },
       { test: (u) => u.includes('/git/ref/heads/main'), res: () => new Response(JSON.stringify({ object: { sha: 'base' } }), { status: 200 }) },
       { test: (u, i) => u.includes('/git/refs') && i?.method === 'POST', res: () => new Response('{}', { status: 201 }) },
-      { test: (u, i) => u.includes('/contents/frontguard.config.ts') && i?.method === 'PUT', res: () => new Response('{}', { status: 201 }) },
+      { test: (u, i) => u.includes('/contents/frontguard.config.json') && i?.method === 'PUT', res: () => new Response('{}', { status: 201 }) },
       // Workflow file is also planted alongside the config.
       { test: (u, i) => u.includes('/contents/') && u.includes('frontguard.yml') && i?.method === 'PUT', res: () => new Response('{}', { status: 201 }) },
+      { test: (u, i) => u.includes('/pulls?') && (i?.method ?? 'GET') === 'GET', res: () => new Response('[]') },
       {
         test: (u, i) => u.includes('/pulls') && i?.method === 'POST',
         res: () => {
@@ -406,6 +414,7 @@ describe('GitHub App handler — installation bootstrap', () => {
           ),
       },
       { test: (u) => u.includes('/contents/frontguard.config.ts'), res: () => new Response(JSON.stringify({ sha: 's', content: b64, encoding: 'base64' }), { status: 200 }) },
+      { test: (u) => u.includes('/contents/'), res: () => new Response('no', { status: 404 }) },
       { test: (u, i) => u.includes('/pulls') && i?.method === 'POST', res: () => { prOpened = true; return new Response('{}', { status: 201 }); } },
     ]);
     try {
@@ -443,21 +452,17 @@ describe('GitHub App handler — per-repo config in run trigger', () => {
     globalThis.fetch = ghRouter([
       { test: (u, i) => u.includes('/check-runs') && i?.method === 'POST', res: () => new Response(JSON.stringify({ id: 777 }), { status: 201 }) },
       {
-        test: (u) => u.includes('/contents/frontguard.config.ts'),
-        res: (u) => {
-          contentUrls.push(u);
-          return new Response('no', { status: 404 });
-        },
-      },
-      {
         test: (u) => u.includes('/contents/.github/frontguard.yml'),
         res: (u) => {
           contentUrls.push(u);
-          return new Response(JSON.stringify({ sha: 's', content: yml, encoding: 'base64' }), { status: 200 });
+          const content = u.endsWith('?ref=main') ? yml : Buffer.from('threshold: 0.9\n').toString('base64');
+          return new Response(JSON.stringify({ sha: 's', content, encoding: 'base64' }), { status: 200 });
         },
       },
+      { test: (u) => u.includes('/compare/'), res: () => new Response(JSON.stringify({ merge_base_commit: { sha: 'main' } })) },
+      { test: (u) => u.endsWith('/v1/run/validate'), res: () => new Response(JSON.stringify({ valid: true })) },
       {
-        test: (u) => u.includes('/v1/run'),
+        test: (u) => u.endsWith('/v1/run'),
         res: (_u, i) => {
           runRequestBody = JSON.parse((i!.body as string) ?? '{}');
           runAuthHeader = (i!.headers as Record<string, string>)?.Authorization;
@@ -484,11 +489,12 @@ describe('GitHub App handler — per-repo config in run trigger', () => {
       expect(json.checkRunId).toBe(777);
       expect(json.config).toBe('.github/frontguard.yml');
       expect(runAuthHeader).toBe('Bearer fg_tenant_123');
-      expect((runRequestBody!.config as { path: string }).path).toBe('.github/frontguard.yml');
+      // The API takes settings, not a file.
+      expect(runRequestBody!.threshold).toBe(0.05);
+      expect(runRequestBody).not.toHaveProperty('config');
       expect(runRequestBody!.checkRunId).toBe(777);
-      // Config MUST be read from base.ref (`main`), never head.ref (`feature`).
-      expect(contentUrls.length).toBe(2);
-      expect(contentUrls.every((u) => u.endsWith('?ref=main'))).toBe(true);
+      // Settings MUST come from base.ref (`main`). The file of the pull request is only checked.
+      expect(contentUrls.map((u) => u.split('?ref=')[1])).toEqual(['main', VALID_SHA, 'main']);
       // Preview URL was forwarded from the template, not the PR html_url.
       expect(runRequestBody!.url).toBe('https://pr-7.preview.example.com');
       // Server-side Check Run binding recorded in memory & KV.
@@ -552,6 +558,7 @@ describe('GitHub App handler — check run completion callback', () => {
           return new Response(JSON.stringify({ id: 555 }), { status: 200 });
         },
       },
+      { test: (u) => /\/commits\/\w+\/check-runs/.test(u), res: () => new Response(JSON.stringify({ check_runs: [] })) },
     ]);
     try {
       const res = await app.request(
@@ -601,7 +608,7 @@ describe('GitHub App handler — check run completion callback', () => {
     expect(wrong.status).toBe(401);
   });
 
-  it('rejects invalid owner/repo/commitSha/installationId/detailsUrl with 400', async () => {
+  it('rejects invalid owner/repo/commitSha/installationId with 400', async () => {
     const app = createGitHubApp();
     const env = { ...APP_ENV, FRONTGUARD_CALLBACK_SECRET: CALLBACK_SECRET };
     const authHeaders = { authorization: `Bearer ${CALLBACK_SECRET}` };
@@ -611,11 +618,42 @@ describe('GitHub App handler — check run completion callback', () => {
       completeBody({ repo: 'a/b' }),
       completeBody({ commitSha: 'shortsha' }),
       completeBody({ installationId: -1 }),
-      completeBody({ detailsUrl: 'http://insecure.example/report' }),
-      completeBody({ detailsUrl: 'javascript:alert(1)' }),
     ]) {
       const res = await app.request('/runs/555/complete', { method: 'POST', body: bad, headers: authHeaders }, env);
       expect(res.status, bad).toBe(400);
+    }
+  });
+
+  it.each([
+    ['http://frontguard.internal:8787/dashboard/runs/r1', true],
+    ['https://reports.example.com/r/1', true],
+    ['javascript:alert(1)', false],
+    ['https://user:pw@example.com/', false],
+    ['not a url', false],
+    [7, false],
+  ])('completes the check with the link %s only if a browser can open it', async (detailsUrl, linked) => {
+    const patch = vi.fn((_url: string, _init?: RequestInit) => new Response(JSON.stringify({ id: 555 })));
+    vi.stubGlobal('fetch', ghRouter([
+      { test: (u, i) => u.includes('/check-runs/555') && i?.method === 'PATCH', res: patch },
+      { test: (u) => /\/commits\/\w+\/check-runs/.test(u), res: () => new Response(JSON.stringify({ check_runs: [] })) },
+    ]));
+    try {
+      const res = await createGitHubApp().request(
+        '/runs/555/complete',
+        {
+          method: 'POST',
+          body: completeBody({ conclusion: 'neutral', title: 'First run, nothing to compare with yet', detailsUrl }),
+          headers: { authorization: `Bearer ${CALLBACK_SECRET}` },
+        },
+        { ...APP_ENV, FRONTGUARD_CALLBACK_SECRET: CALLBACK_SECRET },
+      );
+      // Without this answer the check would stay in progress for ever.
+      expect(await res.json()).toMatchObject({ completed: true });
+      const sent = JSON.parse(String(patch.mock.lastCall![1]!.body));
+      expect(sent.details_url).toBe(linked ? detailsUrl : undefined);
+      expect(sent.output.title).toBe('First run, nothing to compare with yet');
+    } finally {
+      vi.unstubAllGlobals();
     }
   });
 

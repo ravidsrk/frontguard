@@ -2,12 +2,13 @@
  * Shared Chromium launch arguments and pure deterministic render helpers
  * (zero Playwright runtime import so plugins/tests stay decoupled).
  *
- * By default, Chromium's OS sandbox stays enabled. Containerized environments
- * that lack unprivileged user namespaces can opt in explicitly via
- * `FRONTGUARD_CHROMIUM_NO_SANDBOX=1` (set inside our own Dockerfiles).
+ * Whether Chromium gets its OS sandbox is decided in `launch.ts`. `FRONTGUARD_CHROMIUM_NO_SANDBOX=1`, which
+ * our own Dockerfiles set, turns it off.
  *
  * @module render/chromium-args
  */
+
+import type { BrowserContext } from 'playwright';
 
 export function chromiumLaunchArgs(
   env: NodeJS.ProcessEnv = process.env,
@@ -35,12 +36,18 @@ export function resolveFreezeTimestamp(
   return null;
 }
 
+/** Keeps the pages of a browser context from loading the addresses in `blockUrls`. The crawler and the plugins use this. Capture counts them too. */
+export async function blockAddresses(context: BrowserContext, blockUrls: readonly string[]): Promise<void> {
+  if (blockUrls.length === 0) return;
+  await context.route((url) => matchesBlockedUrl(url.href, blockUrls), (route) => route.abort('blockedbyclient').catch(() => {}));
+}
+
 /**
  * Check whether a request URL matches any configured `blockUrls` pattern.
  * Supports `*` wildcards as well as case-insensitive substring matching
  * in guaranteed linear time (no regex backtracking / ReDoS).
  */
-export function matchesBlockedUrl(url: string, patterns: string[]): boolean {
+export function matchesBlockedUrl(url: string, patterns: readonly string[]): boolean {
   const lowerUrl = url.toLowerCase();
   for (const rawPattern of patterns) {
     const pattern = rawPattern.trim().toLowerCase();

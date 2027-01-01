@@ -1,5 +1,7 @@
 # X / Twitter Thread
 
+> Post this after 0.3.0 is on npm. It describes features that 0.2.2 does not have.
+
 > 8 tweets. Hook → problem → solution (3 pillars) → demo → honesty → CTA.
 > Keep each under 280 chars. Attach a real recorded clip before posting.
 
@@ -28,7 +30,7 @@ Once red "usually means nothing," the tool is dead.
 
 **3/ (why existing tools don't cut it)**
 
-Percy → starts ~$199/mo, quote-walled overages.
+Percy → starts ~$199/mo, then $0.036 per extra screenshot.
 Chromatic → great, but Storybook-centered ($179/mo).
 BackstopJS → low activity.
 Lost Pixel → archived April 2026.

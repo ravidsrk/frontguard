@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -17,7 +17,8 @@ import {
   type BaselineHistoryCommit,
   type PruneShot,
 } from '../../src/storage/prune-baselines.js';
-import { runPruneBaselines } from '../../src/cli/prune-baselines.js';
+import { warnAboutLogins } from '../../src/core/pipeline-pages.js';
+import { pluginCanAddPages, runPruneBaselines } from '../../src/cli/prune-baselines.js';
 import type { BaselineManifest, BrowserEngine } from '../../src/core/types.js';
 
 function shot(route: string, viewport: number, sha256: string): PruneShot {
@@ -383,6 +384,87 @@ describe('prune-baselines git history', () => {
     vi.unstubAllEnvs();
   });
 
+  it("removes stale shots although the person's commit hooks refuse everything", async () => {
+    const mainSha = git('rev-parse', 'HEAD');
+    await writeBaselines(mainSha, [
+      { route: '/keep', buffer: keepBytes },
+      { route: '/gone', buffer: goneV1 },
+    ]);
+    const hooks = join(repoDir, '.git', 'hooks');
+    mkdirSync(hooks, { recursive: true });
+    for (const hook of ['pre-commit', 'commit-msg']) {
+      writeFileSync(join(hooks, hook), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+    }
+    const commits = readBaselineCommits(repoDir);
+    applyBaselinePrune(repoDir, {
+      tipId: commits[0]!.id,
+      staleShots: commits[0]!.shots.filter((shot) => shot.route === '/gone'),
+      dropCommitIds: [],
+      keepCommitIdsOldestFirst: commits.map((commit) => commit.id).reverse(),
+      keptForApproval: [],
+      unreachableImageHashes: [],
+      unreachableApprovalHashes: [],
+    });
+    expect(readBaselineCommits(repoDir)[0]!.shots.map((shot) => shot.route)).toEqual(['/keep']);
+  });
+
+  it('removes a monitored page whose name has a login, and a run says why it is new', async () => {
+    const old = 'https://me:pa55@example.com/keep';
+    await writeBaselines(git('rev-parse', 'HEAD'), [{ route: '/keep', buffer: keepBytes }, { route: old, buffer: goneV2 }]);
+    const printed = vi.spyOn(console, 'error').mockImplementation(() => {});
+    warnAboutLogins({ routes: { [old]: {} } } as unknown as BaselineManifest);
+    expect(printed.mock.calls.join('\n')).toMatch(/https:\/\/\[REDACTED\]@example\.com\/keep.*prune-baselines --apply.*change the password/s);
+    warnAboutLogins({ routes: { '/keep': {}, 'https://example.com/@me': {} } } as unknown as BaselineManifest);
+    expect(printed).toHaveBeenCalledTimes(1);
+    printed.mockRestore();
+    const lines: string[] = [];
+    expect(await runPruneBaselines({ cwd: repoDir, apply: true, configPath: 'frontguard.config.json', stdout: (text) => lines.push(text) })).toBe(0);
+    expect(lines.join('\n')).not.toContain('pa55');
+    expect(readBaselineCommits(repoDir)[0]!.shots.map((shot) => shot.route)).toEqual(['/keep']);
+  });
+
+  it('keeps the baselines that monitor compares with', async () => {
+    await writeBaselines(git('rev-parse', 'HEAD'), [
+      { route: '/keep', buffer: keepBytes },
+      { route: '/gone', buffer: goneV1 },
+      { route: 'https://example.com/keep', buffer: goneV2 },
+    ]);
+    const lines: string[] = [];
+    const code = await runPruneBaselines({
+      cwd: repoDir,
+      apply: true,
+      configPath: 'frontguard.config.json',
+      stdout: (text) => lines.push(text),
+    });
+    expect(code).toBe(0);
+    expect(lines.join('\n')).toContain('Kept, because frontguard monitor compares with them:\n  https://example.com/keep');
+    expect(readBaselineCommits(repoDir)[0]!.shots.map((shot) => shot.route)).toEqual([
+      '/keep',
+      'https://example.com/keep',
+    ]);
+  });
+
+  it('keeps the other baselines when it removes stale shots from a sparse checkout', async () => {
+    const mainSha = git('rev-parse', 'HEAD');
+    await writeBaselines(mainSha, [
+      { route: '/keep', buffer: keepBytes },
+      { route: '/gone', buffer: goneV1 },
+    ]);
+    git('sparse-checkout', 'set', 'packages/a');
+    const code = await runPruneBaselines({
+      cwd: repoDir,
+      apply: true,
+      configPath: 'frontguard.config.json',
+      stdout: () => undefined,
+    });
+    expect(code).toBe(0);
+    expect(git('ls-tree', '-r', '--name-only', 'frontguard-baselines').split('\n')).toEqual([
+      'baselines/keep/1440/chromium.png',
+      'manifest.json',
+    ]);
+    expect(readBaselineCommits(repoDir)[0]!.shots.map((shot) => shot.route)).toEqual(['/keep']);
+  });
+
   it('leaves the branch untouched on a dry run, then keeps the accepted bytes after apply', async () => {
     const mainSha = git('rev-parse', 'HEAD');
     git('checkout', '-b', 'side', '--quiet');
@@ -473,6 +555,39 @@ describe('prune-baselines git history', () => {
     expect(await read.readBaseline('/gone', 1440, 'chromium')).toBeNull();
     expect(await read.textFile('/keep', 1440, 'chromium', '.json')).toBe('  {"ok":true}');
     expect(await read.readBaseline('/keep', 1440, 'chromium')).toEqual(keepBytes);
+  });
+
+  it.each([
+    ['afterDiscover', false],
+    ['beforeDiscover', false],
+    ['beforeRender', false],
+    ['afterCompare', true],
+  ])('with a plugin that has %s, removes shots that the config does not list: %s', async (hook, removes) => {
+    writeFileSync(
+      join(repoDir, 'plugin.config.mjs'),
+      `export default { baseUrl: 'http://127.0.0.1:3000', routes: ['/keep'], viewports: [1440],
+        plugins: [{ name: 'custom', ${hook}: (value) => value }] };\n`,
+    );
+    await writeBaselines(git('rev-parse', 'HEAD'), [
+      { route: '/keep', buffer: keepBytes },
+      { route: '/gone', buffer: goneV1 },
+    ]);
+    const lines: string[] = [];
+    const code = await runPruneBaselines({
+      cwd: repoDir, apply: true, configPath: 'plugin.config.mjs', stdout: (text) => lines.push(text),
+    });
+    expect(code).toBe(0);
+    expect(lines.join('\n').includes('a plugin can add pages')).toBe(!removes);
+    const storage = new GitOrphanStorage(repoDir);
+    await storage.init();
+    expect(await storage.readBaseline('/gone', 1440, 'chromium')).toEqual(removes ? null : goneV1);
+  });
+
+  it('removes them with the performance budgets, which add no pages', async () => {
+    const { createPerfBudgetPlugin } = await import('../../src/plugins/perf-budgets.js');
+    const plugin = createPerfBudgetPlugin({ budgets: {} });
+    expect(pluginCanAddPages(plugin)).toBe(false);
+    expect(pluginCanAddPages({ ...plugin, name: 'custom' })).toBe(true);
   });
 
   it('treats a missing local branch as nothing to prune', async () => {

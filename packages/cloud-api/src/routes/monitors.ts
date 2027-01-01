@@ -15,16 +15,21 @@
 
 import { Hono } from "hono";
 import { z } from "zod";
+import { readJson } from "../json-body.js";
+import { fieldErrorsOf } from "../request-schemas.js";
 import type { Bindings } from "../db/factory.js";
 import type { Store } from "../db/store.js";
-import type { Monitor } from "../db/monitors.js";
+import { hasChannel, type Monitor } from "../db/monitors.js";
 import { can } from "../db/teams.js";
+import { deleteMonitorAndRuns } from "../monitor-cleanup.js";
 import {
-  dispatchAlerts,
+  endIncidentsAfterToggle,
+  sendTestAlert,
   type AlertEnv,
   type MonitorAlert,
 } from "../alerts/index.js";
 import { getPlan, checkLimit, hasFeature } from "../billing/plans.js";
+import { whoCanMonitor } from "../billing/usage.js";
 import {
   SafeRenderTargetError,
   assertSafeRenderTarget,
@@ -34,10 +39,15 @@ import {
 import {
   MAX_ALERT_EMAILS,
   MAX_FAN_OUT,
+  MAX_MONITORS_PER_USER,
   MAX_ROUTES,
   MAX_VIEWPORTS,
+  MIN_MONITOR_INTERVAL_MINUTES,
   clampLimit,
 } from "../limits.js";
+import { assertSeparateBaselines, distinct } from "../page-selection.js";
+import { listPages, namePages } from "../run-identity.js";
+import { whyNotChecked } from "../scheduler.js";
 import { enforceRateLimit, testAlertRateLimiter } from "../rate-limit.js";
 
 type Variables = { store: Store; userId: string };
@@ -56,12 +66,12 @@ const baseShape = {
   name: z.string().min(1).max(100),
   url: z.url(),
   projectId: z.string().min(1).optional(),
-  routes: z.array(z.string().min(1)).min(1).max(MAX_ROUTES),
-  viewports: z.array(z.number().int().min(320).max(3840)).min(1).max(MAX_VIEWPORTS),
-  intervalMinutes: z.number().int().min(5).max(10_080),
+  routes: z.array(z.string().min(1)).min(1).max(MAX_ROUTES).transform(distinct),
+  viewports: z.array(z.number().int().min(320).max(3840)).min(1).max(MAX_VIEWPORTS).transform(distinct),
+  intervalMinutes: z.number().int().min(MIN_MONITOR_INTERVAL_MINUTES).max(10_080),
   alertThreshold: z.number().min(0).max(1),
   alerts: z
-    .object({
+    .strictObject({
       slack: z.url().optional(),
       email: z.array(z.email()).max(MAX_ALERT_EMAILS).optional(),
       pagerduty: z.string().min(1).optional(),
@@ -70,7 +80,7 @@ const baseShape = {
   enabled: z.boolean(),
 };
 
-const createSchema = z.object({
+export const createSchema = z.strictObject({
   ...baseShape,
   routes: baseShape.routes.default(["/"]),
   viewports: baseShape.viewports.default([1440]),
@@ -79,25 +89,40 @@ const createSchema = z.object({
   enabled: baseShape.enabled.default(true),
 });
 
-const updateSchema = z.object(baseShape).partial();
+/** A monitor for an answer, without the secrets in its address. */
+const shown = (monitor: Monitor | null): Omit<Monitor, "opens" | "changedAt" | "addressSince" | "unfinishedChecks"> | null => {
+  if (!monitor) return null;
+  const { opens: _opens, changedAt: _changedAt, addressSince: _addressSince, unfinishedChecks: _unfinishedChecks, ...rest } = monitor;
+  return rest;
+};
+
+/** With `notChecked`, because `enabled` and `lastStatus` do not tell when Frontguard does not check a monitor. */
+async function shownWithReason(store: Store, monitors: Monitor[]) {
+  const notChecked = await whyNotChecked(store, monitors);
+  return monitors.map((monitor) => ({ ...shown(monitor), ...(notChecked[monitor.id] ? { notChecked: notChecked[monitor.id] } : {}) }));
+}
+
+/** With `null`, the monitor leaves its project. */
+export const updateSchema = z.strictObject({ ...baseShape, projectId: z.string().min(1).nullable() }).partial();
 
 monitorRoutes.get("/", async (c) => {
-  const monitors = await c.get("store").listMonitors(c.get("userId"));
-  return c.json({ monitors, total: monitors.length });
+  const store = c.get("store");
+  const monitors = await store.listMonitors(c.get("userId"));
+  return c.json({ monitors: await shownWithReason(store, monitors), total: monitors.length });
 });
 
 monitorRoutes.post("/", async (c) => {
-  const parsed = createSchema.safeParse(await c.req.json().catch(() => ({})));
+  const parsed = createSchema.safeParse(await readJson(c.req));
   if (!parsed.success) {
     return c.json(
       {
         error: "Invalid monitor",
-        details: z.flattenError(parsed.error).fieldErrors,
+        details: fieldErrorsOf(parsed.error),
       },
       400,
     );
   }
-  const d = parsed.data;
+  const d = { ...parsed.data, routes: listPages(parsed.data.url, parsed.data.routes) };
   if (d.routes.length * d.viewports.length > MAX_FAN_OUT) {
     return c.json(
       {
@@ -109,6 +134,7 @@ monitorRoutes.post("/", async (c) => {
   try {
     await assertSafeRenderTarget(d.url);
     assertSafeRoutePaths(d.url, d.routes);
+    assertSeparateBaselines(namePages(d.url, d.routes).routes);
     if (d.alerts?.slack) {
       await assertSafeSlackWebhookUrl(d.alerts.slack);
     }
@@ -132,13 +158,16 @@ monitorRoutes.post("/", async (c) => {
   if (!hasFeature(plan, "productionMonitoring")) {
     return c.json(
       {
-        error: `Production monitoring is not available on the ${plan.name} plan.`,
+        error: `Production monitoring is not available on the ${plan.name} plan.${await whoCanMonitor(store, userId)}`,
         upgradeUrl: "https://frontguard.dev/pricing",
       },
       402,
     );
   }
   const existing = await store.listMonitors(userId);
+  if (existing.length >= MAX_MONITORS_PER_USER) {
+    return c.json({ error: `An account can have up to ${MAX_MONITORS_PER_USER} monitors` }, 409);
+  }
   const monitorLimit = checkLimit(plan, "monitors", existing.length, 1);
   if (!monitorLimit.allowed) {
     return c.json(
@@ -176,14 +205,15 @@ monitorRoutes.post("/", async (c) => {
     createdAt: new Date().toISOString(),
   };
   await store.createMonitor(monitor);
-  return c.json(monitor, 201);
+  return c.json(shown(await store.getMonitor(monitor.id)), 201);
 });
 
 monitorRoutes.get("/:id", async (c) => {
-  const m = await c.get("store").getMonitor(c.req.param("id"));
+  const store = c.get("store");
+  const m = await store.getMonitor(c.req.param("id"));
   if (!m || m.userId !== c.get("userId"))
     return c.json({ error: "Monitor not found" }, 404);
-  return c.json(m);
+  return c.json((await shownWithReason(store, [m]))[0]);
 });
 
 monitorRoutes.patch("/:id", async (c) => {
@@ -194,18 +224,19 @@ monitorRoutes.patch("/:id", async (c) => {
   if (!m || m.userId !== userId)
     return c.json({ error: "Monitor not found" }, 404);
 
-  const parsed = updateSchema.safeParse(await c.req.json().catch(() => ({})));
+  const parsed = updateSchema.safeParse(await readJson(c.req));
   if (!parsed.success) {
     return c.json(
       {
         error: "Invalid update",
-        details: z.flattenError(parsed.error).fieldErrors,
+        details: fieldErrorsOf(parsed.error),
       },
       400,
     );
   }
-  const nextUrl = parsed.data.url ?? m.url;
-  const nextRoutes = parsed.data.routes ?? m.routes;
+  // `/` stays `/`, so it is the page of the new address.
+  const nextUrl = parsed.data.url ?? m.opens?.url ?? m.url;
+  const nextRoutes = listPages(nextUrl, parsed.data.routes ?? m.opens?.paths ?? listPages(m.url, m.routes));
   const nextViewports = parsed.data.viewports ?? m.viewports;
   if (nextRoutes.length * nextViewports.length > MAX_FAN_OUT) {
     return c.json(
@@ -229,6 +260,7 @@ monitorRoutes.patch("/:id", async (c) => {
     }
     if (parsed.data.url || parsed.data.routes) {
       assertSafeRoutePaths(nextUrl, nextRoutes);
+      assertSeparateBaselines(namePages(nextUrl, nextRoutes).routes);
     }
     if (parsed.data.alerts?.slack) {
       await assertSafeSlackWebhookUrl(parsed.data.alerts.slack);
@@ -239,14 +271,16 @@ monitorRoutes.patch("/:id", async (c) => {
     }
     throw err;
   }
-  await store.updateMonitor(id, parsed.data);
-  return c.json(await store.getMonitor(id));
+  const pages = parsed.data.url || parsed.data.routes ? { routes: nextRoutes } : {};
+  const { projectId, ...data } = parsed.data;
+  await store.updateMonitor(id, { ...data, ...(projectId === undefined ? {} : { projectId: projectId ?? undefined }), ...pages });
+  const changed = await store.getMonitor(id);
+  if (changed && changed.enabled !== m.enabled) await endIncidentsAfterToggle(store, changed, changed.enabled);
+  return c.json(changed && (await shownWithReason(store, [changed]))[0]);
 });
 
 monitorRoutes.delete("/:id", async (c) => {
-  const deleted = await c
-    .get("store")
-    .deleteMonitor(c.req.param("id"), c.get("userId"));
+  const deleted = await deleteMonitorAndRuns(c.env, c.get("store"), c.req.param("id"), c.get("userId"));
   return c.json({ deleted });
 });
 
@@ -287,11 +321,7 @@ monitorRoutes.post("/:id/test-alert", async (c) => {
   const blocked = enforceRateLimit(c, `test-alert:${userId}`, testAlertRateLimiter);
   if (blocked) return blocked;
 
-  const hasChannel =
-    !!m.alerts?.slack ||
-    (!!m.alerts?.email && m.alerts.email.length > 0) ||
-    !!m.alerts?.pagerduty;
-  if (!hasChannel) {
+  if (!hasChannel(m)) {
     return c.json(
       { error: "No alert channels configured for this monitor" },
       400,
@@ -323,12 +353,12 @@ monitorRoutes.post("/:id/test-alert", async (c) => {
     },
   ];
   // Test alerts bypass dedup/snooze on purpose (always delivered).
-  const deliveries = await dispatchAlerts((c.env ?? {}) as AlertEnv, m, sample, fetch);
+  const deliveries = await sendTestAlert((c.env ?? {}) as AlertEnv, m, sample, fetch);
   return c.json({ sent: true, deliveries });
 });
 
 // POST /v1/monitors/:id/snooze — suppress alerts for N hours (Task 6.2).
-const snoozeSchema = z.object({
+export const snoozeSchema = z.strictObject({
   hours: z.number().min(0).max(720).default(24),
 });
 monitorRoutes.post("/:id/snooze", async (c) => {
@@ -338,26 +368,20 @@ monitorRoutes.post("/:id/snooze", async (c) => {
   if (!m || m.userId !== c.get("userId"))
     return c.json({ error: "Monitor not found" }, 404);
 
-  const parsed = snoozeSchema.safeParse(await c.req.json().catch(() => ({})));
+  const parsed = snoozeSchema.safeParse(await readJson(c.req));
   if (!parsed.success) {
     return c.json(
       {
         error: "Invalid snooze",
-        details: z.flattenError(parsed.error).fieldErrors,
+        details: fieldErrorsOf(parsed.error),
       },
       400,
     );
   }
-  const existing = await store.getAlertState(id);
   const snoozedUntil =
     parsed.data.hours === 0
       ? undefined // hours=0 clears the snooze
       : new Date(Date.now() + parsed.data.hours * 3_600_000).toISOString();
-  await store.setAlertState({
-    monitorId: id,
-    lastFingerprint: existing?.lastFingerprint,
-    lastAlertAt: existing?.lastAlertAt,
-    snoozedUntil,
-  });
+  await store.setAlertState({ monitorId: id, snoozedUntil });
   return c.json({ snoozedUntil: snoozedUntil ?? null });
 });

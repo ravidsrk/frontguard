@@ -20,9 +20,22 @@
 
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync } from 'node:fs';
-import { loadConfig } from '../core/config.js';
+import chalk from 'chalk';
+import { loadConfigFrom } from '../core/config.js';
 import { browserInstallCommand } from '../core/pipeline-errors.js';
-import type { BrowserEngine, FrontguardConfig } from '../core/types.js';
+import { comparedAddress, selectedCaptureRunner } from '../discovery/capture-runner.js';
+import { discoverRoutesFromFilesystem } from '../discovery/filesystem.js';
+import { PATTERN_ADVICE, uselessPatterns } from '../discovery/left-out.js';
+import { DivergedBaselinesError } from '../core/pipeline-errors.js';
+import { BASELINE_BRANCH, baselineBranch, elsewhereHint } from '../storage/baseline-state.js';
+import { GitOrphanStorage } from '../storage/git-orphan.js';
+import { getLogLevel, setLogLevel } from '../utils/logger.js';
+import { GIT_TIMEOUT, gitEnv } from '../utils/git.js';
+import { PROVIDER_ENV, resolveApiKey, type AIProviderName } from '../diff/ai-provider.js';
+import type { AIConfig, BrowserEngine, FrontguardConfig } from '../core/types.js';
+import { CLI_COMMAND, oneLineError, rule } from '../utils/text.js';
+import { launchBrowser, sandboxOffReason } from '../render/launch.js';
+import { redact } from '../utils/redact.js';
 
 /** Status of a single diagnostic check. */
 export type CheckStatus = 'pass' | 'fail' | 'warn';
@@ -51,7 +64,7 @@ const MIN_NODE_MAJOR = 22;
 const DEFAULT_BROWSERS: BrowserEngine[] = ['chromium'];
 
 /** Default baseline branch name (matches git-orphan storage default). */
-const DEFAULT_BASELINE_BRANCH = 'frontguard-baselines';
+const DEFAULT_BASELINE_BRANCH = BASELINE_BRANCH;
 
 // ---------------------------------------------------------------------------
 // Individual checks
@@ -114,38 +127,36 @@ export async function checkBrowsersAvailable(
   isAvailable?: (browser: BrowserEngine) => boolean,
 ): Promise<CheckResult> {
   let browserAvailable = isAvailable;
+  /** Browser folders that are there, but belong to another version of Playwright. */
+  const outdated: string[] = [];
   if (!browserAvailable) {
-    const customBrowsersPath = process.env.PLAYWRIGHT_BROWSERS_PATH;
-    if (customBrowsersPath && customBrowsersPath !== '0') {
-      if (!existsSync(customBrowsersPath)) {
-        browserAvailable = () => false;
-      } else {
-        try {
-          const entries = readdirSync(customBrowsersPath);
-          browserAvailable = (browser) =>
-            entries.some((entry) => entry.toLowerCase().startsWith(browser));
-        } catch {
-          browserAvailable = () => false;
-        }
-      }
-    } else {
-      let pw: typeof import('playwright');
-      try {
-        pw = await import('playwright');
-      } catch {
-        return {
-          name: 'Browser binaries',
-          status: 'fail',
-          message: 'cannot check browsers — Playwright is not installed',
-          fix: 'Install Playwright first: npm install playwright',
-          critical: true,
-        };
-      }
-      browserAvailable = (browser) => {
-        const execPath = pw[browser].executablePath();
-        return Boolean(execPath && existsSync(execPath));
+    let pw: typeof import('playwright');
+    try {
+      pw = await import('playwright');
+    } catch {
+      return {
+        name: 'Browser binaries',
+        status: 'fail',
+        message: 'cannot check browsers — Playwright is not installed',
+        fix: 'Install Playwright first: npm install playwright',
+        critical: true,
       };
     }
+    const customBrowsersPath = process.env.PLAYWRIGHT_BROWSERS_PATH;
+    browserAvailable = (browser) => {
+      const execPath = pw[browser].executablePath();
+      if (!execPath) return false;
+      if (!customBrowsersPath || customBrowsersPath === '0') return existsSync(execPath);
+      // Playwright starts only the revision it was made for, such as `chromium-1254`.
+      const folder = new RegExp(`[\\\\/](${browser}[^\\\\/]*-\\d+)[\\\\/]`).exec(execPath)?.[1];
+      if (!folder || !existsSync(customBrowsersPath)) return false;
+      const entries = readdirSync(customBrowsersPath);
+      const shell = folder.replace(/^chromium-/, 'chromium_headless_shell-');
+      if (entries.includes(folder) || entries.includes(shell)) return true;
+      const others = entries.filter((entry) => entry.startsWith(`${browser}-`));
+      if (others.length > 0) outdated.push(`${others.join(', ')} is there, Playwright needs ${folder}`);
+      return false;
+    };
   }
 
   const required = [...new Set(requiredBrowsers)];
@@ -169,7 +180,9 @@ export async function checkBrowsersAvailable(
   return {
     name: 'Browser binaries',
     status: 'fail',
-    message: `missing required browser binaries: ${missing.join(', ')}`,
+    message:
+      `missing required browser binaries: ${missing.join(', ')}` +
+      (outdated.length > 0 ? ` (${outdated.join('; ')})` : ''),
     fix: `Install required browsers: ${browserInstallCommand(missing)}`,
     critical: true,
   };
@@ -177,16 +190,26 @@ export async function checkBrowsersAvailable(
 
 export { checkBrowsersAvailable as checkPlaywrightBrowsers };
 
-/** Load config from a specific directory without leaving process.cwd changed. */
-async function loadConfigFrom(cwd: string): Promise<FrontguardConfig> {
-  const originalCwd = process.cwd();
-  const needsChdir = cwd !== originalCwd;
-  if (needsChdir) process.chdir(cwd);
-  try {
-    return await loadConfig();
-  } finally {
-    if (needsChdir) process.chdir(originalCwd);
+/** Says whether Chromium runs in its sandbox here. It starts either way. */
+export async function checkSandbox(): Promise<CheckResult> {
+  const name = 'Chromium sandbox';
+  if (sandboxOffReason() === undefined) {
+    try {
+      const { chromium } = await import('playwright');
+      await (await launchBrowser(chromium, 'chromium')).close();
+    } catch (err) {
+      return { name, status: 'warn', message: `Chromium does not start: ${oneLineError(err instanceof Error ? err.message : String(err))}`, critical: false };
+    }
   }
+  const reason = sandboxOffReason();
+  if (reason === undefined) return { name, status: 'pass', message: 'on', critical: false };
+  return {
+    name,
+    status: 'warn',
+    message: `off, because ${reason}`,
+    fix: 'Without it, a page that breaks out of the browser reaches this machine. Only check pages you trust.',
+    critical: false,
+  };
 }
 
 /** Return configured browsers, or schema defaults when no valid config loads. */
@@ -198,6 +221,40 @@ export async function getRequiredBrowsers(cwd: string = process.cwd()): Promise<
   }
 }
 
+/** The pages with a baseline, as a run sees them. Nothing when they cannot be read: another check says what is wrong with git. */
+async function savedPages(config: FrontguardConfig, cwd: string): Promise<string[] | undefined> {
+  const level = getLogLevel();
+  setLogLevel('error');
+  try {
+    const storage = new GitOrphanStorage(cwd, config.project ? { project: config.project } : {});
+    await storage.init();
+    const manifest = await storage.readManifest();
+    if (!manifest && (await storage.hasBaselines())) return undefined;
+    return Object.keys(manifest?.routes ?? {});
+  } catch {
+    return undefined;
+  } finally {
+    setLogLevel(level);
+  }
+}
+
+/** What is in `discover.exclude` for nothing. Only a run knows the pages that a crawl finds, and it says the same about them. */
+async function uselessExclude(config: FrontguardConfig, cwd: string): Promise<{ message: string; fix: string } | undefined> {
+  if (!config.discover?.exclude.length) return undefined;
+  if (config.routes?.length) {
+    return { message: 'discover.exclude has no effect, because the config lists its pages under routes', fix: 'Take the pages that should not be checked out of routes.' };
+  }
+  if (config.discover.startUrl) return undefined;
+  const runner = selectedCaptureRunner(config);
+  if (runner) return { message: 'discover.exclude does not leave out stories', fix: `Use ${runner}.exclude.` };
+  const files = discoverRoutesFromFilesystem(cwd)?.map(({ path }) => path);
+  if (!files?.length || uselessPatterns(files, config).length === 0) return undefined;
+  const saved = await savedPages(config, cwd);
+  const useless = saved ? uselessPatterns([...files, ...saved], config) : [];
+  if (useless.length === 0) return undefined;
+  return { message: `discover.exclude has ${useless.map((pattern) => `"${pattern}"`).join(', ')}, but no page of this project is called that`, fix: PATTERN_ADVICE };
+}
+
 /**
  * Checks that a config file is found and parseable. If no config is found
  * but the project is otherwise valid, this is advisory (not critical) since
@@ -206,10 +263,13 @@ export async function getRequiredBrowsers(cwd: string = process.cwd()): Promise<
 export async function checkConfig(cwd: string = process.cwd()): Promise<CheckResult> {
   try {
     const config = await loadConfigFrom(cwd);
+    const address = comparedAddress(config);
+    const useless = await uselessExclude(config, cwd);
+    if (useless) return { name: 'Configuration', status: 'warn', ...useless, critical: false };
     return {
       name: 'Configuration',
       status: 'pass',
-      message: `loaded config (baseUrl: ${config.baseUrl})`,
+      message: `loaded config (${address === config.baseUrl ? 'baseUrl' : 'stories'}: ${address})`,
       critical: false,
     };
   } catch (err) {
@@ -225,7 +285,7 @@ export async function checkConfig(cwd: string = process.cwd()): Promise<CheckRes
         name: 'Configuration',
         status: 'warn',
         message: 'no config file found',
-        fix: 'Run `frontguard init` to create one, or pass --url at runtime.',
+        fix: `Run ${CLI_COMMAND} init to create one, or pass --url at runtime.`,
         critical: false,
       };
     }
@@ -234,7 +294,7 @@ export async function checkConfig(cwd: string = process.cwd()): Promise<CheckRes
       name: 'Configuration',
       status: 'fail',
       message: `config file is invalid: ${message}`,
-      fix: 'Fix the config errors above, or regenerate with `frontguard init`.',
+      fix: `Fix the config errors above, or make a new one with ${CLI_COMMAND} init.`,
       critical: true,
     };
   }
@@ -244,15 +304,14 @@ export async function checkConfig(cwd: string = process.cwd()): Promise<CheckRes
  * Checks whether AI provider keys are present in the environment.
  * Advisory only — Frontguard runs pixel/SSIM diffing without AI.
  *
- * Reads the same `FRONTGUARD_OPENAI_KEY` / `FRONTGUARD_ANTHROPIC_KEY` env vars
- * the runtime consumes in `diff/ai-vision.ts`, so doctor and the run pipeline
- * never disagree about whether AI is configured.
+ * Reads the variables listed in `diff/ai-provider.ts`, which a run reads too,
+ * so doctor and a run never disagree about whether AI is configured.
  */
-export function checkAiKeys(env: NodeJS.ProcessEnv = process.env): CheckResult {
-  const present: string[] = [];
-  if (env.FRONTGUARD_OPENAI_KEY) present.push('OpenAI');
-  if (env.FRONTGUARD_ANTHROPIC_KEY) present.push('Anthropic');
-  if (env.FRONTGUARD_GEMINI_KEY || env.GEMINI_API_KEY) present.push('Gemini');
+export function checkAiKeys(env: NodeJS.ProcessEnv = process.env, ai?: Pick<AIConfig, 'provider' | 'baseUrl'>): CheckResult {
+  const names = { openai: 'OpenAI', anthropic: 'Anthropic', gemini: 'Gemini' } as const;
+  const present = (Object.keys(names) as AIProviderName[])
+    .filter((id) => env[PROVIDER_ENV[id].key] || env[PROVIDER_ENV[id].fallbackKey])
+    .map((id) => names[id]);
 
   if (present.length > 0) {
     return {
@@ -263,13 +322,25 @@ export function checkAiKeys(env: NodeJS.ProcessEnv = process.env): CheckResult {
     };
   }
 
+  if (ai && isKeyless(ai, env)) {
+    return { name: 'AI provider keys', status: 'pass', message: 'not needed, the model runs on this computer', critical: false };
+  }
+
   return {
     name: 'AI provider keys',
     status: 'warn',
     message: 'no AI keys found (AI classification disabled)',
-    fix: 'Set FRONTGUARD_OPENAI_KEY, FRONTGUARD_ANTHROPIC_KEY, or FRONTGUARD_GEMINI_KEY to enable AI analysis.',
+    fix: 'Set FRONTGUARD_OPENAI_KEY, FRONTGUARD_ANTHROPIC_KEY, or FRONTGUARD_GEMINI_KEY, and add ai with a provider to your config, to enable AI analysis.',
     critical: false,
   };
+}
+
+function isKeyless(ai: Pick<AIConfig, 'provider' | 'baseUrl'>, env: NodeJS.ProcessEnv): boolean {
+  try {
+    return resolveApiKey(ai.provider, env, ai.baseUrl) !== '';
+  } catch {
+    return false;
+  }
 }
 
 /** Runs a git command, returning trimmed stdout or null on failure. */
@@ -279,6 +350,8 @@ function git(cwd: string, args: string[]): string | null {
       cwd,
       encoding: 'utf-8',
       stdio: ['ignore', 'pipe', 'ignore'],
+      env: gitEnv(),
+      timeout: GIT_TIMEOUT,
     }).trim();
   } catch {
     return null;
@@ -307,7 +380,7 @@ export function checkGitRepo(cwd: string = process.cwd()): CheckResult {
 }
 
 /**
- * Checks whether the baseline branch exists (locally or on origin).
+ * Checks whether the baseline branch exists (locally or on the remote).
  * Advisory only — `frontguard update-baselines` creates and populates it.
  */
 export function checkBaselineBranch(
@@ -324,31 +397,27 @@ export function checkBaselineBranch(
     };
   }
 
-  const localRef = git(cwd, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`]);
-  const remoteRef = git(cwd, [
-    'rev-parse',
-    '--verify',
-    '--quiet',
-    `refs/remotes/origin/${branch}`,
-  ]);
-
-  if (localRef || remoteRef) {
-    const where = localRef ? 'local' : 'origin';
-    return {
-      name: 'Baseline branch',
-      status: 'pass',
-      message: `'${branch}' exists (${where})`,
-      critical: false,
-    };
+  const found = baselineBranch(cwd, { branch });
+  const { state, name, hasRemote, problem, note } = found;
+  const say = (status: 'pass' | 'warn', message: string, fix?: string): CheckResult => ({ name: 'Baseline branch', status, message, ...(fix ? { fix } : {}), critical: false });
+  const old = problem ? `. Could not refresh it from ${name}: ${problem}` : note ? `. ${note}` : '';
+  switch (state) {
+    case 'none':
+      return say('warn', `'${branch}' not found`, `Save the first baselines with ${CLI_COMMAND} update-baselines --confirm-baselines, then push the branch for CI.${found.elsewhere ? `\n${elsewhereHint(found, branch)}` : ''}`);
+    case 'unknown':
+      return say('warn', `it is not known whether '${branch}' exists: ${problem}`, `Check your connection and your access to ${name}.`);
+    case 'diverged':
+      return say('warn', `your '${branch}' and that of ${name} have diverged${old}`, new DivergedBaselinesError(branch, name).message.split('\n').slice(1).join('\n'));
+    case 'only-remote':
+      return say('pass', `'${branch}' exists (${name})${old}`);
+    case 'behind':
+      return say('pass', `'${branch}' exists (local, and ${name} has newer ones, which a run uses)${old}`);
+    case 'ahead':
+    case 'pruned':
+      return say('pass', `'${branch}' exists (local${hasRemote && !problem ? ', with changes that are not pushed' : ''})${old}`);
+    default:
+      return say('pass', `'${branch}' exists (local)${old}`);
   }
-
-  return {
-    name: 'Baseline branch',
-    status: 'warn',
-    message: `'${branch}' not found`,
-    fix: 'Accept the initial state with `frontguard update-baselines --confirm-baselines`, then push the branch for CI.',
-    critical: false,
-  };
 }
 
 // ---------------------------------------------------------------------------
@@ -358,26 +427,28 @@ export function checkBaselineBranch(
 /** Runs every diagnostic check and returns the collected results. */
 export async function runChecks(cwd: string = process.cwd()): Promise<CheckResult[]> {
   const requiredBrowsers = await getRequiredBrowsers(cwd);
+  const browsers = await checkBrowsersAvailable(requiredBrowsers);
   return [
     checkNodeVersion(),
     await checkPlaywrightInstalled(),
-    await checkBrowsersAvailable(requiredBrowsers),
+    browsers,
+    ...(browsers.status === 'pass' && requiredBrowsers.includes('chromium') ? [await checkSandbox()] : []),
     await checkConfig(cwd),
-    checkAiKeys(),
+    checkAiKeys(process.env, await loadConfigFrom(cwd).then((config) => config.ai, () => undefined)),
     checkGitRepo(cwd),
     checkBaselineBranch(cwd),
   ];
 }
 
-/** Maps a check status to its display icon. */
+/** The marks that `run` prints too. */
 function statusIcon(status: CheckStatus): string {
   switch (status) {
     case 'pass':
-      return '✅';
+      return chalk.green('✓');
     case 'warn':
-      return '🟡';
+      return chalk.yellow('⚠');
     case 'fail':
-      return '❌';
+      return chalk.red('✘');
   }
 }
 
@@ -391,16 +462,16 @@ export function formatReport(results: CheckResult[]): string {
   const lines: string[] = [];
   lines.push('');
   lines.push('Frontguard Doctor');
-  lines.push('─'.repeat(60));
+  lines.push(rule());
 
   for (const r of results) {
     lines.push(`${statusIcon(r.status)} ${r.name}: ${r.message}`);
     if (r.status !== 'pass' && r.fix) {
-      lines.push(`   → ${r.fix}`);
+      lines.push(`   → ${r.fix.replaceAll('\n', '\n     ')}`);
     }
   }
 
-  lines.push('─'.repeat(60));
+  lines.push(rule());
 
   const criticalFailures = results.filter((r) => r.critical && r.status === 'fail');
   const warnings = results.filter((r) => r.status === 'warn');
@@ -408,12 +479,12 @@ export function formatReport(results: CheckResult[]): string {
   if (criticalFailures.length === 0) {
     lines.push(
       warnings.length > 0
-        ? `✅ All critical checks passed (${warnings.length} advisory warning(s)).`
-        : '✅ All checks passed. You are ready to run Frontguard.',
+        ? `${statusIcon('pass')} All critical checks passed (${warnings.length} advisory warning(s)).`
+        : `${statusIcon('pass')} All checks passed. You are ready to run Frontguard.`,
     );
   } else {
     lines.push(
-      `❌ ${criticalFailures.length} critical check(s) failed. Fix the issues above and re-run \`frontguard doctor\`.`,
+      `${statusIcon('fail')} ${criticalFailures.length} critical check(s) failed. Fix the issues above and run ${CLI_COMMAND} doctor again.`,
     );
   }
   lines.push('');
@@ -431,7 +502,7 @@ export function formatReport(results: CheckResult[]): string {
 export async function runDoctor(cwd: string = process.cwd()): Promise<number> {
   const results = await runChecks(cwd);
   // Doctor output is the primary product of the command — write to stdout.
-  process.stdout.write(formatReport(results) + '\n');
+  process.stdout.write(redact(formatReport(results)) + '\n');
 
   const hasCriticalFailure = results.some((r) => r.critical && r.status === 'fail');
   return hasCriticalFailure ? 1 : 0;

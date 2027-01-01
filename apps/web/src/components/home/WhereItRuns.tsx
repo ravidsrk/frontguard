@@ -1,7 +1,7 @@
 import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { NPM_IS_BEHIND, PUBLISHED_VERSION, SITE_VERSION } from '../../lib/release'
-import { CodeBlock } from '../Code'
+import { CodeBlock, Unsplit } from '../Code'
 
 type Place = {
   id: string
@@ -42,7 +42,7 @@ $ npx -p @frontguard/cli frontguard doctor`,
     text: (
       <>
         <p>
-          <code>init --ci</code> writes a workflow that checks every pull request and uploads the
+          <code><Unsplit text="init --ci" /></code> writes a workflow that checks every pull request and uploads the
           report. It compares with your baselines and never changes them.
         </p>
         <p>
@@ -55,14 +55,12 @@ $ npx -p @frontguard/cli frontguard doctor`,
     docLabel: 'Set up GitHub Actions',
     file: '.github/workflows/frontguard.yml',
     note: 'Shortened',
-    code: `on:
-  pull_request:
-    branches: [main]
+    code: `on: pull_request
 
 steps:${NPM_IS_BEHIND ? '\n  - run: git fetch origin frontguard-baselines:frontguard-baselines' : ''}
   - run: npm run dev &
   - run: npx -p @frontguard/cli frontguard run
-  - uses: actions/upload-artifact@v4
+  - uses: actions/upload-artifact@v7
     if: always()
     with:
       name: frontguard-report
@@ -74,7 +72,7 @@ steps:${NPM_IS_BEHIND ? '\n  - run: git fetch origin frontguard-baselines:frontg
     text: (
       <p>
         Already have Playwright tests? Compare the page in the middle of one, after the sign-in or
-        the five clicks it takes to get there. Baselines are saved next to your tests.
+        the five clicks it takes to get there. You commit the baselines with your code.
       </p>
     ),
     doc: 'playwright/setup',
@@ -143,7 +141,7 @@ export function WhereItRuns() {
   }
 
   return (
-    <section className="fg-section">
+    <section className="fg-section fg-section-sheet">
       <div className="fg-shell">
         <h2>Run it where you already work</h2>
         <div className="fg-tabs" role="tablist" aria-label="Where to run Frontguard" onKeyDown={onKeyDown}>
@@ -176,7 +174,7 @@ export function WhereItRuns() {
           >
             <div className="fg-place-text">
               {place.text}
-              <Link to="/docs/$" params={{ _splat: place.doc }} className="fg-link">
+              <Link to="/docs/$" params={{ _splat: place.doc }} className="fg-link fg-link-alone">
                 {place.docLabel}
               </Link>
             </div>

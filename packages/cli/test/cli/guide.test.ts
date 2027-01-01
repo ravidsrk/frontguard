@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import { describe, it, expect, vi } from 'vitest';
 import {
   GUIDE_TOPICS,
@@ -5,6 +6,8 @@ import {
   formatGuideIndex,
 } from '../../src/cli/guide.js';
 import { main, buildConfig } from '../../src/cli/index.js';
+import { createTempDir, writeFiles } from '../fixtures/helpers.js';
+import { logger } from '../../src/utils/logger.js';
 
 describe('CLI guide command & topics', () => {
   it('exposes all 5 canonical guide topics', () => {
@@ -82,6 +85,19 @@ describe('buildConfig CLI flags for stability, redaction, and colorScheme', () =
     expect(config.colorScheme).toBe('dark');
   });
 
+  // R-1090
+  it('says that --color-scheme changes nothing where the modes of the config set one', async () => {
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {});
+    const { dir, cleanup } = createTempDir();
+    writeFiles(dir, { 'modes.json': '{"baseUrl":"http://localhost:3000","modes":{"day":{"colorScheme":"light"}}}', 'other.json': '{"baseUrl":"http://localhost:3000","modes":{"contrast":{"contrast":"more"}}}' });
+    await buildConfig({ colorScheme: 'dark', config: join(dir, 'other.json') });
+    expect(warn).not.toHaveBeenCalled();
+    await buildConfig({ colorScheme: 'dark', config: join(dir, 'modes.json') });
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('--color-scheme dark changes nothing'));
+    warn.mockRestore();
+    cleanup();
+  });
+
   it('requests every route without turning off capture stabilization', async () => {
     const enabled = await buildConfig({ url: 'http://localhost:3000' });
     const allRoutes = await buildConfig({ url: 'http://localhost:3000', allRoutes: true });
@@ -89,5 +105,31 @@ describe('buildConfig CLI flags for stability, redaction, and colorScheme', () =
     expect(enabled.includeAllRoutes).toBeUndefined();
     expect(allRoutes.smartRender).toBe(true);
     expect(allRoutes.includeAllRoutes).toBe(true);
+  });
+
+  it('says that fixes need a model in the config', async () => {
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {});
+    const { dir, cleanup } = createTempDir();
+    writeFiles(dir, { 'none.json': '{"baseUrl":"http://localhost:3000"}', 'ai.json': '{"baseUrl":"http://localhost:3000","ai":{"provider":"openai"}}' });
+    const said = async (name: string) => {
+      warn.mockClear();
+      await buildConfig({ url: 'http://localhost:3000', verifyFixes: true, config: join(dir, name) });
+      return warn.mock.calls.flat().join(' ');
+    };
+    expect(await said('none.json')).toContain('No fixes: they need a model');
+    expect(await said('ai.json')).not.toContain('No fixes');
+    writeFiles(dir, { 'set.json': '{"baseUrl":"http://localhost:3000","generateFixes":true}' });
+    warn.mockClear();
+    await buildConfig({ config: join(dir, 'set.json') });
+    expect(warn).not.toHaveBeenCalled();
+    await buildConfig({ config: join(dir, 'set.json'), isRun: true });
+    expect(warn.mock.calls.flat().join(' ')).toContain('No fixes: they need a model');
+    warn.mockRestore();
+    cleanup();
+  });
+
+  it('skips pages only when --only-changed asks for it', async () => {
+    expect((await buildConfig({ url: 'http://localhost:3000' })).onlyChanged ?? false).toBe(false);
+    expect((await buildConfig({ url: 'http://localhost:3000', onlyChanged: true })).onlyChanged).toBe(true);
   });
 });

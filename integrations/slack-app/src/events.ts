@@ -1,5 +1,6 @@
+import { withoutSecretParams } from '@frontguard/cloud-api/redact';
 import { canonicalizeRunUrl } from './runs.js';
-import { escapeSlackMrkdwn } from './slack-api.js';
+import { escapeSlackCodeSpan } from './slack-api.js';
 
 /**
  * Pure decisioning for Slack Events API envelopes and slash commands.
@@ -16,13 +17,14 @@ export interface SlackEnvelope {
   challenge?: string;
   team_id?: string;
   event_id?: string;
+  event_time?: number;
   event?: { type: string; text?: string; channel?: string; user?: string };
 }
 
 /** The decision for an incoming events request. */
 export type EnvelopeDecision =
   | { kind: 'url_verification'; challenge: string }
-  | { kind: 'event'; eventType: string; eventId?: string; teamId?: string; channel?: string }
+  | { kind: 'event'; eventType: string; eventId?: string; time?: number; teamId?: string; channel?: string }
   | { kind: 'ignore'; reason: string };
 
 /**
@@ -44,6 +46,7 @@ export function parseSlackEnvelope(body: unknown): EnvelopeDecision {
       kind: 'event',
       eventType: env.event.type,
       eventId: typeof env.event_id === 'string' ? env.event_id : undefined,
+      time: typeof env.event_time === 'number' ? env.event_time : undefined,
       teamId: env.team_id,
       channel: env.event.channel,
     };
@@ -60,6 +63,8 @@ export interface SlackCommand {
   channelId: string;
   responseUrl: string;
   teamId: string;
+  /** Different for every command. */
+  triggerId?: string;
 }
 
 /** Parses a slash-command form body. */
@@ -71,6 +76,7 @@ export function parseSlashCommand(form: URLSearchParams): SlackCommand {
     channelId: form.get('channel_id') ?? '',
     responseUrl: form.get('response_url') ?? '',
     teamId: form.get('team_id') ?? '',
+    triggerId: form.get('trigger_id') || undefined,
   };
 }
 
@@ -125,9 +131,10 @@ export function decideCommand(cmd: SlackCommand): CommandDecision {
     }
     const canonical = canonicalizeRunUrl(cleaned);
     if (!canonical) {
+      const { username, password } = new URL(cleaned);
       return {
         kind: 'status_invalid',
-        reason: 'That URL targets a private or internal address and cannot be checked',
+        reason: username || password ? 'That URL has a user name or password in it, so it cannot be checked' : 'That URL targets a private or internal address and cannot be checked',
       };
     }
     return { kind: 'status', url: canonical };
@@ -138,11 +145,11 @@ export function decideCommand(cmd: SlackCommand): CommandDecision {
 
 /**
  * Slack wraps URLs in `<https://…|label>` when it auto-links text inside
- * slash-command bodies. Strip the wrapper so the cloud-api receives the raw URL.
+ * slash-command bodies, and writes `&` as `&amp;`. The cloud-api receives the raw URL.
  */
 export function cleanSlackLink(raw: string): string {
   const m = raw.match(/^<([^|>]+)(?:\|[^>]*)?>$/);
-  return (m ? m[1] : raw).trim();
+  return (m ? m[1] : raw).replaceAll('&amp;', '&').trim();
 }
 
 /** Help text reused by the immediate ack and by `status_invalid`. */
@@ -163,7 +170,7 @@ export function buildCommandResponse(cmd: SlackCommand): unknown {
   if (decision.kind === 'status') {
     return {
       response_type: 'ephemeral',
-      text: `🔍 Queued a visual check for \`${escapeSlackMrkdwn(decision.url)}\`. I'll post the result here when it's done.`,
+      text: `🔍 Queued a visual check for \`${escapeSlackCodeSpan(withoutSecretParams(decision.url))}\`.`,
     };
   }
   if (decision.kind === 'status_invalid') {

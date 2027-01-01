@@ -52,7 +52,7 @@ import {
 } from '../../src/plugins/perf-budgets.js';
 import { runExitCode } from '../../src/cli/exit-code.js';
 import { createMonitorPlugin, resolveMonitorUrls } from '../../src/plugins/monitor.js';
-import { parseImports, unresolvedRelativeImports, buildDependencyGraph } from '../../src/graph/parser.js';
+import { parseImports, unresolvedImports, buildDependencyGraph } from '../../src/graph/parser.js';
 import { incompleteAnalysisReason } from '../../src/graph/resolver.js';
 import { discoverRoutesFromFilesystem } from '../../src/discovery/filesystem.js';
 import { resolveStoryFrontguardParameters } from '../../src/discovery/storybook-parameters.js';
@@ -670,7 +670,7 @@ describe('#408: diff invariants, PNG bounds, perf budgets, smartFilter aliases/b
       expect(graph.get(pagePath)?.has(join(dir, 'src/components/index.ts'))).toBe(true);
       expect(graph.get(join(dir, 'src/components/index.ts'))?.has(join(dir, 'src/components/Button.tsx'))).toBe(true);
 
-      const missing = unresolvedRelativeImports(join(dir, 'src/broken.tsx'), dir);
+      const missing = unresolvedImports(join(dir, 'src/broken.tsx'), dir);
       expect(missing).toContain('@/does-not-exist');
       const reason = incompleteAnalysisReason({
         changedFiles: [join(dir, 'src/broken.tsx')],
@@ -727,14 +727,30 @@ describe('#408: diff invariants, PNG bounds, perf budgets, smartFilter aliases/b
     expect(cfg.explicitBaseUrl).toBe(true);
     await expect(
       buildConfig({ url: 'http://localhost:3000', browsers: 'chromium,<script>alert(1)</script>' }),
-    ).rejects.toThrow(/Invalid Frontguard config/);
+    ).rejects.toThrow(/Invalid --browsers value/);
   });
 });
 
 describe('#409: CSS sanitizer, PR comment authorship & escaping, console ANSI stripping, HTML/JSON safety', () => {
   it('blocks malicious and hiding CSS patches while accepting safe layout fixes', () => {
     expect(validateCssPatch('.card { overflow: hidden; padding: 8px; }').safe).toBe(true);
+    // The forbidden words are normal inside longer names and in class names.
+    for (const fine of [
+      '.a { overscroll-behavior: none; }',
+      'html { scroll-behavior: auto; transition-behavior: normal; }',
+      '.data:hover { color: red; }',
+      '.behavior:focus { color: red; }',
+      '.a { color: red; &:hover { color: blue; } padding: 4px }',
+      '@layer fixes { @media (min-width: 40em) { .a { gap: 4px; } } }',
+    ]) {
+      expect(validateCssPatch(fine), fine).toEqual({ safe: true });
+    }
     for (const bad of [
+      '.a { behavior: none; }',
+      '.a { BEHAVIOR : none; }',
+      '.a { -moz-binding: none; }',
+      '.a { background: data:text/css,x; }',
+      '.a { .b { color: red } background: data:text/css,x }',
       '@import "https://evil.test/x.css";',
       '.a { background: url(https://evil.test/leak); }',
       '.a { background: \\75 rl(https://evil.test/leak); }',
@@ -747,6 +763,10 @@ describe('#409: CSS sanitizer, PR comment authorship & escaping, console ANSI st
       '.a { font-size: 0px; }',
       '.a { transform: scale(0); }',
       '.a { color: red; ',
+      '.a { .b { color: red } display: none; }',
+      '.a { display: none; .b { color: red } }',
+      '@media (min-width: 1px) { .a { .b { color: red } opacity: 0 } }',
+      '.a { color: \\"; display: none; x: \\" }',
     ]) {
       expect(validateCssPatch(bad).safe, `expected unsafe: ${bad}`).toBe(false);
       expect(() => assertSafeCssPatch(bad)).toThrow(/Unsafe CSS patch rejected/);

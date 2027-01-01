@@ -5,16 +5,17 @@
  * features are used and prioritise work. Telemetry is:
  *
  * - **Anonymous** — no URLs, file paths, config contents, or user identity.
- * - **Opt-in** — disabled by default until a hosted collector is live. Enable
- *   with `FRONTGUARD_TELEMETRY=1`, `telemetry: true` in config, or opt out via
- *   `--no-telemetry`, `FRONTGUARD_TELEMETRY=0`, `DO_NOT_TRACK=1`.
+ * - **Opt-in** — disabled by default. Enable with `FRONTGUARD_TELEMETRY=1` or
+ *   `telemetry: true` in config, or opt out via `--no-telemetry`,
+ *   `FRONTGUARD_TELEMETRY=0`, `DO_NOT_TRACK=1`.
+ * - **Sent only to you** — we run no collector. Without
+ *   `FRONTGUARD_TELEMETRY_ENDPOINT` nothing is sent, also after opting in.
  * - **Bounded** — waits at most 1.5 seconds and never fails the CLI.
  *
  * @module utils/telemetry
  */
 
-/** Default ingestion endpoint (a simple collector). Override with env. */
-const DEFAULT_ENDPOINT = 'https://telemetry.frontguard.dev/v1/events';
+import { reachableUrl } from './docker-host.js';
 
 /** Network timeout for the fire-and-forget send. */
 const SEND_TIMEOUT_MS = 1500;
@@ -44,7 +45,7 @@ export interface TelemetryEvent {
 /**
  * Determines whether telemetry is enabled.
  *
- * Disabled by default (hosted collector not live). Enabled when:
+ * Disabled by default. Enabled when:
  * - `FRONTGUARD_TELEMETRY` is `1`/`true`/`on`/`yes`
  * - `configEnabled` is explicitly `true`
  *
@@ -93,6 +94,7 @@ export function detectCI(env: NodeJS.ProcessEnv = process.env): string {
 
 /**
  * Sends a telemetry event with a 1.5-second deadline and never throws.
+ * Does nothing without an endpoint, because there is no default collector.
  *
  * @param event - The event to send.
  * @param opts  - Enable/endpoint overrides (used by tests).
@@ -110,7 +112,8 @@ export async function sendTelemetry(
   const enabled = opts?.enabled ?? isTelemetryEnabled({ env });
   if (!enabled) return;
 
-  const endpoint = opts?.endpoint ?? env.FRONTGUARD_TELEMETRY_ENDPOINT ?? DEFAULT_ENDPOINT;
+  const endpoint = opts?.endpoint ?? env.FRONTGUARD_TELEMETRY_ENDPOINT?.trim();
+  if (!endpoint) return;
   const doFetch = opts?.fetchImpl ?? globalThis.fetch;
   if (typeof doFetch !== 'function') return; // No fetch available — skip silently.
 
@@ -123,7 +126,7 @@ export async function sendTelemetry(
   try {
     const ct = new AbortController();
     const timer = setTimeout(() => ct.abort(), SEND_TIMEOUT_MS);
-    await doFetch(endpoint, {
+    await doFetch(reachableUrl(endpoint, env), {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(payload),

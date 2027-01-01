@@ -35,12 +35,11 @@ export function createNodeSqliteD1(): { db: D1Database; raw: DatabaseSync } {
   }
   const raw = new DatabaseSyncCtor(':memory:');
 
-  const prepare = (query: string): NodeStatement => {
-    let bound: unknown[] = [];
+  // Like D1, `bind` leaves the statement as it is and gives a new one.
+  const prepare = (query: string, bound: unknown[] = []): NodeStatement => {
     const stmt: NodeStatement = {
       bind(...values: unknown[]) {
-        bound = values;
-        return stmt;
+        return prepare(query, values);
       },
       async first<T>() {
         const row = raw.prepare(query).get(...bound);

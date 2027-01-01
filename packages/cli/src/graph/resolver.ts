@@ -2,24 +2,37 @@
  * Route-to-file resolver and change-impact analysis for Frontguard.
  *
  * Maps routes to their source file entry points across multiple frameworks
- * (Next.js, Remix, SvelteKit, Nuxt), detects changed files via Git, and
+ * (Next.js, Remix, SvelteKit, Nuxt, Astro), detects changed files via Git, and
  * determines which routes are affected by a set of file changes using
  * transitive dependency analysis.
  *
  * @module graph/resolver
  */
 
-import { existsSync } from 'node:fs';
-import { join, resolve, basename, extname, sep } from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import { join, resolve, relative, basename, extname, sep } from 'node:path';
+import { gitLines } from '../utils/git.js';
 import { logger } from '../utils/logger.js';
+import { baseFolder, isInFolder } from '../discovery/story-url.js';
 import type { Route } from '../core/types.js';
 import {
   DEPENDENCY_GRAPH_FILE_CAP,
   DependencyGraph,
-  unresolvedRelativeImports,
+  MARKDOWN_RE,
+  PREPROCESSED_STYLE_RE,
+  unresolvedImports,
 } from './parser.js';
-import { pinnedDiffBase } from './diff-base.js';
+import { type Framework, nuxtFolders } from './app.js';
+import { isHarmless } from './harmless.js';
+import { pinnedDiffBase, pushedFromCommit } from './diff-base.js';
+import {
+  FolderReader,
+  nextAppFiles,
+  pageFiles,
+  remixFiles,
+  routeSegments,
+  svelteKitFiles,
+} from './route-files.js';
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -35,7 +48,10 @@ const GLOBAL_IMPACT_PATTERNS = [
   'package-lock.json',
   'yarn.lock',
   'pnpm-lock.yaml',
+  'npm-shrinkwrap.json',
+  'bun.lock',
   'bun.lockb',
+  'deno.lock',
   'next.config.js',
   'next.config.mjs',
   'next.config.ts',
@@ -80,6 +96,15 @@ const px = ['.tsx', '.jsx', '.ts', '.js', '.vue', '.svelte'];
 // ---------------------------------------------------------------------------
 
 type FrameworkType = 'nextjs-app' | 'nextjs-pages' | 'remix' | 'sveltekit' | 'nuxt' | 'generic';
+
+/** Astro names its pages the way the Pages Router does. */
+const ROUTE_RULES: Record<Framework, FrameworkType[]> = {
+  next: ['nextjs-app', 'nextjs-pages'],
+  nuxt: ['nuxt'],
+  sveltekit: ['sveltekit'],
+  astro: ['nextjs-pages'],
+  remix: ['remix'],
+};
 
 /**
  * Detects the frontend framework in use by checking for characteristic
@@ -134,187 +159,99 @@ function detectFramework(proj: string): FrameworkType[] {
 // Route → File Mapping
 // ---------------------------------------------------------------------------
 
-/**
- * Converts a route path to potential file system paths for different frameworks.
- */
-function getRouteCandidates(rpath: string, proj: string): string[] {
-  const ks: string[] = [];
-  const norm = rpath === '/' ? '' : rpath.replace(/^\//, '');
-  const frameworks = detectFramework(proj);
+/** The files of `names` in `dir`, with any of the route extensions. */
+function withExtensions(dir: string, ...names: string[]): string[] {
+  return names.flatMap((name) => px.map((ext) => join(dir, `${name}${ext}`)));
+}
+
+/** The page behind a route and the files around it, for every framework that has one. */
+function getRouteFiles(rpath: string, proj: string, reader: FolderReader, frameworks: FrameworkType[]): string[] {
+  const segments = routeSegments(rpath);
+  const files: string[] = [];
+  /** Adds the page, and what wraps every page. Without a page the route stays unknown. */
+  const add = (page: string[], ...shared: string[]): void => {
+    if (page.length > 0) files.push(...page, ...shared);
+  };
 
   for (const framework of frameworks) {
     switch (framework) {
-      case 'nextjs-app': {
-        const appDirs = [
-          join(proj, 'app'),
-          join(proj, 'src', 'app'),
-        ];
+      case 'nextjs-app':
+        for (const dir of ['app', 'src/app']) add(nextAppFiles(reader, join(proj, dir), segments));
+        break;
 
-        for (const appDir of appDirs) {
-          if (!existsSync(appDir)) continue;
-          const routeDir = norm ? join(appDir, norm) : appDir;
-
-          for (const ext of px) {
-            ks.push(join(routeDir, `page${ext}`));
-          }
-          for (const ext of px) {
-            ks.push(join(routeDir, `layout${ext}`));
-          }
-          // Root layout affects all routes
-          for (const ext of px) {
-            ks.push(join(appDir, `layout${ext}`));
-          }
+      case 'nextjs-pages':
+        for (const dir of ['pages', 'src/pages']) {
+          const pagesDir = join(proj, dir);
+          add(pageFiles(reader, pagesDir, segments), ...withExtensions(pagesDir, '_app', '_document'));
         }
         break;
-      }
 
-      case 'nextjs-pages': {
-        const pagesDirs = [
-          join(proj, 'pages'),
-          join(proj, 'src', 'pages'),
-        ];
+      case 'remix':
+        add(
+          remixFiles(reader, join(proj, 'app', 'routes'), segments),
+          ...withExtensions(join(proj, 'app'), 'root'),
+        );
+        break;
 
-        for (const pagesDir of pagesDirs) {
-          if (!existsSync(pagesDir)) continue;
+      case 'sveltekit':
+        add(svelteKitFiles(reader, join(proj, 'src', 'routes'), segments));
+        break;
 
-          if (norm === '') {
-            for (const ext of px) {
-              ks.push(join(pagesDir, `index${ext}`));
-            }
-          } else {
-            for (const ext of px) {
-              ks.push(join(pagesDir, `${norm}${ext}`));
-            }
-            for (const ext of px) {
-              ks.push(join(pagesDir, norm, `index${ext}`));
-            }
-          }
-          // _app and _document affect all routes
-          for (const ext of px) {
-            ks.push(join(pagesDir, `_app${ext}`));
-            ks.push(join(pagesDir, `_document${ext}`));
-          }
+      case 'nuxt':
+        for (const dir of nuxtFolders(proj)) {
+          add(pageFiles(reader, join(proj, dir, 'pages'), segments));
+        }
+        // A page picks its layout by name, so any of them may be the one.
+        for (const dir of files.length > 0 ? nuxtFolders(proj) : []) {
+          const layouts = join(proj, dir, 'layouts');
+          files.push(
+            ...reader.read(layouts).files.map((file) => join(layouts, file)),
+            join(proj, dir, 'app.vue'),
+            join(proj, dir, 'error.vue'),
+          );
         }
         break;
-      }
 
-      case 'remix': {
-        const routesDir = join(proj, 'app', 'routes');
-        if (!existsSync(routesDir)) break;
-
-        if (norm === '') {
-          for (const ext of px) {
-            ks.push(join(routesDir, `_index${ext}`));
-          }
-        } else {
-          // Remix flat routes: /checkout/summary → checkout.summary
-          const flatRoute = norm.replace(/\//g, '.');
-          for (const ext of px) {
-            ks.push(join(routesDir, `${flatRoute}${ext}`));
-            ks.push(join(routesDir, `${flatRoute}._index${ext}`));
-            ks.push(join(routesDir, `${norm}${ext}`));
-          }
-        }
-        // Root layout
-        for (const ext of px) {
-          ks.push(join(proj, 'app', `root${ext}`));
-        }
-        break;
-      }
-
-      case 'sveltekit': {
-        const routesDir = join(proj, 'src', 'routes');
-        if (!existsSync(routesDir)) break;
-        const routeDir = norm ? join(routesDir, norm) : routesDir;
-
-        ks.push(join(routeDir, '+page.svelte'));
-        ks.push(join(routeDir, '+page.ts'));
-        ks.push(join(routeDir, '+page.js'));
-        ks.push(join(routeDir, '+page.server.ts'));
-        ks.push(join(routeDir, '+page.server.js'));
-        ks.push(join(routeDir, '+layout.svelte'));
-        // Root layout
-        ks.push(join(routesDir, '+layout.svelte'));
-        break;
-      }
-
-      case 'nuxt': {
-        const pagesDir = join(proj, 'pages');
-        if (!existsSync(pagesDir)) break;
-
-        if (norm === '') {
-          ks.push(join(pagesDir, 'index.vue'));
-        } else {
-          ks.push(join(pagesDir, `${norm}.vue`));
-          ks.push(join(pagesDir, norm, 'index.vue'));
-        }
-
-        // Layouts
-        const layoutsDir = join(proj, 'layouts');
-        if (existsSync(layoutsDir)) {
-          ks.push(join(layoutsDir, 'default.vue'));
-        }
-        ks.push(join(proj, 'app.vue'));
-        break;
-      }
-
-      case 'generic':
-      default: {
-        const dirs = [
-          join(proj, 'src', 'pages'),
-          join(proj, 'src', 'views'),
-          join(proj, 'src', 'routes'),
-          join(proj, 'pages'),
-          join(proj, 'views'),
-        ];
-
-        for (const dir of dirs) {
-          if (!existsSync(dir)) continue;
-          if (norm === '') {
-            for (const ext of px) {
-              ks.push(join(dir, `index${ext}`));
-            }
-          } else {
-            for (const ext of px) {
-              ks.push(join(dir, `${norm}${ext}`));
-            }
-            for (const ext of px) {
-              ks.push(join(dir, norm, `index${ext}`));
-            }
-          }
-        }
-        break;
-      }
+      default:
+        for (const dir of ['src/views', 'views']) add(pageFiles(reader, join(proj, dir), segments));
     }
   }
 
-  return ks;
+  return files;
 }
 
 /**
  * Maps each route to its entry file(s) on disk.
  *
- * For each route, tries framework-specific file path conventions and
- * returns only the paths that actually exist. Routes with no matching
- * files will have an empty array (meaning they'll always be included
- * in the affected set as a safety fallback).
+ * For each route, finds the page by the framework's own naming rules, together
+ * with the layouts around it. A route whose page is not found has an empty array,
+ * even when a layout exists, and is then always included as a safety fallback.
  *
  * @param routes     - Routes to map
  * @param projectDir - Project root directory
+ * @param baseUrl    - Address of the app. Its path is often a setting and not a folder in the project
+ * @param framework - What makes the pages. Without it, the folders of the project tell
  * @returns Map from route path to array of existing entry file paths
  */
 export function mapRoutesToFiles(
   routes: Route[],
   proj: string,
+  baseUrl = 'http://localhost',
+  framework?: Framework,
 ): Map<string, string[]> {
+  const folder = baseFolder(baseUrl);
   const routeFileMap = new Map<string, string[]>();
-  const frameworks = detectFramework(proj);
+  const frameworks = framework ? ROUTE_RULES[framework] : detectFramework(proj);
 
   logger.debug(`Detected framework(s): ${frameworks.join(', ')}`);
+  const reader = new FolderReader();
 
   for (const route of routes) {
-    const ks = getRouteCandidates(route.path, proj);
-    const existing = ks.filter((c) => existsSync(c));
+    // `/shop/cart` can be `app/cart`, with a base path in the settings, or `app/shop/cart`.
+    const within = isInFolder(route.path, folder) ? route.path.slice(folder.length) : route.path;
+    const existing = [...new Set([within, folder + within, route.path])]
+      .flatMap((path) => getRouteFiles(path.replaceAll('%20', ' '), proj, reader, frameworks))
+      .filter((c) => existsSync(c));
     const unique = [...new Set(existing)];
 
     routeFileMap.set(route.path, unique);
@@ -333,53 +270,11 @@ export function mapRoutesToFiles(
 // Git Change Detection
 // ---------------------------------------------------------------------------
 
-/**
- * Executes a git command and returns stdout lines, or empty array on failure.
- *
- * Takes argv rather than a command string and uses execFileSync, so no shell is
- * involved and nothing in `args` can be interpreted as shell syntax. Every
- * caller currently passes literals, but a branch name, base ref, or config
- * value threaded through here would otherwise be one commit away from command
- * injection. src/storage/git-orphan.ts already does it this way.
- */
-/** Changed paths, or null when git exits non-zero. An empty diff is `[]`, not null. */
-function gitDiff(proj: string, args: string[]): string[] | null {
-  try {
-    const output = execFileSync('git', args, {
-      cwd: proj,
-      encoding: 'utf-8',
-      timeout: 10_000,
-      stdio: ['pipe', 'pipe', 'pipe'],
-    });
-    return output
-      .trim()
-      .split('\n')
-      .filter((line) => line.length > 0);
-  } catch {
-    return null;
-  }
+/** Changed paths, from the top folder of the repository. `-z` keeps names with spaces or accents as they are. */
+function gitDiff(proj: string, ...args: string[]): string[] | null {
+  return gitLines(proj, ['-c', 'diff.relative=false', 'diff', '--name-only', '--no-renames', '-z', ...args, '--']);
 }
 
-/**
- * Detects files changed in the current commit or PR.
- *
- * Tries multiple strategies in order of preference:
- * 1. `git diff --name-only <FRONTGUARD_DIFF_BASE>...HEAD` when that env is set,
- *    otherwise `git diff --name-only origin/main...HEAD`
- * 2. `git diff --name-only HEAD~1` — last commit
- * 3. `git diff --name-only HEAD` — uncommitted changes
- * 4. `git diff --name-only --cached` — staged changes
- *
- * An empty pinned diff still falls through to strategy 2. It does not also
- * consult origin/main. A pinned diff that git cannot run does not fall
- * through: callers render every route. Unset env keeps the origin/main...HEAD chain.
- *
- * Resolves relative paths to absolute. Missing paths are returned separately
- * so a deletion is not treated as "no change".
- *
- * @param projectDir - Project root directory (must be inside a git repo)
- * @returns Absolute paths that still exist, and absolute paths that were removed
- */
 export interface ChangedPaths {
   present: string[];
   removed: string[];
@@ -388,63 +283,108 @@ export interface ChangedPaths {
    * Callers render every route. An empty successful diff does not set this.
    */
   pinnedDiffError?: string;
+  /** Set when there is no commit to compare with. Callers render every route. */
+  unknownBase?: string;
 }
 
+/**
+ * The branch this work goes into: the pull request's target, or else the default
+ * branch. Null when none of the usual names exists here.
+ */
+function findBaseBranch(proj: string, env: NodeJS.ProcessEnv): string | null {
+  const exists = (ref: string): boolean =>
+    gitLines(proj, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]) !== null;
+  const target = env.GITHUB_BASE_REF?.trim();
+  if (target) {
+    if (exists(`origin/${target}`)) return `origin/${target}`;
+    // GitHub checks a pull request out as a merge. Its first parent is the target branch.
+    if (exists('HEAD^2')) return 'HEAD^1';
+  }
+  for (const ref of ['origin/HEAD', 'origin/main', 'origin/master', 'main', 'master']) {
+    if (exists(ref)) return ref;
+  }
+  return null;
+}
+
+/** True on the default branch, and on a commit without a branch. */
+function isOnBaseBranch(proj: string, env: NodeJS.ProcessEnv): boolean {
+  const nameOf = (ref: string): string | undefined => gitLines(proj, ['rev-parse', '--abbrev-ref', ref])?.[0];
+  const base = findBaseBranch(proj, env);
+  const current = nameOf('HEAD');
+  return current === 'HEAD' || (base !== null && nameOf(base)?.replace(/^origin\//, '') === current);
+}
+
+/**
+ * Detects every file that differs from the base branch.
+ *
+ * 1. Committed: `<base>...HEAD`. The base is `FRONTGUARD_DIFF_BASE` when that is set,
+ *    otherwise the pull request's target or the default branch.
+ * 2. When that is empty in a push run, it is what the push brought. On the base branch
+ *    itself nothing else says what to compare with.
+ * 3. On top of either: files changed but not committed, and new files git does not track.
+ *
+ * A base that git cannot compare is reported, because an incomplete list would skip
+ * pages that did change. Missing paths are returned separately so that a deletion is
+ * not treated as "no change".
+ *
+ * @param projectDir - Project root directory (must be inside a git repo)
+ * @returns Absolute paths that still exist, and absolute paths that were removed
+ */
 export function getChangedPaths(
   proj: string,
   env: NodeJS.ProcessEnv = process.env,
 ): ChangedPaths {
   const resolvedDir = resolve(proj);
-  const allFiles = new Set<string>();
   const pinnedBase = pinnedDiffBase(env);
+  const unknown = (why: string): ChangedPaths => ({
+    present: [],
+    removed: [],
+    unknownBase: `${why}; rendering all routes`,
+  });
 
+  const hasCommits = gitLines(resolvedDir, ['rev-parse', '--verify', '--quiet', 'HEAD']) !== null;
+  let committed: string[] = [];
   if (pinnedBase) {
-    const pinnedFiles = gitDiff(resolvedDir, ['diff', '--name-only', `${pinnedBase}...HEAD`]);
+    const pinnedFiles = gitDiff(resolvedDir, `${pinnedBase}...HEAD`);
     if (pinnedFiles === null) {
       const pinnedDiffError = `FRONTGUARD_DIFF_BASE ${pinnedBase} could not be compared; rendering all routes`;
       return { present: [], removed: [], pinnedDiffError };
     }
-    for (const f of pinnedFiles) allFiles.add(f);
-  } else {
-    // Strategy 1: PR diff against main (most common CI context)
-    // Fast-check if remote exists before attempting remote diff
-    let hasRemote = false;
-    try {
-      execFileSync('git', ['remote', 'get-url', 'origin'], { cwd: resolvedDir, encoding: 'utf-8', timeout: 5000, stdio: ['pipe', 'pipe', 'pipe'] });
-      hasRemote = true;
-    } catch {
-      // No remote configured — skip remote diff strategies
-      logger.debug('No git remote "origin" found — skipping remote diff');
+    committed = pinnedFiles;
+  } else if (hasCommits) {
+    const base = findBaseBranch(resolvedDir, env);
+    const branchFiles = base && gitDiff(resolvedDir, `${base}...HEAD`);
+    if (branchFiles) committed = branchFiles;
+    // A clone that was cut off looks like a repository with one commit, and that commit can have changes.
+    else if (!base && gitLines(resolvedDir, ['rev-parse', '--is-shallow-repository'])?.[0] === 'true') {
+      return unknown('this checkout does not have the history to compare with (in GitHub Actions, set fetch-depth: 0)');
     }
-
-    if (hasRemote) {
-      const prFilesMain = gitDiff(resolvedDir, ['diff', '--name-only', 'origin/main...HEAD']) ?? [];
-      for (const f of prFilesMain) allFiles.add(f);
+    // One commit and no other branch: only the working tree can differ.
+    else if (base || gitLines(resolvedDir, ['rev-parse', '--verify', '--quiet', 'HEAD~1'])) {
+      return unknown(base ? `could not compare with ${base}` : 'found no base branch to compare with');
     }
   }
 
-  // Strategy 2: Last commit diff
-  if (allFiles.size === 0) {
-    const commitFiles = gitDiff(resolvedDir, ['diff', '--name-only', 'HEAD~1']) ?? [];
-    for (const f of commitFiles) allFiles.add(f);
+  if (committed.length === 0 && hasCommits && !pinnedBase) {
+    const pushedFrom = pushedFromCommit(resolvedDir, env);
+    const pushed = pushedFrom && gitDiff(resolvedDir, pushedFrom, 'HEAD');
+    if (pushed) committed = pushed;
+    else if (pushedFrom) return unknown('this checkout does not have the commit to compare with');
+    // Nobody knows which of its commits the baselines have. Work that starts on another branch has only its own changes.
+    else if (isOnBaseBranch(resolvedDir, env)) return unknown('this is the branch that others are compared with');
   }
 
-  // Strategy 3: Uncommitted changes
-  if (allFiles.size === 0) {
-    const uncommitted = gitDiff(resolvedDir, ['diff', '--name-only', 'HEAD']) ?? [];
-    for (const f of uncommitted) allFiles.add(f);
-  }
-
-  // Strategy 4: Staged changes
-  if (allFiles.size === 0) {
-    const stagedFiles = gitDiff(resolvedDir, ['diff', '--name-only', '--cached']) ?? [];
-    for (const f of stagedFiles) allFiles.add(f);
-  }
+  // Before the first commit, everything that was staged is a change.
+  const uncommitted = gitDiff(resolvedDir, hasCommits ? 'HEAD' : '--cached') ?? [];
+  // An app in a monorepo runs from its own folder, and a change to a package beside it counts too.
+  const top = resolve(resolvedDir, gitLines(resolvedDir, ['rev-parse', '--show-cdup'])?.[0] ?? '');
+  const untracked = (gitLines(top, ['ls-files', '--others', '--exclude-standard', '-z']) ?? [])
+    .filter((path) => !isHarmless(resolve(top, path), resolvedDir));
 
   const present: string[] = [];
   const removed: string[] = [];
-  for (const relPath of allFiles) {
-    const absPath = resolve(resolvedDir, relPath);
+  for (const relPath of new Set([...committed, ...uncommitted, ...untracked])) {
+    const absPath = resolve(top, relPath);
     if (existsSync(absPath)) present.push(absPath);
     else removed.push(absPath);
   }
@@ -467,21 +407,31 @@ const STATIC_ASSET_EXTENSIONS = new Set([
 ]);
 
 const SOURCE_EXTENSIONS = new Set([
-  '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.vue', '.svelte', '.css',
+  '.ts', '.tsx', '.js', '.jsx', '.mts', '.cts', '.mjs', '.cjs', '.vue', '.svelte', '.astro', '.css',
 ]);
 
 function toProjectRelative(filePath: string, proj: string): string {
-  const root = resolve(proj);
-  const abs = resolve(filePath);
-  const prefix = root.endsWith(sep) ? root : root + sep;
-  const relative = abs.startsWith(prefix) ? abs.slice(prefix.length) : abs;
-  return relative.split(sep).join('/');
+  return relative(resolve(proj), resolve(filePath)).split(sep).join('/');
 }
+
+/** Without the way up to a file outside the project, `..` would count as a hidden folder. */
+const withoutWayUp = (relativePath: string): string => relativePath.replace(/^(?:\.\.\/)+/, '');
 
 /** Public and static directories are addressed by URL, which the import graph does not record. */
 function isPublicOrStaticAsset(relativePath: string): boolean {
   return /^(?:public|static)(?:\/|$)/.test(relativePath)
     || /\/(?:public|static)\//.test(relativePath);
+}
+
+/** The first file of the graph that names the picture in text, such as `url(a.png)`, and not in an import. */
+function namesPicture(graph: Map<string, Set<string>>, picture: string): string | undefined {
+  const name = basename(picture);
+  const names = [name, encodeURI(name), encodeURIComponent(name)];
+  return [...graph.keys()].find((file) => {
+    if (graph.get(file)!.has(resolve(picture)) || !existsSync(file)) return false;
+    const text = readFileSync(file, 'utf-8');
+    return names.some((written) => text.includes(written));
+  });
 }
 
 function graphImports(graph: Map<string, Set<string>>, filePath: string): boolean {
@@ -502,10 +452,13 @@ function graphImports(graph: Map<string, Set<string>>, filePath: string): boolea
  * - A removed path has no reverse edges left to walk.
  * - A file under `public/` or `static/` can be referenced by URL (`src`, CSS `url()`)
  *   without an import edge. An image or font that no parsed import names is the same gap.
- * - A relative import that does not resolve, in any source file the walk already
- *   opened, means the graph dropped an edge. That includes route entries, changed
- *   files, and unchanged intermediate files recorded as graph keys.
+ * - An import that does not resolve, in any source file the walk already opened,
+ *   means the graph dropped an edge. That includes route entries, changed files, and
+ *   unchanged intermediate files recorded as graph keys. A bare name counts too when
+ *   no package.json declares it: it can be an alias that only the bundler knows.
  * - A walk that hit the file cap is not a complete graph.
+ * - Any other changed file that the graph never met can be anything: data that a page reads, `.env`, a patch
+ *   for a package. Only the files that `harmless.ts` lists are known to do nothing.
  */
 export function incompleteAnalysisReason(input: {
   changedFiles: string[];
@@ -529,28 +482,33 @@ export function incompleteAnalysisReason(input: {
   for (const file of input.changedFiles) {
     const relative = toProjectRelative(file, input.projectDir);
     const extension = extname(file).toLowerCase();
-    const publicAsset = isPublicOrStaticAsset(relative);
+    const publicAsset = isPublicOrStaticAsset(withoutWayUp(relative));
     const unimportedAsset = STATIC_ASSET_EXTENSIONS.has(extension)
-      && !graphImports(input.graph, file);
+      && (!graphImports(input.graph, file) || namesPicture(input.graph, file) !== undefined);
     if (publicAsset || unimportedAsset) {
       return `untraced static asset ${relative} — rendering all routes`;
     }
   }
 
   const sources = new Set<string>();
-  for (const file of [
-    ...input.entryFiles,
-    ...input.changedFiles,
-    ...input.graph.keys(),
-  ]) {
-    if (!SOURCE_EXTENSIONS.has(extname(file).toLowerCase())) continue;
+  const changed = input.changedFiles.filter((file) => !isHarmless(file, input.projectDir));
+  for (const file of [...input.entryFiles, ...changed, ...input.graph.keys()]) {
+    if (!SOURCE_EXTENSIONS.has(extname(file).toLowerCase()) && !MARKDOWN_RE.test(file) && !PREPROCESSED_STYLE_RE.test(file)) continue;
     if (!existsSync(file)) continue;
     sources.add(resolve(file));
   }
   for (const file of sources) {
-    const missing = unresolvedRelativeImports(file, input.projectDir);
+    const missing = unresolvedImports(file, input.projectDir);
     if (missing.length === 0) continue;
     return `unresolved import ${missing[0]} in ${toProjectRelative(file, input.projectDir)} — rendering all routes`;
+  }
+
+  // The graph is the only proof. A file that it does not have can be anything.
+  const known = new Set([...input.graph.keys(), ...input.entryFiles.map((file) => resolve(file))]);
+  for (const deps of input.graph.values()) for (const dep of deps) known.add(dep);
+  for (const file of input.changedFiles) {
+    if (known.has(resolve(file)) || isHarmless(file, input.projectDir) || isGlobalImpactFile(file, input.projectDir)) continue;
+    return `no page is known to use ${toProjectRelative(file, input.projectDir)}, which changed — rendering all routes`;
   }
 
   return null;
@@ -565,9 +523,7 @@ export function incompleteAnalysisReason(input: {
  * Returns the matched pattern name, or null if no match.
  */
 function isGlobalImpactFile(filePath: string, proj: string): string | null {
-  const relative = filePath.startsWith(proj)
-    ? filePath.slice(proj.length + 1)
-    : basename(filePath);
+  const relative = toProjectRelative(filePath, proj);
 
   const fileBasename = basename(filePath);
 
@@ -582,7 +538,7 @@ function isGlobalImpactFile(filePath: string, proj: string): string | null {
   if (
     fileBasename.startsWith('tailwind.config') ||
     fileBasename.startsWith('postcss.config') ||
-    fileBasename.match(/^[a-z]+\.config\.[a-z]+$/)
+    fileBasename.match(/^[a-z]+\.config\.[a-z]+$|^[jt]sconfig\..*json$/)
   ) {
     return fileBasename;
   }
@@ -667,6 +623,7 @@ export function filterAffectedRoutes(
 
   // Check for global impact files first — if any match, ALL routes are affected
   for (const file of changedFiles) {
+    if (!graph.has(file) && isHarmless(file, proj)) continue;
     const globalPattern = isGlobalImpactFile(file, proj);
     if (globalPattern) {
       logger.info(
@@ -685,6 +642,13 @@ export function filterAffectedRoutes(
     allAffected.add(changedFile);
     const dependents = getTransitiveDependents(changedFile, reverseGraph);
     for (const dep of dependents) allAffected.add(dep);
+  }
+  // A file that reads others may read the changed one. A package of this repository may use it.
+  if (graph instanceof DependencyGraph && changedFiles.length > 0) {
+    const inPackages = (folders: string[]): boolean =>
+      changedFiles.some((file) => !file.startsWith(proj + sep) || folders.some((dir) => file.startsWith(dir + sep)));
+    const unsure = [...graph.readsFiles, ...[...graph.packages].filter(([, dirs]) => inPackages(dirs)).map(([file]) => file)];
+    for (const file of unsure) for (const dep of getTransitiveDependents(file, reverseGraph)) allAffected.add(dep);
   }
 
   // Determine which routes are affected

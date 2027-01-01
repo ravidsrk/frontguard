@@ -34,16 +34,22 @@ export function CopyButton({
     timer.current = window.setTimeout(() => setState('idle'), 1800)
   }
 
+  const said = { idle: '', copied: 'Copied', failed: 'Copy failed' }[state]
   return (
-    <button
-      type="button"
-      className="fg-copy"
-      data-state={state}
-      aria-label={label}
-      aria-live="polite"
-      onClick={copy}
-    >
-      {{ idle: children, copied: 'Copied', failed: 'Copy failed' }[state]}
-    </button>
+    <>
+      <button
+        type="button"
+        className="fg-copy"
+        data-state={state}
+        aria-label={label}
+        onClick={copy}
+      >
+        {said || children}
+      </button>
+      {/* The name of the button stays the same, so the result is said here. */}
+      <span className="fg-sr-only" aria-live="polite">
+        {said}
+      </span>
+    </>
   )
 }

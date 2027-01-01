@@ -36,17 +36,20 @@ inputs:
     description: 'GitHub token for PR comments (defaults to github.token)'
     required: false
     default: ${{ github.token }}
+  comment-key:
+    description: 'Name for this job, needed when several jobs run Frontguard on one pull request, for example for two apps. Each name gets its own comment and its own report artifact. Two apps also need a different `project` in their configs, for baselines of their own. Letters, digits, dots and dashes. The jobs of a matrix are numbered when you leave it out.'
+    required: false
 
 outputs:
   result:
-    description: 'JSON result of the visual regression test run'
+    description: 'JSON result of the run. A very large one is cut to its summary (truncated: true), and report.json in the report has the rest.'
     value: ${{ steps.frontguard.outputs.result }}
   regressions:
     description: 'Number of regressions found'
     value: ${{ steps.frontguard.outputs.regressions }}
   status:
     description: 'pass, fail, or error'
-    value: ${{ steps.frontguard.outputs.status }}
+    value: ${{ steps.frontguard.outputs.status || 'error' }}
 
 runs:
   using: 'composite'
@@ -70,9 +73,10 @@ runs:
       run: |
         set -euo pipefail
         BROWSERS="${IN_BROWSERS:-chromium,firefox,webkit}"
+        BROWSERS="$(sed -E 's/ *, */,/g; s/^ +//; s/ +$//' <<< "$BROWSERS")"
         if ! echo "$BROWSERS" | grep -Eq '^(chromium|firefox|webkit)(,(chromium|firefox|webkit))*$'; then
-          echo "Invalid browsers input: $BROWSERS" >&2
-          exit 1
+          echo "Invalid browsers input: $BROWSERS. The step that compares refuses it."
+          exit 0
         fi
         IFS=',' read -ra BROWSER_ARR <<< "$BROWSERS"
         npm exec --yes --package="@frontguard/cli@${FRONTGUARD_CLI_VERSION}" -- playwright install --with-deps "${BROWSER_ARR[@]}"
@@ -177,7 +181,9 @@ runs:
         FRONTGUARD_OPENAI_BASE_URL: ${{ env.FRONTGUARD_OPENAI_BASE_URL }}
         FRONTGUARD_ANTHROPIC_BASE_URL: ${{ env.FRONTGUARD_ANTHROPIC_BASE_URL }}
         FRONTGUARD_GEMINI_BASE_URL: ${{ env.FRONTGUARD_GEMINI_BASE_URL }}
-        IN_URL: ${{ steps.preview-url.outputs.url }}
+        FRONTGUARD_COMMENT_KEY: ${{ inputs.comment-key || env.FRONTGUARD_COMMENT_KEY || (strategy.job-total > 1 && format('{0}', strategy.job-index)) || '' }}
+        IN_URL: ${{ inputs.url }}
+        IN_PREVIEW_URL: ${{ steps.preview-url.outputs.url }}
         IN_ROUTES: ${{ inputs.routes }}
         IN_VIEWPORTS: ${{ inputs.viewports }}
         IN_BROWSERS: ${{ inputs.browsers }}
@@ -194,6 +200,7 @@ runs:
       if: always() && steps.frontguard.outputs.report-path != '' && github.server_url == 'https://github.com'
       uses: actions/upload-artifact@v7
       with:
-        name: frontguard-report
+        # Artifact names have to differ within a run. The jobs of a matrix get their number.
+        name: frontguard-report${{ (inputs.comment-key || env.FRONTGUARD_COMMENT_KEY || strategy.job-total > 1) && '-' || '' }}${{ inputs.comment-key || env.FRONTGUARD_COMMENT_KEY || (strategy.job-total > 1 && format('{0}', strategy.job-index)) || '' }}
         path: ${{ steps.frontguard.outputs.report-path }}
         if-no-files-found: error

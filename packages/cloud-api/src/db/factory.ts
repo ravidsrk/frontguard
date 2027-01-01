@@ -12,6 +12,12 @@
 import { InMemoryStore, type Store } from './store.js';
 import { D1Store, type D1Database } from './d1-store.js';
 
+/**
+ * What the run queue carries: a run, or a due monitor with the lease it was claimed
+ * under and the time of the cron tick. Everything else is in the database.
+ */
+export type RunQueueMessage = { runId: string } | { monitorId: string; leasedUntil: string; at: string };
+
 /** Worker bindings the API expects (all optional for local dev/tests). */
 export interface Bindings {
   /**
@@ -25,6 +31,8 @@ export interface Bindings {
   SCREENSHOTS?: unknown;
   /** Cloudflare R2 bucket alias for CAS / screenshot blobs. */
   SCREENSHOT_BUCKET?: unknown;
+  /** Optional Cloudflare Queue for runs. Without it runs are limited to `waitUntil`'s 30 seconds. */
+  RUN_QUEUE?: { send(message: RunQueueMessage): Promise<unknown> };
   /** GitHub OAuth client id. */
   GITHUB_CLIENT_ID?: string;
   /** GitHub OAuth client secret. */
@@ -52,6 +60,10 @@ export interface Bindings {
   OPENAI_API_KEY?: string;
   /** Optional Anthropic API key forwarded into Daytona sandboxes for AI diff classification. */
   ANTHROPIC_API_KEY?: string;
+  /** Stripe secret key. Billing is off without it. */
+  STRIPE_SECRET_KEY?: string;
+  /** `1` compares monitors with a picture that only a person can move. See `hasFixedBaseline`. */
+  FRONTGUARD_MONITOR_FIXED_BASELINE?: string;
   FRONTGUARD_OPENAI_KEY?: string;
   FRONTGUARD_ANTHROPIC_KEY?: string;
 }

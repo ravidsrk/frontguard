@@ -1,4 +1,5 @@
 import { describe, it, expect, afterEach } from 'vitest';
+import { join } from 'node:path';
 import { mapRoutesToFiles, filterAffectedRoutes, incompleteAnalysisReason } from '../../src/graph/resolver.js';
 import { DependencyGraph } from '../../src/graph/parser.js';
 import { createTempDir, writeFiles } from '../fixtures/helpers.js';
@@ -146,6 +147,12 @@ describe('filterAffectedRoutes', () => {
     expect(result.map((r) => r.path)).toEqual(['/', '/about', '/pricing', '/contact']);
   });
 
+  it.each(['bun.lock', 'bun.lockb', 'npm-shrinkwrap.json', 'deno.lock'])('returns ALL routes when %s changes', (file) => {
+    const files = new Map([['/', ['/app/page.tsx']], ['/about', ['/app/about/page.tsx']]]);
+    const routes: Route[] = [...files.keys()].map((path) => ({ path, discoveredVia: 'config' }));
+    expect(filterAffectedRoutes(routes, [join(process.cwd(), file)], new Map(), files)).toEqual(routes);
+  });
+
   it('returns ALL routes when tailwind.config.ts changes', () => {
     const changedFiles = ['/project/tailwind.config.ts'];
     const graph = new Map<string, Set<string>>();
@@ -266,6 +273,7 @@ describe('incompleteAnalysisReason', () => {
   it('leaves a route-only source edit scoped', () => {
     expect(incompleteAnalysisReason({
       ...empty,
+      entryFiles: ['/project/app/about/page.tsx'],
       changedFiles: ['/project/app/about/page.tsx'],
     })).toBeNull();
   });
@@ -287,6 +295,19 @@ describe('incompleteAnalysisReason', () => {
       graph: traced,
       changedFiles: ['/project/public/brand.svg'],
     })).toContain('public/brand.svg');
+  });
+
+  it('checks every page for text and data that a page can read as a file', () => {
+    const graph = new Map<string, Set<string>>([['/project/app/page.tsx', new Set(['/project/lib/prices.json'])]]);
+    const about = (file: string): string | null =>
+      incompleteAnalysisReason({ ...empty, graph, changedFiles: [`/project/${file}`] });
+    for (const file of ['content/posts/hello.mdx', 'data/team.yml', 'docs/setup.md', 'src/locales/de.json', '.env.production', 'patches/react.patch', 'turbo.json', 'lib/new.mts', 'vendor/ui']) {
+      expect(about(file), file).toContain(file);
+    }
+    // One is imported, so the graph knows who uses it. The others are not in any page.
+    for (const file of ['lib/prices.json', 'README.md', 'CHANGELOG.md', 'LICENSE', '.github/workflows/ci.yml', 'e2e/users.json']) {
+      expect(about(file), file).toBeNull();
+    }
   });
 
   it('names a truncated walk', () => {

@@ -12,10 +12,15 @@
  * @module storage/screenshots
  */
 
+import { createHash } from 'node:crypto';
+import { readableName } from '../cli/discovery/story-url.js';
+
 /** Minimal R2 bucket typings (avoids @cloudflare/workers-types dependency). */
 export interface R2Bucket {
   put(key: string, value: ArrayBuffer | ArrayBufferView | string): Promise<unknown>;
   get(key: string): Promise<{ arrayBuffer(): Promise<ArrayBuffer> } | null>;
+  /** Tells whether an object exists, without its bytes. */
+  head?(key: string): Promise<unknown | null>;
   delete(key: string | string[]): Promise<void>;
   list(options?: { prefix?: string; cursor?: string }): Promise<{
     objects: Array<{ key: string }>;
@@ -35,8 +40,11 @@ export interface ScreenshotStore {
   put(key: string, bytes: Uint8Array): Promise<void>;
   get(key: string): Promise<Uint8Array | null>;
   delete(key: string): Promise<void>;
-  /** Deletes every object under a prefix (paginates past R2's 1,000-object cap). */
-  deletePrefix(prefix: string): Promise<void>;
+  deleteMany(keys: readonly string[]): Promise<void>;
+  /** The keys of every object under a prefix, page by page. */
+  list(prefix: string): AsyncIterable<string[]>;
+  /** Deletes every object under a prefix (paginates past R2's 1,000-object cap), but for those that `keep` names. */
+  deletePrefix(prefix: string, keep?: (key: string) => boolean): Promise<void>;
   /** Deletes every object under a run's prefix (scoped to the owning user). */
   deleteRun(userId: string, runId: string): Promise<void>;
 }
@@ -44,6 +52,27 @@ export interface ScreenshotStore {
 /** Builds the per-user run prefix under which all of a run's blobs live. */
 export function runPrefix(userId: string, runId: string): string {
   return `${userId}/${runId}/`;
+}
+
+/** Route in the form it has in an object key, without what tells similar routes apart. */
+export function routeToSlug(route: string): string {
+  return route.replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'root';
+}
+
+const MAX_SLUG = 800;
+
+/**
+ * Route in the form it has in an object key. A route that cannot be read back from
+ * its slug gets a hash, because `/a/b`, `/a-b` and `/a_b` are different pages. So does a very long one, because
+ * R2 refuses keys of more than 1024 bytes.
+ */
+export function routeSlug(route: string): string {
+  const slug = routeToSlug(route);
+  const readBack = slug === 'root' ? '/' : `/${slug}`;
+  if (route === readBack && slug.length <= MAX_SLUG) return slug;
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < route.length; i++) hash = Math.imul(hash ^ route.charCodeAt(i), 0x01000193) >>> 0;
+  return `${slug.slice(0, MAX_SLUG)}_${hash.toString(16).padStart(8, '0')}`;
 }
 
 /**
@@ -60,7 +89,7 @@ export function screenshotKey(
   viewport: number,
   browser: string,
 ): string {
-  const slug = route.replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'root';
+  const slug = routeSlug(route);
   return `${runPrefix(userId, runId)}${slug}-${viewport}-${browser}-${type}.png`;
 }
 
@@ -95,16 +124,25 @@ export function parseScreenshotKey(key: string): ParsedScreenshotKey | null {
 /**
  * Converts a route path to the safe filesystem segment the CLI uses for
  * baseline storage. Mirrors `sanitizeRoutePath` in the CLI's git-orphan
- * storage (`packages/cli/src/storage/git-orphan.ts`) so a baseline restored
+ * storage (`packages/cli/src/storage/baseline-path.ts`) so a baseline restored
  * into the sandbox lands at exactly the path the reporter reads back.
  *
- * `/` → `_root`; path traversal is collapsed; only `[A-Za-z0-9_-/]` survive.
+ * `/` → `_root`; repeated and trailing slashes go; path traversal is collapsed; only `[A-Za-z0-9_-/]` survive.
+ * Letters outside ASCII become their codes, and a very long name ends in a hash.
  */
 export function sanitizeRoutePath(route: string): string {
-  let sanitized = route.replace(/^\/+/, '').replace(/\.\./g, '_');
+  const coded = readableName(route).replace(/[^\x21-\x7e]+/g, encodeURIComponent);
+  let sanitized = coded.split('/').filter(Boolean).join('/').replace(/\.\./g, '_');
   if (!sanitized || sanitized === '.') sanitized = '_root';
-  return sanitized.replace(/[^a-zA-Z0-9_\-/]/g, '_');
+  return sanitized
+    .replace(/[^a-zA-Z0-9_\-/]/g, '_')
+    .split('/')
+    .map((name) => (name.length > MAX_NAME ? `${name.slice(0, 200)}-${createHash('sha256').update(name).digest('hex').slice(0, 16)}` : name))
+    .join('/');
 }
+
+/** Longer names are refused by most file systems. */
+const MAX_NAME = 250;
 
 /**
  * Path (relative to the repo/work dir) of a baseline PNG in the CLI's git
@@ -138,17 +176,19 @@ export class R2ScreenshotStore implements ScreenshotStore {
   async delete(key: string): Promise<void> {
     await this.bucket.delete(key);
   }
-  async deletePrefix(prefix: string): Promise<void> {
+  async deleteMany(keys: readonly string[]): Promise<void> {
+    for (let i = 0; i < keys.length; i += 1000) await this.bucket.delete(keys.slice(i, i + 1000));
+  }
+  async *list(prefix: string): AsyncGenerator<string[]> {
     let cursor: string | undefined;
     do {
       const page = await this.bucket.list(cursor ? { prefix, cursor } : { prefix });
-      if (page.objects.length > 0) {
-        for (let i = 0; i < page.objects.length; i += 1000) {
-          await this.bucket.delete(page.objects.slice(i, i + 1000).map((o) => o.key));
-        }
-      }
+      yield page.objects.map((o) => o.key);
       cursor = page.truncated ? page.cursor : undefined;
     } while (cursor);
+  }
+  async deletePrefix(prefix: string, keep: (key: string) => boolean = () => false): Promise<void> {
+    for await (const keys of this.list(prefix)) await this.deleteMany(keys.filter((key) => !keep(key)));
   }
   async deleteRun(userId: string, runId: string): Promise<void> {
     await this.deletePrefix(runPrefix(userId, runId));
@@ -172,9 +212,15 @@ export class MemoryScreenshotStore implements ScreenshotStore {
   async delete(key: string): Promise<void> {
     this.blobs.delete(key);
   }
-  async deletePrefix(prefix: string): Promise<void> {
+  async deleteMany(keys: readonly string[]): Promise<void> {
+    for (const key of keys) this.blobs.delete(key);
+  }
+  async *list(prefix: string): AsyncGenerator<string[]> {
+    yield [...this.blobs.keys()].filter((key) => key.startsWith(prefix));
+  }
+  async deletePrefix(prefix: string, keep: (key: string) => boolean = () => false): Promise<void> {
     for (const key of [...this.blobs.keys()]) {
-      if (key.startsWith(prefix)) this.blobs.delete(key);
+      if (key.startsWith(prefix) && !keep(key)) this.blobs.delete(key);
     }
   }
   async deleteRun(userId: string, runId: string): Promise<void> {

@@ -10,11 +10,14 @@
 
 import type { FrontguardPlugin, PluginContext } from '../core/plugins.js';
 import type { DiffResult, ScreenshotResult, RunResult } from '../core/types.js';
+import { readableName, slashForms } from '../discovery/story-url.js';
 import { logger } from '../utils/logger.js';
 import pixelmatch from 'pixelmatch';
 import { PNG } from 'pngjs';
 import { readPngSafe } from '../diff/png-safe.js';
+import { markRecolored } from '../diff/recolor.js';
 import { compareDiffToThreshold } from '../diff/threshold.js';
+import { warnAboutOptions } from './options.js';
 
 // ---------------------------------------------------------------------------
 // Configuration
@@ -28,8 +31,8 @@ export interface FigmaConfig {
   accessToken?: string;
   /** Figma file key (from URL: figma.com/file/{KEY}/...). */
   fileKey: string;
-  /** Map of route paths to Figma node IDs or page names. */
-  pages: Record<string, string>; // { '/checkout': 'node-id-123', '/pricing': 'Page 2' }
+  /** Map of route paths to Figma node IDs. */
+  pages: Record<string, string>; // { '/checkout': '12:345' }
   /** Scale factor for exports (1 = 1x, 2 = 2x). Default: 2. */
   scale?: number;
   /** Tolerance for design-to-code comparison (0–1, default 0.05). */
@@ -39,6 +42,9 @@ export interface FigmaConfig {
 // ---------------------------------------------------------------------------
 // Internal Types
 // ---------------------------------------------------------------------------
+
+/** How long to wait for Figma. It draws a large frame while the request is open. */
+const FIGMA_TIMEOUT_MS = 60_000;
 
 /** Metadata key used to store Figma images in the plugin context. */
 const FIGMA_IMAGES_KEY = 'figma:images';
@@ -77,6 +83,7 @@ export async function fetchFigmaImage(
   const url = `https://api.figma.com/v1/images/${fileKey}?ids=${encodeURIComponent(nodeId)}&format=png&scale=${scale}`;
   const response = await fetch(url, {
     headers: { 'X-Figma-Token': accessToken },
+    signal: AbortSignal.timeout(FIGMA_TIMEOUT_MS),
   });
 
   if (!response.ok) {
@@ -98,7 +105,7 @@ export async function fetchFigmaImage(
   }
 
   // Step 2: Download the rendered PNG
-  const imgResponse = await fetch(imageUrl);
+  const imgResponse = await fetch(imageUrl, { signal: AbortSignal.timeout(FIGMA_TIMEOUT_MS) });
   if (!imgResponse.ok) {
     throw new Error(`Failed to download Figma image: ${imgResponse.status} ${imgResponse.statusText}`);
   }
@@ -109,6 +116,12 @@ export async function fetchFigmaImage(
 // ---------------------------------------------------------------------------
 // Design reference (Task 8.4 — model-as-judge)
 // ---------------------------------------------------------------------------
+
+/** `/docs` and `/docs/` are one page. */
+const nodeOf = ({ pages = {} }: FigmaConfig, page: string): string | undefined => {
+  const nodes = new Map(Object.entries(pages).map(([name, node]) => [readableName(name), node]));
+  return slashForms(readableName(page)).map((name) => nodes.get(name)).find(Boolean);
+};
 
 /**
  * Resolves the Figma design reference PNG for a route, for use by the
@@ -128,7 +141,7 @@ export async function fetchDesignReference(
   const token = config.accessToken || process.env['FIGMA_ACCESS_TOKEN'];
   if (!token) return null;
 
-  const nodeId = config.pages?.[routePath];
+  const nodeId = nodeOf(config, routePath);
   if (!nodeId) return null;
 
   try {
@@ -206,6 +219,8 @@ function resizeToMatch(buffer: Buffer, targetWidth: number, targetHeight: number
  * ```
  */
 export function createFigmaPlugin(config: FigmaConfig): FrontguardPlugin {
+  warnAboutOptions('Figma plugin', config, { accessToken: 1, fileKey: 1, pages: 1, scale: 1, tolerance: 1 });
+
   // ---- Validate required config up front ------------------------------------
   if (!config.fileKey || typeof config.fileKey !== 'string') {
     throw new Error('FigmaPlugin: "fileKey" is required and must be a non-empty string.');
@@ -267,7 +282,7 @@ export function createFigmaPlugin(config: FigmaConfig): FrontguardPlugin {
       const toFetch = new Map<string, { nodeId: string; viewport: number; routePath: string }>();
 
       for (const shot of shots) {
-        const nodeId = config.pages[shot.route.path];
+        const nodeId = nodeOf(config, shot.route.path);
         if (!nodeId) continue;
 
         const key = `${shot.route.path}:${shot.viewport}`;
@@ -316,7 +331,7 @@ export function createFigmaPlugin(config: FigmaConfig): FrontguardPlugin {
       for (const diff of diffs) {
         const key = `${diff.route.path}:${diff.viewport}`;
         const figmaBuffer = figmaImages.get(key);
-        if (!figmaBuffer || !diff.currentImage) continue;
+        if (diff.design || !figmaBuffer || !diff.currentImage) continue;
 
         try {
           // Decode the current screenshot to get dimensions
@@ -330,7 +345,7 @@ export function createFigmaPlugin(config: FigmaConfig): FrontguardPlugin {
 
           // Run pixelmatch
           const diffOutput = new PNG({ width, height });
-          const numDiffPixels = pixelmatch(
+          let numDiffPixels = pixelmatch(
             cp.data,
             figmaPng.data,
             diffOutput.data,
@@ -338,6 +353,7 @@ export function createFigmaPlugin(config: FigmaConfig): FrontguardPlugin {
             height,
             { threshold: 0.1, includeAA: false },
           );
+          numDiffPixels += markRecolored(cp, figmaPng, diffOutput);
 
           const diffPercentage = totalPixels > 0 ? (numDiffPixels / totalPixels) * 100 : 0;
           const status = compareDiffToThreshold(diffPercentage, tolerance) <= 0 ? 'pass' : 'changed';
@@ -360,6 +376,9 @@ export function createFigmaPlugin(config: FigmaConfig): FrontguardPlugin {
             route: { ...diff.route, label: `[design-compliance] ${diff.route.label || diff.route.path}` },
             viewport: diff.viewport,
             browser: diff.browser,
+            ...(diff.mode ? { mode: diff.mode } : {}),
+            ...(diff.modeConfig ? { modeConfig: diff.modeConfig } : {}),
+            design: { tolerance },
             status: status === 'pass' ? 'pass' : 'changed',
             diffPercentage,
             diffImage: PNG.sync.write(diffOutput),

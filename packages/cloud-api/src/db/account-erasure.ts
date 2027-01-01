@@ -5,6 +5,15 @@
 /** Why an erasure attempt left the account in place. */
 export type ErasureBlockReason = 'sole-owner' | 'blob-delete-failed';
 
+/**
+ * Which objects in the folder of an erased account stay: the images of the runs that go over to the team.
+ * What the person uploaded to a run goes.
+ */
+export const keepsImagesOf = (keptRuns: ReadonlySet<string>) => (key: string): boolean => {
+  const [, runId, folder] = key.split('/');
+  return keptRuns.has(runId!) && folder !== 'attachments';
+};
+
 /** One team membership, enough to decide whether erasure would strand a team. */
 export interface ErasureMembership {
   teamId: string;
