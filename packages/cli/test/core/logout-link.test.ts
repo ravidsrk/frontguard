@@ -197,6 +197,13 @@ it.each<[string, () => NonNullable<typeof other>, string]>([
     if (path === '/bye') isLive = false;
     return `${links('/', '/a', '/bye')}${isIn && isLive ? links('/mine') : '<button>Log ind</button>'}<h1>${path}</h1>`;
   }, '/bye'],
+  // R-1248
+  ['a page that visitors cannot open, in an app that remembers its menu', () => (path, isIn) => {
+    if (path === '/bye') isLive = false;
+    if (path === '/enter') return '<h1>Welcome</h1>';
+    if (path === '/') return `${links('/', '/orders', '/bye')}${hasLanguage ? links('/mine') : ''}<h1>Shop</h1>`;
+    return path === '/bye' || (isIn && isLive) ? `<h1>Yours ${path}</h1>${links('/')}` : { to: '/enter' };
+  }, 'would show /enter'],
 ])('sees by %s that the login has ended', async (_, make, message) => {
   other = make();
   setUp('crawl', settings());
@@ -235,6 +242,16 @@ it.each<[string, () => NonNullable<typeof other>]>([
   ['has news on how to log in, for all', () => (path, isIn) => {
     seen.add(path);
     return `${links('/', '/news')}<h1>${path}</h1>${isIn ? '<button>Ann</button>' : '<button>Log in</button>'}${seen.has('/news') ? '<p>New: log in with a passkey</p>' : ''}`;
+  }],
+  // R-1247
+  ['has no unread topic any more', () => (path, isIn) => {
+    if (isIn) seen.add(path);
+    const isUnread = isIn && !seen.has('/topic/1');
+    return `${links('/', '/about')}${isIn ? '<button>Ann</button>' : '<button>Sign in</button>'}<h1>${path}</h1>${isUnread ? links('/topic/1') : '<p>No unread topics</p>'}`;
+  }],
+  ['is another page after a link', () => (path, isIn) => {
+    if (isIn && path === '/skip') seen.add(path);
+    return path === '/' && isIn && !seen.has('/skip') ? { to: '/welcome' } : `${links('/', '/skip', isIn ? '/account' : '/login')}<h1>${path}</h1>`;
   }],
   ['refuses many requests', () => () => ([7, 8, 9].includes(seen.add(String(seen.size)).size) ? { status: 429 } : `<h1>Start</h1>${links('/a', '/b')}`)],
 ])('goes on when the start page %s', async (_, make) => {
@@ -282,7 +299,7 @@ it('does not follow links that delete, says so, and checks one that has a baseli
 });
 
 it('opens a page of docs about deleting, but not with a login', () => {
-  expect(['/docs/api/delete', '/delete/7', '/items/3f2a9c1b77de/remove', '/cart?remove_item=abc', '/blog/how-to-delete', '/deleted/7', '/delete-item/1', '/deleteItem/2', '/items/7/delete.html', '/#/delete/7', '/remove-user-7', '/help/delete-account', '/removals/7', '/items/clx8f3k2p0000abcdwxyz/delete', '/items/item7/delete', '/items/7-lamp/delete', '/items/V1StGXR8_Z5jdHi6B-myT/delete', '/orders/A1024/delete', '/v1.2/delete/7.html', '/DESTROY/7', '/docs/v1.2/api/delete', '/docs/1.2/delete', '/how%20to/delete', '/products/trash-can-50', '/products/remove-stain-spray-12', '/blog/2024/remove-background-from-photo', '/blog/2024/05/delete-old-files', '/trash', '/items/2024/delete', '/trash/7', '/items/7/remove-item', '/delete-item-from-cart/7', '/items/7/deleteComment', '/trash-message/7', '/invoices/2024/8/delete-invoice', '/orders/2024/delete-order', '/orders/2024/1055/remove-order', '/users/7/remove-team-member-role', '/trashItem/7', '/items/lamp/trash', '/mail/trash', '/trash-cans/50', '/orders/2001/delete-order', '/items/7/trash-item', '/projects/7/remove-member-from-team', '/projects/7/delete-api-access-key', '/orders/2024/delete-all-old-orders', '/delete.php', '/notifications/delete-all-read-messages', '/posts/delete-blog-post-12', '/news/remove-news-item-3', '/remove-cart-item-12', '/delete-api-key-7', '/blog/remove-old-photos-2024', '/blog/delete-old-files', '/admin/posts/delete-all-drafts', '/admin/blog/delete-old-drafts', '/articles/2024/delete-old-articles', '/deleteuser.php?id=7', '/user_delete.php?id=8', '/item-delete/7', '/trash/empty', '/deleted.php', '/blog/how-to-delete', '/how-to-remove-rust-stains.php', '/stain-remover.php', '/remover.php', '/blog/how-to-remove-stains.asp', '/trash?page=2', '/blog/remove-windows-11-ads', '/deleteUser.php', '/trash?id=7'].map((name) => [deletesSomething(name, false), deletesSomething(name, true)])).toEqual([
+  expect(['/docs/api/delete', '/delete/7', '/items/3f2a9c1b77de/remove', '/cart?remove_item=abc', '/blog/how-to-delete', '/deleted/7', '/delete-item/1', '/deleteItem/2', '/items/7/delete.html', '/#/delete/7', '/remove-user-7', '/help/delete-account', '/removals/7', '/items/clx8f3k2p0000abcdwxyz/delete', '/items/item7/delete', '/items/7-lamp/delete', '/items/V1StGXR8_Z5jdHi6B-myT/delete', '/orders/A1024/delete', '/v1.2/delete/7.html', '/DESTROY/7', '/docs/v1.2/api/delete', '/docs/1.2/delete', '/how%20to/delete', '/products/trash-can-50', '/products/remove-stain-spray-12', '/blog/2024/remove-background-from-photo', '/blog/2024/05/delete-old-files', '/trash', '/items/2024/delete', '/trash/7', '/items/7/remove-item', '/delete-item-from-cart/7', '/items/7/deleteComment', '/trash-message/7', '/invoices/2024/8/delete-invoice', '/orders/2024/delete-order', '/orders/2024/1055/remove-order', '/users/7/remove-team-member-role', '/trashItem/7', '/items/lamp/trash', '/mail/trash', '/trash-cans/50', '/orders/2001/delete-order', '/items/7/trash-item', '/projects/7/remove-member-from-team', '/projects/7/delete-api-access-key', '/orders/2024/delete-all-old-orders', '/delete.php', '/notifications/delete-all-read-messages', '/posts/delete-blog-post-12', '/news/remove-news-item-3', '/remove-cart-item-12', '/delete-api-key-7', '/blog/remove-old-photos-2024', '/blog/delete-old-files', '/admin/posts/delete-all-drafts', '/admin/blog/delete-old-drafts', '/articles/2024/delete-old-articles', '/deleteuser.php?id=7', '/user_delete.php?id=8', '/item-delete/7', '/trash/empty', '/deleted.php', '/blog/how-to-delete', '/how-to-remove-rust-stains.php', '/stain-remover.php', '/remover.php', '/blog/how-to-remove-stains.asp', '/trash?page=2', '/blog/remove-windows-11-ads', '/deleteUser.php', '/trash?id=7', '/destroyers.php', '/posts/remove-wallpaper-in-5-steps', '/del.php?id=3', '/list?do=del&id=4', '/delivery.php', '/del-mar/7'].map((name) => [deletesSomething(name, false), deletesSomething(name, true)])).toEqual([
     [false, true], [true, true], [true, true], [true, true], [false, false], [false, false],
     // R-1186
     [true, true], [true, true], [true, true], [true, true], [true, true], [false, true], [false, false],
@@ -300,5 +317,7 @@ it('opens a page of docs about deleting, but not with a login', () => {
     [false, true], [false, true], [false, true], ...Array(3).fill([true, true]), [false, true], [false, false], [false, false],
     // R-1245
     ...Array(6).fill([false, false]), [true, true], [true, true],
+    // R-1249: with a login, a post that only an admin can have is not opened.
+    [false, false], [false, true], [true, true], [true, true], [false, false], [false, false],
   ]);
 });

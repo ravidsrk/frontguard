@@ -129,7 +129,7 @@ const ARTICLES = /^(?:blog|news|posts?|articles?|guides?|docs|help|magazin|magaz
 const READ_ONLY = /^(?:blog|guides?|help|magazin|magazine)$/i;
 const ADMIN = /^(?:admin|dashboard|manage|cms)$/i;
 /** Files of older apps, such as `delete.php`, `deleteuser.php` and `user_delete.php`. */
-const DELETING_FILE = /^(?:(?:delete|remove|destroy|unsubscribe)(?![drs]{1,2}[._-])[-_]?[a-z\d]*|[a-z\d]+[-_]?(?:delete|remove|destroy))\.(?:php|aspx?|jsp|cgi|do)$/i;
+const DELETING_FILE = /^(?:(?:delete|remove|destroy|unsubscribe)(?!(?:d|rs?|ers?)[._-])[-_]?[a-z\d]*|[a-z\d]+[-_]?(?:delete|remove|destroy)|del)\.(?:php|aspx?|jsp|cgi|do)$/i;
 /** What tells one part of a list from another is no id. */
 const LIST_PART = /(?:^|&)(?:page|offset|limit|sort)=[^&]*/gi;
 
@@ -140,7 +140,7 @@ const LIST_PART = /(?:^|&)(?:page|offset|limit|sort)=[^&]*/gi;
  */
 export function deletesSomething(name: string, hasLogin: boolean): boolean {
   const [, path = '', query = '', hash = ''] = /^([^?#]*)(?:\?([^#]*))?(.*)$/s.exec(name) ?? [];
-  if (query.split(/[&=]/).some((part) => DELETES.test(part))) return true;
+  if (query.split(/[&=]/).some((part) => DELETES.test(part) || part === 'del')) return true;
   const parts = [...path.split('/'), ...hash.split(/[#/?&=]/)].filter(Boolean);
   return parts.some((part, i) => {
     if (DELETING_FILE.test(part)) return true;

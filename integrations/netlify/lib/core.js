@@ -314,7 +314,9 @@ export async function triggerRun(opts, fetchImpl = fetch) {
     const todo = isAboutTeam ? ' Set FRONTGUARD_TEAM_ID to the id of the Frontguard team that pays.' : '';
     throw new Error(`Frontguard run request failed: ${res.status}${reason}${todo}`);
   }
-  return /** @type {Promise<{ id: string, statusUrl?: string }>} */ (res.json());
+  const run = /** @type {{ id: string, statusUrl?: string } | null} */ (await res.json().catch(() => null));
+  if (typeof run?.id !== 'string') throw new Error('Frontguard run request failed: the answer has no run in it. Check FRONTGUARD_API_URL.');
+  return run;
 }
 
 /**

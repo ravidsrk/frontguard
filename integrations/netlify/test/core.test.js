@@ -192,6 +192,10 @@ describe('triggerRun', () => {
         if (!answer) throw new TypeError('connection reset');
         return new Response('{"id":"r"}', { status: answer });
       };
+      // R-1253
+      for (const answer of ['{"ok":true}', '<h1>Welcome</h1>']) {
+        await expect(triggerRun(opts, async () => new Response(answer))).rejects.toThrow('Check FRONTGUARD_API_URL');
+      }
       const said = await triggerRun(opts, fakeFetch).then(({ id }) => id, (err) => err.message);
       return [said, keys.length, new Set(keys).size];
     };

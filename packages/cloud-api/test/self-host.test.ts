@@ -86,7 +86,10 @@ describe('docker-entrypoint.sh', () => {
     expect(status).toBe(0);
     expect(calls[0]).toBe(`dist/db/migrate-cli.js --local --persist-to ${dir}/wrangler`);
     expect(calls[1]).toBe('server');
-    expect(calls.filter((c) => c.includes('/cdn-cgi/handler/scheduled')).length).toBeGreaterThanOrEqual(1);
+    const scheduled = calls.filter((c) => c.includes('/cdn-cgi/handler/scheduled'));
+    expect(scheduled.length).toBeGreaterThanOrEqual(1);
+    // R-1251: fetch gives up after five minutes, and the log said that the work had failed.
+    expect(scheduled[0]).not.toContain('fetch(');
   });
 
   it('passes values with special characters on unchanged, and refuses those it cannot', () => {

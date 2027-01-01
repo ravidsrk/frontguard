@@ -1490,3 +1490,11 @@ Paths without a package are under packages/cli/src.
 | R-1244 | docs-content.ts, CHANGELOG.md, website changelog | They say that --threshold 1 was 1% in 0.2.2, but it was 100%, so a check would never fail | Audit 57 docs | high | Fixed: with a test, or text only |
 | R-1245 | cli crawler.ts | Normal pages such as /stain-remover.php, /blog/remove-windows-11-ads and /trash?page=2 are left out of the search (from R-1239) | Audit 57 docs | medium | Fixed: with a test, or text only |
 | R-1246 | cli index.ts | Long fractions in the warning on --threshold; --browsers , and --routes with a full address still blame a config (gap of R-1243) | Audit 57 docs | cosmetic | Fixed: with a test, or text only |
+| R-1247 | cli login-check.ts | A good run stops where the user is only a button and the one link of the login goes once it is read, such as an unread topic (from R-1238) | Audit 57 command line | high | Fixed: with a test |
+| R-1248 | cli login-check.ts | An ended login is missed in apps that draw their menu from saved browser data | Audit 57 command line | medium | Fixed: with a test |
+| R-1249 | cli crawler.ts | /posts/remove-wallpaper-in-5-steps and /destroyers.php are left out, and /del.php?id=3 is opened (from R-1231 and R-1239) | Audit 57 command line | low | Fixed: with a test |
+| R-1250 | cli login-check.ts | A good run stops when a link changes the start page to the one that visitors get, or a whole workspace | Audit 57 command line | low | Fixed: with a test |
+| R-1251 | cloud-api docker-entrypoint.sh | The log says that scheduled work failed when a round takes more than five minutes, although it succeeds | Audit 57 hosted | low | Fixed: with a test |
+| R-1252 | cli report.css | The focus ring around the screenshots is only a line at the top | Audit 57 design | cosmetic | Fixed: with a test |
+| R-1253 | netlify core.js | A wrong FRONTGUARD_API_URL that answers 200 makes the build wait for a run without an id | Audit 57 hosted | low | Fixed: with a test |
+| R-1254 | cli threshold.ts | --threshold 1% is refused by a message that says percentages are fine, with a hint on stack traces; 1.1 prints a long fraction | Audit 57 design | cosmetic | Fixed: with a test |

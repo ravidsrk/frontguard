@@ -1028,6 +1028,14 @@ describe('HTML report in a browser', () => {
     }
   });
 
+  // R-1252: `.main` cut it off on three sides.
+  it('draws the focus ring of the screenshots inside', async () => {
+    await open([shot('/a', 390)], 1280, 900);
+    const stage = page.locator('.shot.is-active .stage');
+    for (let i = 0; i < 40 && !(await stage.evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press('Tab');
+    expect(await stage.evaluate((el) => [getComputedStyle(el).outlineStyle, getComputedStyle(el).outlineOffset])).toEqual(['solid', '-2px']);
+  });
+
   // R-1228
   it('brings the change into view after an answer on a phone held sideways', async () => {
     await open(['/a', `/${'long-name/'.repeat(12)}`].map((path) => shot(path, 390)), 667, 375);

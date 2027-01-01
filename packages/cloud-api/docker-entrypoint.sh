@@ -97,11 +97,11 @@ if ! node "${MIGRATE_SCRIPT:-dist/db/migrate-cli.js}" --local --persist-to "$PER
 fi
 
 # The same schedule as the cron trigger in wrangler.toml. The path only answers
-# requests to localhost.
+# requests to localhost, and only when all the work is done. Not with fetch, which gives up after five minutes.
 SCHEDULE_SECONDS="${SCHEDULE_SECONDS:-900}"
 (
   while sleep "$SCHEDULE_SECONDS"; do
-    node -e "fetch('http://localhost:8787/cdn-cgi/handler/scheduled').then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); }).catch((err) => { console.error('[frontguard-api] scheduled work failed:', err.message); })"
+    node -e "const failed = (why) => console.error('[frontguard-api] scheduled work failed:', why); require('node:http').get('http://localhost:8787/cdn-cgi/handler/scheduled', (r) => { r.resume(); if (r.statusCode >= 300) failed('HTTP ' + r.statusCode); }).on('error', (err) => failed(err.message || err.code))"
   done
 ) &
 

@@ -34,7 +34,9 @@ const [SIGN_IN, SIGN_OUT] = ['\0sign-in', '\0sign-out'];
 const OFFERS_LOGIN = /\b(?:log[ -]?in|sign[ -]?in|anmelden|einloggen|se connecter|connexion|iniciar sesi[oó]n|accedi|inloggen|logga in)\b/i;
 const OFFERS_LOGOUT = /^(?:log[ -]?out|sign[ -]?out|abmelden|ausloggen|se déconnecter|déconnexion|cerrar sesión|esci|uitloggen|logga ut)$/i;
 
+const PASSWORD = `${FIELD}input password`;
 const isLink = (line: string): boolean => line.startsWith(TO);
+const isOffer = (line: string): boolean => line === SIGN_IN || line === PASSWORD || (isLink(line) && LOGIN.test(line));
 const offersLogin = (line: string): boolean => line.length < 60 && !line.startsWith('\0') && OFFERS_LOGIN.test(line);
 
 const placeOf = (url: string): string => {
@@ -70,12 +72,17 @@ const ownOf = (withLogin: Look, without: Look): string[] => [...withLogin].filte
 export function loginOn(before: { first: Look; withLogin: Look; without: Look }, now: Look, visitor: Look): 'works' | 'ended' | undefined {
   const { first, withLogin, without } = before;
   const came = [...without].filter((line) => !withLogin.has(line) && now.has(line) && visitor.has(line));
-  if (came.some((line) => line.startsWith(AT) || line === `${FIELD}input password`)) return 'ended';
+  if (came.includes(PASSWORD)) return 'ended';
+  if (now.has(SIGN_OUT) && !visitor.has(SIGN_OUT)) return 'works';
   // Links that are others each time are no sign.
   const own = ownOf(withLogin, without).filter((line) => first.has(line) && !visitor.has(line));
   if (own.some((line) => now.has(line))) return 'works';
   const isVisitor = [...now].every((line) => !isLink(line) || visitor.has(line));
-  if (own.length > 0 && isVisitor && came.length > 0) return 'ended';
+  // A link that only the login has can go by itself, such as that of an unread message, and a start page can become the one that
+  // visitors get. Then visitors are offered a login, and this page is not.
+  const isOffered = [...visitor].some((line) => isOffer(line) && !withLogin.has(line) && !now.has(line));
+  if (came.some((line) => line.startsWith(AT))) return isOffered && !isVisitor ? undefined : 'ended';
+  if (own.length > 0 && isVisitor && came.length > 0 && !isOffered) return 'ended';
   if (came.some((line) => offersLogin(line) || (isLink(line) && LOGIN.test(line)))) return 'ended';
   // In another language. A new text that visitors get too, such as the title of an article, offers nothing.
   if (isVisitor && came.includes(SIGN_IN) && [...now].some((line) => offersLogin(line) && !withLogin.has(line) && !visitor.has(line))) return 'ended';
@@ -90,7 +97,7 @@ const isTakenOnce = (first: Look, again: Look, without: Look): boolean =>
 
 /** The page offers a login to somebody who should have one, and has nothing that a visitor does not get. */
 const isOutside = (withLogin: Look, without: Look): boolean =>
-  ownOf(withLogin, without).length === 0 && [...withLogin].some((line) => without.has(line) && (line === SIGN_IN || line === `${FIELD}input password` || (isLink(line) && LOGIN.test(line))));
+  ownOf(withLogin, without).length === 0 && [...withLogin].some((line) => without.has(line) && isOffer(line));
 
 const isSame = (a: Look, b: Look): boolean => a.size === b.size && [...a].every((line) => b.has(line));
 
@@ -128,8 +135,11 @@ export class LoginCheck {
 
   /** The page that somebody without a login sees, when the saved login has ended. */
   async endedAt(): Promise<string | undefined> {
-    let [compared, same] = [0, 0];
+    let [compared, same, isAlive] = [0, 0, false];
     for (const { asked, limit, first, withLogin, ...kept } of this.pages) {
+      // An app can draw its menu from what it saved in the browser, also when the login has ended. A page that visitors cannot open tells.
+      const isGated = (other: Seen): boolean => [...withLogin.look].some((line) => line.startsWith(AT) && !other.look.has(line));
+      if (isAlive && kept.without && !isGated(kept.without)) continue;
       const without = kept.without ?? (await this.look(false, asked, 500, limit));
       if (!without) continue;
       compared++;
@@ -139,17 +149,22 @@ export class LoginCheck {
       for (let tries = 0; tries < 3; tries++) {
         const quiet = tries === 0 ? 100 : 1000;
         const [now, visitor = without] = await Promise.all([this.look(true, asked, quiet, limit), this.look(false, asked, quiet, limit)]);
-        // Some servers answer so to too many requests.
+        // Some servers answer so to too many requests, and then a visitor gets it too.
         const isRefused = now?.status === 403 && without.status !== 403;
+        if (isRefused && visitor.status !== 403) {
+          landed = now.landed;
+          continue;
+        }
         // What an app shows while it loads can look like its login page.
         const login = now && !isRefused && (now.isLoaded || !withLogin.isLoaded) ? loginOn({ first, withLogin: withLogin.look, without: without.look }, now.look, visitor.look) : undefined;
-        if (login === 'works') return undefined;
-        landed = login && now?.landed;
+        if (login === 'works' && isGated(without)) return undefined;
+        isAlive ||= login === 'works';
+        landed = login === 'ended' ? now?.landed : undefined;
         if (!landed) break;
       }
       if (landed) return landed;
     }
-    this.changesNothing = compared > 0 && same === compared;
+    this.changesNothing = !isAlive && compared > 0 && same === compared;
     return undefined;
   }
 
