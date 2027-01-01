@@ -2,6 +2,15 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[06:22] Phase 7 of 7: Fix until done
+Done: audit 62 with four fresh reviewers, all 15 findings fixed
+Now: full check run on all packages
+Next: audit 63 (clean audits in a row: 0 of 2)
+Issues: 1526 fixed / 0 open / 3 blocked / 1 on the roadmap / 1530 total
+Checks: types and tests of the changed parts pass; lint and the full run follow
+Decisions or problems: 10 of the 15 came from my last rewrite of the fade-in step, two of them serious. It now measures what a part would cover, see DECISIONS.md
+Commit: see the log
+
 [05:25] Phase 7 of 7: Fix until done
 Done: audit 61 with four fresh reviewers, all 19 findings fixed
 Now: full check run on all packages
