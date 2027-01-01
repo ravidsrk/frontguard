@@ -78,12 +78,13 @@ function replaceWebTokens(text: string, by: string): string {
   if (!text.includes('.eyJ')) return text;
   return text.replace(/[\w.-]+/g, (run) => {
     const parts = run.split('.');
-    for (let i = 0; i + 1 < parts.length; i++) {
-      const start = parts[i]!.search(/(?<![a-zA-Z0-9])eyJ[\w-]{8}/);
-      if (start < 0 || !/^eyJ[\w-]{8}/.test(parts[i + 1]!)) continue;
-      parts.splice(i, 3, parts[i]!.slice(0, start) + by);
+    const clean: string[] = [];
+    for (let i = 0; i < parts.length; i++) {
+      const start = /^eyJ[\w-]{8}/.test(parts[i + 1] ?? '') ? parts[i]!.search(/(?<![a-zA-Z0-9])eyJ[\w-]{8}/) : -1;
+      clean.push(start < 0 ? parts[i]! : parts[i]!.slice(0, start) + by);
+      if (start >= 0) i += 2;
     }
-    return parts.join('.');
+    return clean.join('.');
   });
 }
 

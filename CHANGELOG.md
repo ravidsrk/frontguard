@@ -110,6 +110,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Redacting a very long text made of web tokens took several seconds. It takes a fraction of a second.
 - On computers that draw letters with colored edges, such as GitHub's Ubuntu runners, a link or small text in a new color passed without a word. It is listed now. Text that only moved by a part of a pixel no longer fails a page there.
 - The toolbar of the report and the list of monitors no longer wrap in a window of about 900 px on computers that round the width of letters.
 - Parts of a page that fade in when a visitor scrolls to them are in the screenshot, also with the Playwright plugin. Before, they were blank, and a change in them passed without a word. Such pages show as changed once: look at them and save. The page is not scrolled for it. Parts that would cover other content, such as closed menus, stay hidden.

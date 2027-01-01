@@ -1604,3 +1604,4 @@ Paths without a package are under packages/cli/src.
 | R-1358 | packages/cli/test/report/html-review.test.ts | A test reads the color of a button while it is still pressed | CI of PR 447 | low | Fixed: It waits until the button is let go. |
 | R-1359 | packages/playwright/src/diff.ts | The Playwright plugin does not load in a CommonJS project | CI of PR 447; came with the fix of R-1354 | high | Fixed: It loads no module of the CLI that only works as an ES module. The test of the packed packages passes. |
 | R-1360 | packages/cli/test/render/docker.test.ts | A test takes the trace export from its old file | CI of PR 447 | low | Fixed: The import is right. |
+| R-1361 | packages/cli/src/utils/redact.ts | A megabyte of web tokens takes several seconds to redact | CI of PR 447: 4.9 s on Node 24, limit 4 s | low | Fixed: One pass over the text. Same result as before on 300,000 random texts. |
