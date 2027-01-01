@@ -1484,3 +1484,6 @@ Paths without a package are under packages/cli/src.
 | R-1238 | cli login-check.ts | An ended login is missed on login pages without a password field or a known word, such as 'Continue with Google' (from R-1222) | Audit 56 command line | high | Fixed: with a test |
 | R-1239 | cli crawler.ts | With a login /admin/posts/delete-all-drafts is opened (from R-1225), and older forms such as /deleteuser.php?id=7, /item-delete/7 and /trash/empty | Audit 56 command line | medium | Fixed: with a test |
 | R-1240 | cli login-check.ts | No warning about an expired login when the saved state also holds a cookie consent (gap of R-1205) | Audit 56 command line | medium | Fixed: with a test |
+| R-1241 | cli report.client.js | In low windows with notices an answer scrolls the name of the next shot below the notices (gap of R-1227) | Audit 56 design | low | Fixed: with a test |
+| R-1242 | cloud-api dashboard | An empty field for the hours of quiet time ends the quiet time | Audit 56 design | low | Fixed: with a test |
+| R-1243 | cli index.ts | A mistyped --url, --browsers or --routes is blamed on a config, also when there is none | Audit 56 design | cosmetic | Fixed: with a test |

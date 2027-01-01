@@ -1015,6 +1015,19 @@ describe('HTML report in a browser', () => {
     expect(await top()).toBeCloseTo(before, 0);
   });
 
+  // R-1241: it went below the notices.
+  it.each([[901, 485], [1024, 525], [1280, 445]])('never scrolls the name below the notices after an answer at %i x %i', async (width, height) => {
+    const fingerprintCheck = { fields: ['os'], lines: ['os: baseline linux, current darwin'], missing: false, strictFailure: false };
+    await open(['/a', '/checkout', `/${'long-name/'.repeat(12)}`, '/d'].map((path) => shot(path, 390)), width, height, { fingerprintCheck, accessibilityFailure: '3 violations: color-contrast, label, link-name' });
+    for (let i = 0; i < 3; i++) {
+      await page.getByRole('button', { name: 'Yes, keep it' }).click();
+      await page.waitForTimeout(400);
+      const name = (await page.locator('.shot.is-active h2').boundingBox())!;
+      const main = (await page.locator('.main').boundingBox())!;
+      expect(name.y + name.height - main.y, `answer ${i + 1}`).toBeGreaterThan(20);
+    }
+  });
+
   // R-1228
   it('brings the change into view after an answer on a phone held sideways', async () => {
     await open(['/a', `/${'long-name/'.repeat(12)}`].map((path) => shot(path, 390)), 667, 375);

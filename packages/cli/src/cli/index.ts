@@ -15,6 +15,7 @@
 
 import chalk from 'chalk';
 import { Command, CommanderError, Option } from 'commander';
+import { isHttpUrl } from '../discovery/story-url.js';
 import { configError, configSchema, duplicateBaselineKeyMessage, loadConfig, loadConfigOr } from '../core/config.js';
 import { runPipeline, runJudgePipeline, updateBaselines } from '../core/pipeline.js';
 import { SetupError } from '../core/pipeline-errors.js';
@@ -118,6 +119,14 @@ export async function buildConfig(
   oneOf('--mode', opts.mode, ['compare', 'judge']);
   oneOf('--output', opts.output, ['console', 'json']);
 
+  // The config is not to blame for these. There may be none.
+  if (opts.url && !isHttpUrl(String(opts.url))) {
+    throw new SetupError(`Invalid --url value "${String(opts.url)}": expected a full address, such as https://example.com`);
+  }
+  for (const browser of String(opts.browsers ?? '').split(',').map((name) => name.trim()).filter(Boolean)) {
+    oneOf('--browsers', browser, ['chromium', 'firefox', 'webkit']);
+  }
+
   // Load base config from file (or defaults). A finished report can replace an absent one too.
   let config = await loadConfigOr(opts.config as string | undefined, ((opts.url || opts.previewUrl) as string | undefined) || (opts.hasReport ? 'http://localhost:3000' : undefined));
 
@@ -144,6 +153,8 @@ export async function buildConfig(
       return entries.length > 0 ? entries : [{ entry: page }];
     });
     config.routes = picked.map(({ entry }) => entry);
+    const wrong = picked.find(({ entry }) => typeof entry === 'string' && !entry.startsWith('/') && !isHttpUrl(entry))?.entry;
+    if (wrong) throw new SetupError(`Invalid --routes value "${wrong as string}": expected a path, such as /pricing`);
     config.somePages = true;
     config.unlisted = picked.flatMap(({ entry, name }) => (name === undefined && typeof entry === 'string' ? [entry] : []));
     const names = routeNames(config.routes, config.baseUrl);

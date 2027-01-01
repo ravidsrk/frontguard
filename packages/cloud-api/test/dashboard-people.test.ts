@@ -88,6 +88,10 @@ describe('forms that are refused', () => {
     expect(snooze.status).toBe(400);
     expect(alertOf(snooze.doc)).toContain('between 0 and 720');
     expect(snooze.doc.querySelector<HTMLInputElement>('[name=hours]')?.value).toBe('9000');
+    // R-1242: an empty field counted as 0, which ends the quiet time.
+    const empty = await visit('/dashboard/monitors/m1/snooze', { hours: '' });
+    expect(empty.status).toBe(400);
+    expect(alertOf(empty.doc)).toContain('Enter the hours');
   });
 
   it('call every field by its label', async () => {

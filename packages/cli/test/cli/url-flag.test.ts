@@ -30,6 +30,15 @@ describe('--url', () => {
     expect(comparedAddress(config)).toBe('http://127.0.0.1:1');
   });
 
+  // R-1243: it blamed a config.
+  it.each([
+    [{ url: 'shop.example' }, 'Invalid --url value "shop.example": expected a full address, such as https://example.com'],
+    [{ browsers: 'chromium,ie' }, 'Invalid --browsers value "ie"'],
+    [{ routes: '/,pricing' }, 'Invalid --routes value "pricing": expected a path, such as /pricing'],
+  ])('names the option that is wrong: %j', async (flags, message) => {
+    await expect(configFor({}, flags)).rejects.toThrow(message);
+  });
+
   it('knows a story that --routes picks', async () => {
     const config = await configFor(
       { storybook: { url: 'https://stories.example.com' } },

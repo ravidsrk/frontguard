@@ -794,8 +794,9 @@ sessionDashboardRoutes.post('/monitors/:id/snooze', async (c) => {
   const m = await store.getMonitor(id);
   if (m && m.userId === userId) {
     const hours = Number(form.hours ?? 24);
-    if (!Number.isFinite(hours) || hours < 0 || hours > 720) {
-      const error = 'Hours must be between 0 and 720';
+    const isEmpty = typeof form.hours === 'string' && form.hours.trim() === '';
+    if (isEmpty || !Number.isFinite(hours) || hours < 0 || hours > 720) {
+      const error = isEmpty ? 'Enter the hours. 0 turns alerts back on.' : 'Hours must be between 0 and 720';
       return refuse(c, 400, { error }, () => monitorPage(c, session, m, 400, { error, field: 'hours', values: typedValues(form) }));
     }
     const snoozedUntil =

@@ -641,7 +641,7 @@ export function renderMonitorDetail(
     <form method="post" action="/dashboard/monitors/${id}/snooze" class="actions">
       ${hiddenCsrf}
       <label for="snooze-hours">Hours</label>
-      <input id="snooze-hours" name="hours" type="number" value="${escapeHtml(typed.hours ?? '24')}" min="0" max="720" style="width:7rem"${hours.attributes}/>
+      <input id="snooze-hours" name="hours" type="number" value="${escapeHtml(typed.hours ?? '24')}" min="0" max="720" required style="width:7rem"${hours.attributes}/>
       <button type="submit" id="snooze"${savedNow === 'snooze' ? ' aria-describedby="snooze-saved"' : ''}>Snooze alerts</button>
       ${savedNow === 'snooze' ? `<span id="snooze-saved" class="badge ok" role="status">${isSnoozed ? `No alerts until ${escapeHtml(dateTime(alertState!.snoozedUntil!))}` : 'Alerts are on'}</span>` : ''}
       ${hours.notes}
