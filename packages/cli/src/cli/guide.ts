@@ -24,7 +24,7 @@ export const GUIDE_TOPICS: readonly GuideTopic[] = [
     content: `# Setup, Discovery & Route Actions
 
 ## 1. Initialize Configuration
-Run \`npx -p @frontguard/cli frontguard init\` or create \`frontguard.config.ts\`. That file imports the package, so install it in the project first (\`npm install -D @frontguard/cli\`):
+Run \`npx -p @frontguard/cli frontguard init\` or create \`frontguard.config.ts\` yourself. The one below imports the package, so it needs \`npm install -D @frontguard/cli\` first. A plain \`export default { ... }\`, as \`init\` writes it, needs no install:
 
 \`\`\`ts
 import { defineConfig } from '@frontguard/cli';

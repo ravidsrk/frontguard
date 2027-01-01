@@ -1542,7 +1542,8 @@ ${scriptOpen(data.cspNonce)}
       })
       .catch(function(err){
         setBusy(false);
-        setStatus('Not saved: ' + err.message);
+        // Only a request that reached nothing ends with a TypeError, and each browser words it in its own way.
+        setStatus('Not saved: ' + (err instanceof TypeError ? 'no connection. Check it, then try again.' : err.message));
         return null;
       });
   }

@@ -85,6 +85,16 @@ function storyIndexSchema(name: "ladle" | "histoire") {
 const once = <T>(list: T[]): T[] => [...new Set(list)];
 
 /** Zod schema for route-discovery options. */
+function whyNoPlugin(plugin: unknown): string | undefined {
+  // `isCi && createX()` leaves a plugin out on purpose.
+  if (plugin === false) return undefined;
+  if (typeof plugin === "function") return `is a function, not a plugin. Call it: ${plugin.name || "createMyPlugin"}()`;
+  if (typeof plugin === "string") return `is the text "${plugin}", not a plugin. Import the plugin in frontguard.config.ts and call it, such as createA11yPlugin()`;
+  if (typeof (plugin as { then?: unknown } | null | undefined)?.then === "function") return "is a promise, not a plugin. Write await before the call";
+  const name = (plugin as { name?: unknown } | null | undefined)?.name;
+  return typeof name === "string" && name.trim() ? undefined : "is not a plugin: it has no name";
+}
+
 const discoverSchema = z.object({
   startUrl: z
     .string()
@@ -687,8 +697,11 @@ export const configSchema = z.object({
     .max(10_000)
     .optional(),
 
-  /** Plugins are runtime objects — validated structurally, not by Zod. */
-  plugins: z.array(z.any()).optional(),
+  /** Objects with functions, so only their form is looked at. One that is no plugin would leave its check out without a word. */
+  plugins: z.array(z.any().superRefine((plugin: unknown, ctx) => {
+    const wrong = whyNoPlugin(plugin);
+    if (wrong) ctx.addIssue(wrong);
+  })).transform((plugins) => plugins.filter((plugin) => plugin !== false)).optional(),
 
   /** Enable SSIM perceptual diff fallback for borderline results. */
   ssimFallback: z.boolean().optional().default(true),

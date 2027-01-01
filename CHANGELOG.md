@@ -110,6 +110,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Playwright plugin: on a right-to-left page that is wider than the window, `selector` and `fullPage: false` take the right part of the page. Before, the picture could miss the element, and a broken one passed. Look at such baselines and save them again.
+- `ignore` with a `rect`, and `maskRegions` of the Playwright plugin, cover the right place on a right-to-left page that is wider than the window. Before, they covered another one.
+- An entry of `plugins` that is not a plugin, such as a name or a function that was not called, stops the run with exit code 2. Before, its check was left out without a word.
+- Dashboard: without a connection, a decision says so and what to do. Alerts and reports of the API write small limits in full, such as 0.05%.
+- GitHub App: a check is looked at again later when GitHub does not answer for a moment, so it does not go on blocking for no reason.
+- Website: a link to the section or page you are on takes you there again.
 - Playwright plugin: `targetSelector` names the right element on phones, sharp screens and with `fullPage: false` on a scrolled page. Before, it could name one further down.
 - Report: on a right-to-left page that is wider than the screen, the element named for a change is the right one.
 - A run no longer waits for ever for an S3 server that takes an image and does not answer. After 60 seconds it goes on without the images.

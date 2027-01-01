@@ -232,7 +232,8 @@ form:not(.dock) > .actions { margin-top: var(--s5); }
 .add > summary:active { border-color: var(--mute); background: var(--mute); }
 .add[open] > summary:active { background: var(--line); }
 .add > .sheet { margin-top: var(--s4); }
-.add + * { margin-top: var(--s5); }
+/* With no monitors a section follows, which has its own. */
+.add + :not(.section) { margin-top: var(--s5); }
 
 .notice { margin-bottom: var(--s5); padding: var(--s3) var(--s4); border-left: 4px solid var(--warn); background: var(--warn-tint); color: var(--ink); }
 main > p + .notice { margin-top: var(--s5); }

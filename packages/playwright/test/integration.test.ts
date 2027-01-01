@@ -400,6 +400,43 @@ describe.skipIf(skipBrowserTests)('visualTest real-browser integration', () => {
     }
   }, 60_000);
 
+  // R-1391, R-1392
+  it.each([['an element', { selector: 'nav' }, {}], ['the window', { fullPage: false }, {}], ['the window of a phone', { fullPage: false }, { deviceScaleFactor: 2, viewport: { width: 400, height: 300 } }]])(
+    'sees a change of %s on a page that grows to the left, and not under a mask', async (name, options, device) => {
+      const context = await browser.newContext({ viewport: { width: 800, height: 300 }, ...device });
+      const page = await context.newPage();
+      const html = (color: string) => `<html dir="rtl"><body style="margin:0"><nav style="display:flex"><a style="width:150px;height:60px;background:${color}"></a><b id="next" style="width:100px;height:60px;background:green"></b></nav><table style="width:1000px"><tr><td>wide`;
+      const check = async (color: string, more: object) => {
+        await page.setContent(html(color));
+        return visualTest(page, `grows-left-${name}`, { baselineDir, threshold: 0.0001, ...options, ...more });
+      };
+      try {
+        await check('orange', { update: true });
+        expect((await check('orange', {})).passed).toBe(true);
+        const changed = await check('red', {});
+        expect(changed.passed).toBe(false);
+        expect(changed.clusters?.map((cluster) => cluster.targetSelector)).toEqual(['a']);
+        // As wide as the window, which the element is too. The phone has half the width and twice the pixels.
+        expect(PNG.sync.read(fs.readFileSync(changed.baselinePath)).width).toBe(800);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
+  it('masks a region of a page that grows to the left where it is in the picture', async () => {
+    const page = await browser.newPage({ viewport: { width: 800, height: 300 } });
+    const html = (color: string) => `<html dir="rtl"><body style="margin:0"><a style="display:block;width:150px;height:60px;background:${color}"></a><table style="width:1000px"><tr><td>wide`;
+    const options = { baselineDir, threshold: 0.0001, maskRegions: [{ x: 850, y: 0, width: 150, height: 60 }] };
+    try {
+      await page.setContent(html('orange'));
+      await visualTest(page, 'mask-grows-left', { ...options, update: true });
+      await page.setContent(html('red'));
+      expect((await visualTest(page, 'mask-grows-left', options)).passed).toBe(true);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
   // R-1386, R-1387
   it.each([
     ['a phone', { deviceScaleFactor: 3, viewport: { width: 390, height: 664 }, isMobile: true }, '', {}],

@@ -421,7 +421,18 @@ async function whyNotNeutral(env: GitHubAppEnv, target: CheckTarget, { isRepair 
   return compared ? `An earlier check of this commit has compared its pages, ${BLOCKS_UNTIL_TESTED}` : undefined;
 }
 
-/** Every check without a run ends here. False when GitHub did not take it, or did not say whether it may be `neutral`. */
+/** {@link lookAgainAtNewest}. False when GitHub did not let it, so that the schedule tries again. */
+async function looksAgain(env: GitHubAppEnv, target: CheckTarget): Promise<boolean> {
+  try {
+    await retried(() => lookAgainAtNewest(env, target));
+    return true;
+  } catch (err) {
+    console.warn(`[github-app] The newest check of ${target.commitSha} is looked at again later: ${errorText(err)}`);
+    return false;
+  }
+}
+
+/** Every check without a run ends here. False when GitHub did not take it, or did not say what the other checks of the commit are. */
 async function tellNoRun(env: GitHubAppEnv, target: CheckTarget, ending: Ending): Promise<boolean> {
   const { reason, conclusion = 'neutral', detailsUrl } = ending;
   let why: string | undefined;
@@ -439,9 +450,7 @@ async function tellNoRun(env: GitHubAppEnv, target: CheckTarget, ending: Ending)
     detailsUrl,
   });
   if (isTold && target.installationId != null && (why ? why === STILL_UNDER_WAY : conclusion === 'neutral')) {
-    await lookAgainAtNewest(env, target).catch((err: unknown) => {
-      console.warn(`[github-app] The newest check of ${target.commitSha} was not looked at again: ${errorText(err)}`);
-    });
+    return looksAgain(env, target);
   }
   return isTold;
 }
@@ -963,7 +972,7 @@ export async function sweepPending(env: GitHubAppEnv, now = Date.now()): Promise
   for (const ending of await listEndings(env)) {
     try {
       const tooLate = now - ending.since >= END_RETRY_HOURS * 60 * 60_000;
-      if (tooLate || (await checkStatus(env, ending)) === 'completed' || (await tellNoRun(env, ending, ending))) await forgetEnding(env, ending.checkRunId);
+      if (tooLate || ((await checkStatus(env, ending)) === 'completed' ? await looksAgain(env, ending) : await tellNoRun(env, ending, ending))) await forgetEnding(env, ending.checkRunId);
     } catch (err) {
       console.error(`[github-app] Check Run ${ending.checkRunId} is left for the next time`, err);
     }

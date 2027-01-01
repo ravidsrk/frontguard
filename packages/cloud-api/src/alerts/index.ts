@@ -12,7 +12,7 @@ import { breakable, cut, isolate } from '../page-text.js';
 import { count } from '../count.js';
 import { laterThan, type Monitor, type MonitorAlertState, type MonitorStop, type PagerDutyIncident, type ToldRecord } from '../db/monitors.js';
 import type { Store } from '../db/store.js';
-import { compareDiffToThreshold } from '../threshold.js';
+import { compareDiffToThreshold, limitPercent } from '../threshold.js';
 import {
   assertSafeSlackWebhookUrl,
   type HostResolver,
@@ -211,7 +211,7 @@ function slackRows(alerts: MonitorAlert[]): string {
     if (a.kind === 'error') return `• Check failed — ${escapeSlack(cut(a.message ?? 'target unreachable or sandbox error', MAX_MESSAGE_LENGTH))}`;
     // The marks of `isolate` stand inside, because Slack reads a backtick as the start of code only after a space.
     const route = `\`${isolate(escapeSlack(cut(a.route, MAX_ROUTE_LENGTH)))}\``;
-    return `• ${route} @ ${a.viewport}px — *${a.diffPercentage.toFixed(2)}%* changed (threshold ${(a.threshold * 100).toFixed(1)}%)`;
+    return `• ${route} @ ${a.viewport}px — *${a.diffPercentage.toFixed(2)}%* changed (threshold ${limitPercent(a.threshold)})`;
   });
   const text = () => [...lines, ...(alerts.length > lines.length ? [`…and ${alerts.length - lines.length} more`] : [])].join('\n');
   while (text().length > MAX_SLACK_SECTION) lines.pop();

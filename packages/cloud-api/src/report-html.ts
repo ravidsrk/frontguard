@@ -2,6 +2,7 @@ import type { Run } from './types.js';
 import { FONT_PRELOAD, REPORT_STYLES } from './dashboard/styles.js';
 import { cell, dateTime, describeResult, escapeHtml, pageHtml, pagesNotChecked, runTitle, table, titleHtml } from './dashboard/format.js';
 import { errorReason, isResultError } from './outcome.js';
+import { limitPercent } from './threshold.js';
 import type { PendingScreenshot } from './storage/persist-screenshots.js';
 
 /** A report is a document: it runs no scripts, and shows images of this host only. */
@@ -35,7 +36,7 @@ export function generateReportHtml(run: Run): string {
     ['Site', run.url],
     ['Started', dateTime(run.createdAt)],
     ['Finished', run.completedAt ? dateTime(run.completedAt) : 'Not yet'],
-    ['Limit', `${(run.threshold * 100).toFixed(1)}%`],
+    ['Limit', limitPercent(run.threshold)],
     ['Browsers', run.browsers.join(', ')],
     ['Pages', String(run.routes.length)],
     ['Widths', run.viewports.map((width) => `${width}px`).join(', ')],

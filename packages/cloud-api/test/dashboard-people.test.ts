@@ -597,6 +597,13 @@ describe('diff viewer', () => {
     expect(v.get('region-form').hidden).toBe(false);
   });
 
+  it('says what to do when the request reaches nothing', async () => {
+    const v = open(saved);
+    Object.assign(v.dom.window, { fetch: () => Promise.reject(new (v.dom.window as unknown as { TypeError: typeof TypeError }).TypeError('Failed to fetch')) });
+    v.get('approve').click();
+    await vi.waitFor(() => expect(v.status()).toBe('Not saved: no connection. Check it, then try again.'));
+  });
+
   it('stays on the page and says why when a decision or region is not saved', async () => {
     const v = open(() => ({ status: 403, json: { error: 'Forbidden' } }));
     v.get('approve').click();

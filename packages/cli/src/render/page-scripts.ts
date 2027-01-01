@@ -188,6 +188,9 @@ export function coverRectsInPage(arg: {
   // An absolute box past the page edge would make the page, and the shot, larger.
   const pageWidth = Math.max(root.scrollWidth, document.body?.scrollWidth ?? 0);
   const pageHeight = Math.max(root.scrollHeight, document.body?.scrollHeight ?? 0);
+  // A page that reads from right to left grows to the left, and its picture begins there.
+  const isRtl = getComputedStyle(document.body ?? root).direction === 'rtl';
+  const start = isRtl && !arg.viewport ? root.clientWidth - root.scrollWidth : 0;
   for (const rect of arg.rects) {
     let { width, height } = rect;
     if (!arg.viewport) {
@@ -197,7 +200,7 @@ export function coverRectsInPage(arg: {
     }
     const box = document.createElement('div');
     box.setAttribute('data-frontguard-mask-region', 'true');
-    box.style.cssText = `position:${arg.viewport ? 'fixed' : 'absolute'};left:${rect.x}px;top:${rect.y}px;width:${width}px;height:${height}px;margin:0;background:#808080;z-index:999999;pointer-events:none;`;
+    box.style.cssText = `position:${arg.viewport ? 'fixed' : 'absolute'};left:${start + rect.x}px;top:${rect.y}px;width:${width}px;height:${height}px;margin:0;background:#808080;z-index:999999;pointer-events:none;`;
     root.appendChild(box);
   }
 }

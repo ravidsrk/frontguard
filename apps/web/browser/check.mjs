@@ -230,6 +230,33 @@ const JOURNEYS = {
       await page.context().close();
     }
   },
+  'a link to where the reader already is goes there again': async (browser, base, faults) => {
+    for (const device of ['desktop', 'phone']) {
+      const page = await open(browser, device, faults);
+      const away = () => page.evaluate(() => { window.scrollTo({ top: 3000, behavior: 'instant' }); return new Promise((next) => setTimeout(next, 300)); });
+      const arrives = () => page.waitForFunction(() => {
+        const { top } = document.getElementById(location.hash.slice(1)).getBoundingClientRect();
+        return top >= 0 && top < 400 && document.activeElement?.id === location.hash.slice(1);
+      });
+      await openReady(page, `${base}/docs/quick-start#catch-a-change`);
+      await away();
+      const all = page.getByRole('button', { name: /^All \d+ articles/ });
+      if (await all.isVisible()) await all.click();
+      await page.getByLabel('Search the docs').fill('catch a change');
+      await page.locator('a[href="/docs/quick-start#catch-a-change"]').first().click();
+      await arrives();
+      await away();
+      const contents = page.getByRole('button', { name: 'On this page' });
+      if (await contents.isVisible()) await contents.click();
+      await page.locator('a[href="#catch-a-change"]').last().click();
+      await arrives();
+      await openReady(page, `${base}/pricing`);
+      await away();
+      await page.getByRole('contentinfo').getByRole('link', { name: 'Pricing' }).click();
+      await page.waitForFunction(() => scrollY === 0);
+      await page.context().close();
+    }
+  },
   'another page does not scroll into place': async (browser, base, faults) => {
     const page = await open(browser, 'desktop', faults, { reducedMotion: 'no-preference' });
     await page.goto(base);

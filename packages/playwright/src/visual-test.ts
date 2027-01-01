@@ -322,6 +322,8 @@ async function compareVisual(
     }
 
     const takeCapture = async (): Promise<Buffer> => {
+      const clip = opts.fullPage && !opts.selector ? null : await partOfWideRtlPage(page, opts.selector);
+      if (clip) return Buffer.from(await page.screenshot({ fullPage: true, clip, type: 'png' }));
       if (opts.selector && typeof (page as unknown as { locator?: unknown }).locator === 'function') {
         const rawLoc = (
           page as unknown as {
@@ -757,6 +759,32 @@ async function readOptionalPageText(
   } catch (err) {
     return { error: `The text of ${selector} could not be read. ${firstLine(err)}` };
   }
+}
+
+/**
+ * Where the element or the window is in the picture of a whole page that reads from right to left and is wider than the
+ * window. Such a page grows to the left, and Chromium takes a part of it from there, so a picture of its own shows another
+ * part. Null for every other page.
+ */
+async function partOfWideRtlPage(page: Page, selector?: string): Promise<{ x: number; y: number; width: number; height: number } | null> {
+  const isWide = await page.evaluate(() => {
+    const root = document.documentElement;
+    return getComputedStyle(document.body ?? root).direction === 'rtl' && root.scrollWidth > root.clientWidth;
+  });
+  // Anything else than true is a page of a test without a browser.
+  if (isWide !== true) return null;
+  const target = selector ? page.locator(selector).first() : null;
+  await target?.scrollIntoViewIfNeeded();
+  const box = await target?.boundingBox();
+  if (target && !box) return null;
+  return page.evaluate((found) => {
+    const root = document.documentElement;
+    const { x, y, width, height } = found ?? { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight };
+    const left = x + window.scrollX + root.scrollWidth - root.clientWidth;
+    const top = y + window.scrollY;
+    const [from, above] = [Math.floor(left), Math.floor(top)];
+    return { x: from, y: above, width: Math.ceil(left + width) - from, height: Math.ceil(top + height) - above };
+  }, box ?? null);
 }
 
 /** Compares the page with its baseline. When that fails it prints why, because `expect(passed)` only shows `false`. */

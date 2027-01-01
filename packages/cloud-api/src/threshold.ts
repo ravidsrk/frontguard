@@ -15,3 +15,6 @@ export function compareDiffToThreshold(
   if (Math.abs(delta) <= tolerance) return 0;
   return delta < 0 ? -1 : 1;
 }
+
+/** A limit as people set it. Rounded further, a change of 0.06% could seem to be below a limit of 0.05%. */
+export const limitPercent = (ratio: number): string => `${Number((ratio * 100).toFixed(4))}%`;

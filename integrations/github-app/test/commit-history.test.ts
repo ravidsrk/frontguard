@@ -20,12 +20,16 @@ let isListDown: boolean;
 let entries: Map<string, string>;
 let hasKv: boolean;
 let hasKey: boolean;
+let hasTemplate: boolean;
+/** Waits before GitHub takes the change of a check. */
+let beforeChange: ((id: number) => Promise<void> | void) | undefined;
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.spyOn(globalThis, 'setTimeout').mockImplementation(((work: () => void) => queueMicrotask(work)) as never);
   for (const method of ['error', 'warn'] as const) vi.spyOn(console, method).mockImplementation(() => {});
+  [hasTemplate, beforeChange] = [false, undefined];
   clearPreviewUrlCache();
   [checks, runs, github, isListDown, entries, hasKv, hasKey] = [[], [], {}, false, new Map(), true, true];
   vi.stubGlobal('fetch', async (input: string, init: RequestInit = {}) => {
@@ -38,6 +42,7 @@ beforeEach(() => {
     if (listed) return isListDown ? json({}, 502) : json({ check_runs: checks.flatMap((check, i) => (check.head_sha === listed ? [{ id: i + 1, ...check }] : [])).reverse() });
     if (url.pathname.endsWith('/check-runs')) return json({ id: checks.push(body) }, 201);
     const id = Number(/\/check-runs\/(\d+)$/.exec(url.pathname)?.[1]);
+    if (id) await beforeChange?.(id);
     if (id) return json({ id, ...Object.assign(checks[id - 1]!, body) });
     const known = Object.keys(github).find((path) => url.pathname.endsWith(path));
     return known ? json(github[known]) : json({}, 404);
@@ -58,6 +63,7 @@ const KV: KVNamespace = {
 const env = () => ({
   GITHUB_WEBHOOK_SECRET: 's', GITHUB_APP_ID: '1', GITHUB_APP_PRIVATE_KEY: 'x', FRONTGUARD_API_URL: 'https://api.frontguard.dev',
   FRONTGUARD_CALLBACK_SECRET: 'cb', ...(hasKey ? { FRONTGUARD_INSTALLATION_KEYS: '{"3":"fg_key"}' } : {}), ...(hasKv ? { KV } : {}),
+  ...(hasTemplate ? { FRONTGUARD_PREVIEW_URL_TEMPLATE: 'https://pr-{pr}.example.com' } : {}),
 });
 async function send(event: string, payload: object): Promise<{ status: number; body: Record<string, unknown> }> {
   const body = JSON.stringify({ repository: { name: 'web', owner: { login: 'acme' }, full_name: 'acme/web' }, installation: { id: 3 }, ...payload });
@@ -186,6 +192,26 @@ it.each(['replaces several checks at once', 'opens several checks without an API
     if (withoutKey) expect(checks.at(-1)?.output?.summary).not.toContain('under way');
   }
   expect(ends).toEqual(Array(12).fill('neutral'));
+});
+
+// R-1394
+it('looks at the newest check again later, when GitHub does not answer as the earlier one ends', async () => {
+  [hasKey, hasTemplate] = [false, true];
+  let letGo!: () => void;
+  const held = new Promise<void>((resolve) => { letGo = resolve; });
+  beforeChange = (id) => (id === 1 ? held : undefined);
+  const earlier = pull('opened');
+  await vi.waitFor(() => expect(checks).toHaveLength(1));
+  const repo = { full_name: 'acme/web' };
+  await send('pull_request', { action: 'opened', number: 8, pull_request: { head: { sha: SHA, ref: 'other', repo }, base: { ref: 'main', repo }, html_url: 'x' } });
+  expect(checks.map(({ conclusion }) => conclusion)).toEqual([undefined, 'action_required']);
+  [beforeChange, isListDown] = [undefined, true];
+  letGo();
+  await earlier;
+  expect(checks.map(({ conclusion }) => conclusion)).toEqual(['neutral', 'action_required']);
+  isListDown = false;
+  await wait();
+  expect(checks.map(({ conclusion }) => conclusion)).toEqual(['neutral', 'neutral']);
 });
 
 it.each(['no API key', 'a repair'])('may be neutral when only a check that waited was there before: %s', async (why) => {

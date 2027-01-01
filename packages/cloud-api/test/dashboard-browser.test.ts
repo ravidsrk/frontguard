@@ -1412,6 +1412,14 @@ describe('a person with a browser', () => {
     expect(await room()).toBeGreaterThanOrEqual(16);
     await page.getByText('Add a monitor').click();
     expect(await room()).toBeGreaterThanOrEqual(16);
+    // Without a table a section follows, as far away as sections are. R-1397
+    expect(await page.evaluate(() => {
+      const space = (el: Element) => getComputedStyle(el).marginTop;
+      const section = document.querySelector('.section:not(.add)')!;
+      const before = space(section);
+      document.querySelector('.add')!.after(section);
+      return space(section) === before;
+    })).toBe(true);
     await page.getByRole('button', { name: 'Create monitor' }).click();
     const field = page.locator('input:focus');
     await page.waitForTimeout(600);
