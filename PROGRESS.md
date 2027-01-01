@@ -3,12 +3,12 @@
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
 [02:40] Phase 7 of 7: Fix until done
-Done: audit 58, all 18 problems fixed (command line 10, docs and setup 2, design 3, hosted service and GitHub App 3)
+Done: audit 58, all 18 problems fixed (command line 11, docs and setup 2, design 3, hosted service and GitHub App 2)
 Now: the full check of everything on 7e86842
 Next: audit 59 with four fresh reviewers (clean audits in a row: 0 of 2)
 Issues: 1460 fixed / 0 open / 3 blocked / 1 on the roadmap / 1464 total
 Checks: types, lint, links, build and the tests closest to the changes pass; full suites and browser checks running
-Decisions or problems: two problems came from last round's fixes to links that delete and to the login check
+Decisions or problems: three problems came from last round's fixes (links that delete, login check, threshold warning)
 Commit: 7e86842 Login check: greeted visitors, large shops, other teams; git line ends, undo
 
 [02:08] Phase 7 of 7: Fix until done
