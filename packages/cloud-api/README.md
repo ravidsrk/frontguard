@@ -165,6 +165,13 @@ Then run `npm run db:migrate:local`, sign in at `http://localhost:8787/auth/gith
 `http://localhost:8787/dashboard`. `production` makes the API check that key. With any other value it takes every key and
 gives each an account of its own, so its runs are not in your dashboard. A run also needs `DAYTONA_API_KEY`; without it, runs fail and everything else works.
 
+Each account starts on the Free plan, which has no monitors. Nobody can buy a plan on your own server, so give your account the
+Business plan. For the deployed database, write `--remote` in place of `--local`:
+
+```sh
+npx wrangler d1 execute frontguard --local --command "UPDATE users SET plan = 'business' WHERE github_login = 'your-github-name'"
+```
+
 `npm run db:migrate:local` applies pending migrations to the local database,
 `npm run db:migrate` to the deployed one. Add `-- --rollback` to undo the newest one.
 The self-host container applies them on every start, and triggers the scheduled work

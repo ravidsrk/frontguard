@@ -160,11 +160,7 @@ export const onSuccess = async ({ inputs = {}, utils, constants }) => {
     // Already now, because Netlify can stop the build while the plugin waits.
     await setStatus('pending', 'Frontguard is comparing screenshots.', runPageUrl(triggered, apiUrl));
     run = await pollRun({ apiUrl, apiKey, runId: triggered.id, timeoutMs: wait.minutes * 60_000 });
-    log(
-      run.status === 'timeout'
-        ? `The run is not finished after ${wait.minutes} minutes. See ${runPageUrl(run, apiUrl)}`
-        : `Run finished: ${run.status}`,
-    );
+    if (run.status === 'timeout') log(`The run is not finished after ${wait.minutes} minutes. See ${runPageUrl(run, apiUrl)}`);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     log(`Run error: ${message}`);
@@ -192,6 +188,11 @@ export const onSuccess = async ({ inputs = {}, utils, constants }) => {
   }
 
   const page = runPageUrl(run, apiUrl);
+  /** Also into the log: without a token and `failBuild` nothing else says it. */
+  const say = async (state, message) => {
+    log(`Result: ${message.replace(/[^.]$/, '$&.')} See ${page}`);
+    await conclude(state, message, page);
+  };
   if (run.status === 'timeout') {
     // Not a verdict: the status stays pending and leads to the run.
     const message = `Not finished after ${wait.minutes} minutes. See the run, then retry the deploy.`;
@@ -199,13 +200,13 @@ export const onSuccess = async ({ inputs = {}, utils, constants }) => {
     if (inputs.failBuild) utils.build.failPlugin(message);
   } else if (verdictOf(run).firstRun) {
     // Not green: nobody has looked at these screenshots yet.
-    await conclude('failure', 'First run: open it and save the screenshots as baselines.', page);
+    await say('failure', 'First run: open it and save the screenshots as baselines.');
   } else if (failedAsAWhole(run)) {
-    await conclude('error', `Nothing was compared, because the run failed. Retry the deploy. Reason: ${run.error ?? 'not known'}`, page);
+    await say('error', `Nothing was compared, because the run failed. Retry the deploy. Reason: ${run.error ?? 'not known'}`);
   } else if (isFailingRun(run)) {
-    await conclude('failure', failureText(run), page);
+    await say('failure', failureText(run));
   } else {
-    await conclude('success', 'No visual regressions.', page);
+    await say('success', 'No visual regressions.');
   }
 };
 

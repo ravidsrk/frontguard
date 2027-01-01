@@ -140,6 +140,19 @@ describe('onSuccess — verdict', () => {
     });
   });
 
+  // R-1339
+  it('says the result in the deploy log, also without a token and failBuild', async () => {
+    const said = vi.spyOn(console, 'log').mockImplementation(() => {});
+    delete process.env.GITHUB_TOKEN;
+    await deploy();
+    run.results = [{ status: 'pass' }];
+    await deploy();
+    expect(said.mock.calls.flat().filter((line) => line.includes('Result:'))).toEqual([
+      '[frontguard] Result: 1 visual regression, 1 screenshot not compared. See https://api.example.com/dashboard/runs/run_1',
+      '[frontguard] Result: No visual regressions. See https://api.example.com/dashboard/runs/run_1',
+    ]);
+  });
+
   it('does not replace the failure of another site of the same repository (R-354)', async () => {
     await deploy({ failBuild: true });
     process.env.SITE_NAME = 'docs';

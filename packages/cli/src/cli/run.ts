@@ -81,7 +81,7 @@ export async function maybeRunInDocker(
       // error already carries its own build-locally recipe, so we surface it
       // verbatim rather than burying it in a cryptic `pull access denied`.
       logger.error(err.message);
-      return 127;
+      return 2;
     }
     const msg = err instanceof Error ? err.message : String(err);
     logger.error(`--docker: ${msg}`);
