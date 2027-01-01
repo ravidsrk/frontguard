@@ -2,6 +2,15 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[09:52] Phase 7 of 7: Fix until done
+Done: audit 65 with four fresh reviewers found 14 problems, all fixed
+Now: 85 example apps, then the full check run
+Next: audit 66
+Issues: 1577 fixed / 0 open / 3 blocked / 1581 total (1 on the roadmap)
+Checks: types, lint, website in a browser and the affected tests pass; full run in progress
+Decisions or problems: clean audits in a row stay at 0 of 2; several findings came from the morning's own fixes
+Commit: d415b485 Fix what the command reviewer of audit 65 found
+
 [08:45] Phase 7 of 7: Fix until done
 Done: PR 447 is merged and the website is live; audit 64 found 14 problems, all fixed
 Now: full check run
