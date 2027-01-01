@@ -886,11 +886,8 @@ describe('a person with a browser', () => {
 
   it('says it of a single missing picture', async () => {
     const { page } = await open('/dashboard/runs/many', { width: 718, height: 400, scheme: 'light' });
-    let isFirst = true;
-    await page.route('**/raw', (route) => {
-      if (!isFirst) return route.fulfill({ status: 404 });
-      isFirst = false;
-    });
+    // One that never answers. The page that was open can still ask for it too.
+    await page.route('**/raw', (route) => (route.request().url().includes('/many--baseline/') ? undefined : route.fulfill({ status: 404 })));
     await page.reload({ waitUntil: 'domcontentloaded' });
     await page.evaluate(() => {
       document.querySelectorAll<HTMLImageElement>('img[loading]').forEach((image) => (image.loading = 'eager'));
