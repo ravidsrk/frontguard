@@ -134,7 +134,7 @@ describe('the advice for a page that is gone', () => {
     settings({ discover: { startUrl: '/', exclude: ['/new'] } });
     expect(reasons(await run('crawl'))).toEqual(Object.fromEntries(['/new', '/news', '/news/today'].map((page) => [page, 'discover.exclude leaves it out'])));
     expect((await prune({ apply: false })).text).toMatch(/\/news 400 chromium \w+, because discover\.exclude leaves it out/);
-  });
+  }, 60_000); // Six runs.
 
   it('works when that branch is merged', async () => {
     await newOnFeat();

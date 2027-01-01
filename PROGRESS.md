@@ -2,6 +2,13 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[14:20] Phase 7 of 7: Fix until done
+Done: audit 69 found 12 problems (R-1414 to R-1425), all fixed. `maxHeight` and `viewportHeight` are gone from hosted runs again, because they broke the monitors of the same project. Covers of `ignore` and `maskRegions` now lie over open dialogs. Full gate g73 at c6f48a28.
+Now: audit 70 with four fresh reviewers
+Next: fix what they find. Two clean audits in a row are needed, 0 so far
+Issues: 1613 fixed / 0 open / 3 blocked / 1 on the roadmap / 1617 total
+Checks: build, types, lint and browser pass. Tests pass except one of 4224 in the CLI, which ran into its time limit under load and passes alone in 18 s (limit raised to 60 s)
+
 [12:45] Phase 7 of 7: Fix until done
 Done: audit 68 complete, 5 problems found and all fixed. The worst: on phones with a wide page, the Playwright plugin photographed the wrong place for dialogs, tab bars and floating buttons
 Now: rebuild and full check run
