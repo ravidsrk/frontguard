@@ -128,10 +128,12 @@ th { color: var(--mute); font-size: var(--t-xs); font-weight: 500; }
 :is([data-label="Last run"], [data-label="When"] time) { white-space: nowrap; }
 
 /* A phone or a tablet gets rows of its own, not a table to scroll sideways or squeeze. */
+table { --fact: 8rem; }
+@media (min-width: 37.5em) { table { --fact: 10rem; } }
 @media (max-width: 56.25em) {
   thead { display: none; }
   table, tbody { display: block; }
-  tr { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(10rem, 45%), 1fr)); gap: var(--s2) var(--s4); padding: var(--s4) 0; border-bottom: 1px solid var(--line-strong); }
+  tr { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--fact), 1fr)); gap: var(--s2) var(--s4); padding: var(--s4) 0; border-bottom: 1px solid var(--line-strong); }
   td { display: block; min-width: 0; padding: 0; border: 0; }
   .badge, [data-label="When"] time { white-space: normal; }
   td:first-child, td:last-child:not([data-label]), td:has(.reason) { grid-column: 1 / -1; }
@@ -211,7 +213,7 @@ input:not([type=checkbox], [type=radio], [type=range]) { width: 100%; min-height
 .field-error { margin-top: var(--s1); color: var(--fail); font-weight: 550; }
 input[aria-invalid=true]:not([type=checkbox]) { border-color: var(--fail); box-shadow: inset 0 0 0 1px var(--fail); }
 /* The browser scrolls to the field only. This keeps its label and the message below it in the window. */
-input[aria-invalid=true] { scroll-margin-block: var(--s8); }
+input { scroll-margin-block: var(--s8); }
 input::placeholder { color: var(--mute); opacity: 1; }
 input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--ink); }
 .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: var(--s5); }

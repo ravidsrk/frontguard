@@ -105,7 +105,7 @@ export function renderConfirmDelete(
 ): string {
   return page(what.title, `<main class="wrap ask" id="main-content">
   <h1>${escapeHtml(what.title)}</h1>
-  <p>${escapeHtml(what.consequence)}</p>
+  <p>${breakable(escapeHtml(what.consequence))}</p>
   <div class="actions">
     <form class="inline" method="post" action="${escapeHtml(what.action)}">${csrfInput(security?.csrfToken)}<button type="submit" class="danger solid">${what.button ?? 'Delete'}</button></form>
     <a class="btn" href="${escapeHtml(what.cancelHref)}">Cancel</a>
@@ -1217,7 +1217,7 @@ export function renderDiffViewer(data: DiffViewerData): string {
   </div>
 
   <form id="region-form" class="sheet" tabindex="-1" aria-label="Ignore a region" hidden>
-    <p id="region-help">Draw a rectangle on the picture, or enter it here in pixels of the screenshot. Later comparisons of <bdi>${route}</bdi> at ${viewport}px in this project or site skip it.</p>
+    <p id="region-help">Draw a rectangle on the picture, or enter it here in pixels of the screenshot. Later comparisons of <bdi>${breakable(route)}</bdi> at ${viewport}px in this project or site skip it.</p>
     <div class="fields narrow section" style="margin-top:var(--s4)">
       <div><label for="region-x">Left</label><input id="region-x" name="x" type="number" min="0" step="1" required aria-describedby="region-help"/></div>
       <div><label for="region-y">Top</label><input id="region-y" name="y" type="number" min="0" step="1" required/></div>

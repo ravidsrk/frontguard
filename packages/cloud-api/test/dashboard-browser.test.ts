@@ -1361,7 +1361,7 @@ describe('a person with a browser', () => {
   });
 
   // R-1337
-  it.each(['/dashboard/runs/mixed', '/dashboard/runs/mixed/report', 'email'])('breaks a long page name after a slash in %s', async (path) => {
+  it.each(['/dashboard/runs/mixed', '/dashboard/runs/mixed/report', `/dashboard/runs/mixed/diffs/mixed${LONG_ROUTE.replace('/', '-')}-diff`, 'email'])('breaks a long page name after a slash in %s', async (path) => {
     const { page } = await open(path === 'email' ? '/dashboard' : path, { width: 375, scheme: 'light' });
     if (path === 'email') await page.setContent(buildEmailHtml(monitor('m', 'Shop'), [{ route: LONG_ROUTE, viewport: 1440, diffPercentage: 4.2, previousPassed: true, kind: 'regression' }]));
     for (const width of [320, 375, 390, 430]) {
@@ -1386,6 +1386,25 @@ describe('a person with a browser', () => {
       });
       expect(broken, `${width}`).toEqual([]);
     }
+    await page.context().close();
+  });
+
+  // R-1346
+  it.each(['/dashboard', '/dashboard/monitors/shop/history', '/dashboard/runs/mixed/report'])('keeps every fact in its column with large text on a phone in %s', async (path) => {
+    const { page } = await open(path, { width: 360, scheme: 'light', large: true });
+    expect(await page.locator('td[data-label]').evaluateAll((cells) => cells.filter((cell) => cell.scrollWidth > cell.clientWidth + 1).map((cell) => cell.textContent))).toEqual([]);
+    await page.context().close();
+  });
+
+  // R-1347
+  it('shows the label of a required field that is empty', async () => {
+    const { page } = await open('/dashboard', { width: 360, height: 740, scheme: 'light' });
+    await page.getByText('Add a monitor').click();
+    await page.getByRole('button', { name: 'Create monitor' }).click();
+    const field = page.locator('input:focus');
+    await page.waitForTimeout(600);
+    const label = (await page.locator(`label[for="${await field.getAttribute('id')}"]`).boundingBox())!;
+    expect(label.y).toBeGreaterThanOrEqual(0);
     await page.context().close();
   });
 
