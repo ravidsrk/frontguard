@@ -2122,7 +2122,7 @@
         "operationId": "removeTeamMember",
         "tags": ["Teams"],
         "summary": "Remove a team member, or leave the team yourself",
-        "description": "Everybody can leave, except the last owner. To remove somebody else needs the role admin or owner, and an admin can only remove members and viewers. Their monitors of projects of the team are turned off and leave the project. The alert channels of each hear why within half an hour, and an open PagerDuty incident is replaced by one that says so.",
+        "description": "Everybody can leave, except the last owner. To remove somebody else needs the role admin or owner, and an admin can only remove members and viewers. Open invitations of the team for them are closed. Their monitors of projects of the team are turned off and leave the project. The alert channels of each hear why within half an hour, and an open PagerDuty incident is replaced by one that says so.",
         "security": [
           {
             "bearerAuth": []

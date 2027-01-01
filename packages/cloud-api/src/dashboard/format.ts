@@ -7,6 +7,7 @@
 import { countResults, errorReason, isChange, isNewPage, isRegression, isResultError, NO_COMPARISON_ERROR } from '../outcome.js';
 import { count } from '../count.js';
 import { breakable } from '../page-text.js';
+import { differsPercent } from '../threshold.js';
 import type { Run, RunResult } from '../types.js';
 
 export function escapeHtml(s: string): string {
@@ -113,7 +114,7 @@ export function describeResult(result: RunResult): { badge: string; differs?: st
   const badge = (tone: string, label: string) => `<span class="badge ${tone}">${escapeHtml(label)}</span>`;
   if (isResultError(result)) return { badge: badge('err', 'Not compared') };
   if (isNewPage(result)) return { badge: badge('new', 'New') };
-  const differs = `${result.diffPercentage.toFixed(2)}%`;
+  const differs = differsPercent(result.diffPercentage);
   if (isRegression(result)) return { badge: badge('err', 'Regression'), differs };
   if (isChange(result)) return { badge: badge('warn', 'Changed, passes'), differs };
   if (result.status === 'pass' || result.status === 'passed') return { badge: badge('ok', 'Match'), differs };

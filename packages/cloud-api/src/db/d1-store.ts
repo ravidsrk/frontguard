@@ -2463,8 +2463,9 @@ export class D1Store implements Store {
     const change = this.db
       .prepare(`UPDATE team_members SET role = ? WHERE team_id = ? AND user_id = ? AND (? = 'owner' OR ${NOT_LAST_OWNER})`)
       .bind(role, teamId, userId, role);
-    if (role !== 'owner') return this.loseOwner(teamId, userId, change);
-    const [changed] = await this.batchChanges(change, this.db.prepare(planOfOwned('id = ?')).bind(userId));
+    const close = this.closeInvitations(teamId, userId, 'role = ?3', role);
+    if (role !== 'owner') return this.loseOwner(teamId, userId, change, close);
+    const [changed] = await this.batchChanges(change, this.db.prepare(planOfOwned('id = ?')).bind(userId), close);
     return changed! > 0;
   }
   async setReviewer(teamId: string, userId: string, reviewer: boolean): Promise<void> {
@@ -2478,13 +2479,30 @@ export class D1Store implements Store {
       teamId,
       userId,
       this.db.prepare(`DELETE FROM team_members WHERE team_id = ? AND user_id = ? AND ${NOT_LAST_OWNER}`).bind(teamId, userId),
+      this.closeInvitations(teamId, userId),
     );
   }
+  /**
+   * Closes what else invites this person into the team, for the batch that lets them in, changes their role or removes
+   * them. An invitation that was sent twice would bring them back, or give them their old role again.
+   * It does so if they are a member now as `member` says, and without it if they are none.
+   */
+  private closeInvitations(teamId: string, userId: string, member?: string, value?: string): D1PreparedStatement {
+    const isMember = `EXISTS (SELECT 1 FROM team_members WHERE team_id = ?1 AND user_id = ?2${member ? ` AND ${member}` : ''})`;
+    return this.db
+      .prepare(
+        `DELETE FROM team_invitations WHERE team_id = ?1 AND accepted_at IS NULL AND ${member ? '' : 'NOT '}${isMember}
+           AND EXISTS (SELECT 1 FROM users u WHERE u.id = ?2 AND CASE WHEN coalesce(team_invitations.email, '') != ''
+             THEN lower(u.email) = lower(team_invitations.email)
+             ELSE lower(u.github_login) = lower(team_invitations.github_login) END)`,
+      )
+      .bind(teamId, userId, ...(value === undefined ? [] : [value]));
+  }
   /** Makes a `change` after which this person does not own the team, with the plan from their others. Nobody else's plan changes. */
-  private async loseOwner(teamId: string, userId: string, change: D1PreparedStatement): Promise<boolean> {
+  private async loseOwner(teamId: string, userId: string, change: D1PreparedStatement, close: D1PreparedStatement): Promise<boolean> {
     const isOwner = `EXISTS (SELECT 1 FROM team_members WHERE team_id = ?1 AND user_id = ?2 AND role = 'owner' AND ${NOT_LAST_OWNER})`;
     const plan = this.db.prepare(planOfOwned(`id = ?2 AND ${isOwner}`, '?1')).bind(teamId, userId);
-    const [, changed] = await this.batchChanges(plan, change);
+    const [, changed] = await this.batchChanges(plan, change, close);
     return changed! > 0;
   }
   /** Runs all or none, and returns how many rows each changed. */
@@ -2553,8 +2571,8 @@ export class D1Store implements Store {
       )
       .bind(at, token, at, join?.userId ?? null, join?.userId ?? null);
     // A batch is one transaction, so the invitation cannot be lost without a membership.
-    const results = (await this.db.batch(
-      join
+    const changed = await this.batchChanges(
+      ...(join
         ? [
             this.db
               .prepare(
@@ -2569,10 +2587,16 @@ export class D1Store implements Store {
               )
               .bind(join.userId, at, token, at, join.memberLimit, join.memberLimit, join.userId),
             accept,
+            this.closeInvitations(
+              inv.teamId,
+              join.userId,
+              `EXISTS (SELECT 1 FROM team_invitations WHERE token = ?3 AND accepted_at IS NOT NULL)`,
+              token,
+            ),
           ]
-        : [accept],
-    )) as Array<{ meta?: { changes?: number } }>;
-    return (results.at(-1)?.meta?.changes ?? 0) > 0 ? { ...inv, acceptedAt: at } : null;
+        : [accept]),
+    );
+    return changed[join ? 1 : 0]! > 0 ? { ...inv, acceptedAt: at } : null;
   }
 
   async createProject(project: TeamProject): Promise<void> {

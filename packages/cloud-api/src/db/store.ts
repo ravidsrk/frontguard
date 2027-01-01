@@ -32,6 +32,7 @@ import type { ScreenshotStore } from '../storage/screenshots.js';
 import type { ChangeOfMonitor, DueMonitor, Monitor, MonitorNews, MonitorRun, MonitorRunStatus, MonitorAlertState, MonitorScreenshotRef, MonitorStop, MonitorStore, PagesOfMonitors, PictureChange } from './monitors.js';
 import { changeOfMonitor, checkedSomething, hasChannel, isMonitorDue, isOfThisAddress, newNews, newsOfStop, newStop } from './monitors.js';
 import { DELETED, roleAtLeast } from './teams.js';
+import { userMatchesInvitation } from '../teams/invitation-match.js';
 import type {
   Team,
   TeamMember,
@@ -2036,6 +2037,7 @@ export class InMemoryStore implements Store {
     if (!m || (role !== 'owner' && this.isLastOwner(m))) return false;
     const concernsOwner = m.role === 'owner' || role === 'owner';
     m.role = role;
+    this.closeInvitations(teamId, userId);
     if (concernsOwner) this.planOfOwned(userId);
     return true;
   }
@@ -2047,8 +2049,16 @@ export class InMemoryStore implements Store {
     const m = this.members.get(`${teamId}:${userId}`);
     if (!m || this.isLastOwner(m)) return false;
     this.members.delete(`${teamId}:${userId}`);
+    this.closeInvitations(teamId, userId);
     if (m.role === 'owner') this.planOfOwned(userId);
     return true;
+  }
+  /** Closes what else invites this person, which would bring them back or give them their old role again. */
+  private closeInvitations(teamId: string, userId: string): void {
+    const user = this.users.get(userId) ?? null;
+    for (const [token, inv] of this.invitations) {
+      if (inv.teamId === teamId && !inv.acceptedAt && userMatchesInvitation(user, inv)) this.invitations.delete(token);
+    }
   }
 
   async createInvitation(inv: TeamInvitation): Promise<void> {
@@ -2086,6 +2096,7 @@ export class InMemoryStore implements Store {
       }
     }
     inv.acceptedAt = at;
+    if (join) this.closeInvitations(inv.teamId, join.userId);
     return inv;
   }
   async revokeInvitation(id: string, teamId: string): Promise<boolean> {

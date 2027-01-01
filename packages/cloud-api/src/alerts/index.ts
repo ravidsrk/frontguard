@@ -12,7 +12,7 @@ import { breakable, cut, isolate } from '../page-text.js';
 import { count } from '../count.js';
 import { laterThan, type Monitor, type MonitorAlertState, type MonitorStop, type PagerDutyIncident, type ToldRecord } from '../db/monitors.js';
 import type { Store } from '../db/store.js';
-import { compareDiffToThreshold, limitPercent } from '../threshold.js';
+import { compareDiffToThreshold, differsPercent, limitPercent } from '../threshold.js';
 import {
   assertSafeSlackWebhookUrl,
   type HostResolver,
@@ -211,7 +211,7 @@ function slackRows(alerts: MonitorAlert[]): string {
     if (a.kind === 'error') return `• Check failed — ${escapeSlack(cut(a.message ?? 'target unreachable or sandbox error', MAX_MESSAGE_LENGTH))}`;
     // The marks of `isolate` stand inside, because Slack reads a backtick as the start of code only after a space.
     const route = `\`${isolate(escapeSlack(cut(a.route, MAX_ROUTE_LENGTH)))}\``;
-    return `• ${route} @ ${a.viewport}px — *${a.diffPercentage.toFixed(2)}%* changed (threshold ${limitPercent(a.threshold)})`;
+    return `• ${route} @ ${a.viewport}px — *${differsPercent(a.diffPercentage)}* changed (threshold ${limitPercent(a.threshold)})`;
   });
   const text = () => [...lines, ...(alerts.length > lines.length ? [`…and ${alerts.length - lines.length} more`] : [])].join('\n');
   while (text().length > MAX_SLACK_SECTION) lines.pop();
@@ -254,7 +254,7 @@ export function buildEmailHtml(monitor: Monitor, alerts: MonitorAlert[], link?: 
   const errors = alerts.filter((a) => a.kind === 'error').map((a) => `\n<p>${escapeHtml(a.message ?? 'Check failed')}</p>`);
   const rows = alerts
     .filter((a) => a.kind !== 'error')
-    .map((a) => `<tr><td><bdi>${breakable(escapeHtml(a.route))}</bdi></td><td ${WHOLE}>${a.viewport}px</td><td ${WHOLE}>${a.diffPercentage.toFixed(2)}%</td></tr>`);
+    .map((a) => `<tr><td><bdi>${breakable(escapeHtml(a.route))}</bdi></td><td ${WHOLE}>${a.viewport}px</td><td ${WHOLE}>${differsPercent(a.diffPercentage)}</td></tr>`);
   const table = `
 <table border="1" cellpadding="6" cellspacing="0">
 <thead><tr><th>Route</th><th ${WHOLE}>Viewport</th><th ${WHOLE}>Diff</th></tr></thead>
@@ -314,7 +314,7 @@ export function buildPagerDutyPayload(
           .map((a) => ({
             route: cut(a.route, MAX_ADDRESS_LENGTH),
             viewport: a.viewport,
-            diff_percentage: Number(a.diffPercentage.toFixed(2)),
+            diff_percentage: Number(a.diffPercentage.toFixed(a.diffPercentage < 0.01 ? 6 : 2)),
             threshold: a.threshold,
           })),
         ...(errors.length > 0

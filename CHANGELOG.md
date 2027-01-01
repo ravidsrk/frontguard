@@ -110,6 +110,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Hosted teams: joining, a new role and being removed close the other open invitations of that person. Before, somebody who was invited twice could come back, or get the old role again, for up to 7 days.
 - Playwright plugin: on a right-to-left page that is wider than the window, `selector` and `fullPage: false` take the right part of the page. Before, the picture could miss the element, and a broken one passed. Look at such baselines and save them again.
 - `ignore` with a `rect`, and `maskRegions` of the Playwright plugin, cover the right place on a right-to-left page that is wider than the window. Before, they covered another one.
 - An entry of `plugins` that is not a plugin, such as a name or a function that was not called, stops the run with exit code 2. Before, its check was left out without a word.
