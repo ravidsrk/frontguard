@@ -203,11 +203,6 @@ export interface TeamStore {
   getProjectBaseline(projectId: string, userId?: string): Promise<Run | null>;
   /** The newest approved image of each route, viewport and browser, from all approved runs. */
   listProjectBaselineScreenshots(projectId: string, userId?: string): Promise<ScreenshotRecord[]>;
-  /**
-   * The newest approved run of a registered project in which somebody had to say yes to this page, because it was new or
-   * differed enough to fail. Later ones can have saved a picture of it that differs a little.
-   */
-  getLastAcceptedChange(projectId: string, page: Pick<ScreenshotRecord, 'route' | 'viewport' | 'browser'>): Promise<string | undefined>;
 
   // Baseline approvals / review workflow
   addApproval(approval: BaselineApproval): Promise<void>;

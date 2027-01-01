@@ -18,7 +18,7 @@ import {
   inPage,
   loadLazyPictures,
 } from '../../cli/src/render/page-scripts.js';
-import { showHiddenParts } from '../../cli/src/render/hidden-parts.js';
+import { hideShownParts, showHiddenParts } from '../../cli/src/render/hidden-parts.js';
 
 /** Default frozen timestamp when `freezeTime: true` (`2024-01-01T00:00:00.000Z`, matching CLI). */
 export const DEFAULT_FREEZE_TIMESTAMP = 1704067200000;
@@ -280,7 +280,8 @@ async function compareVisual(
   try {
     // Load the pictures further down. The visible part of the page has its own already.
     if (opts.fullPage || opts.selector) {
-      if (opts.fullPage) await showHiddenParts(page).catch(() => {});
+      const blank = opts.fullPage ? await showHiddenParts(page).catch(() => 0) : 0;
+      if (blank > 0) console.warn(`[frontguard] ${name}: ${blank} part(s) further down the page are see-through until a visitor scrolls there, so they are not checked.`);
       await loadLazyPictures(page).catch(() => {});
     }
 
@@ -435,6 +436,7 @@ async function compareVisual(
         // The page can be closed. What went wrong before that is what the test has to say.
       }
     };
+    if (opts.fullPage) await hideShownParts(page).catch(() => {});
     if (hasMasks) await hold(true);
     if (redactSelectors.length > 0) await uncoverPage(page).catch(() => {});
     if (hasMasks) {

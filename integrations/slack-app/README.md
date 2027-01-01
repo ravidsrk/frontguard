@@ -204,7 +204,8 @@ src/
   queue.ts      — Queue consumer that waits for runs.
   credentials.ts — Which API key a workspace uses.
   slack-api.ts  — `chat.postMessage` + Block Kit result blocks.
-  index.ts      — Worker entry point (`fetch` and `queue`).
+  worker.ts     — Worker entry point. Exports nothing but the handler, or the runtime refuses it.
+  index.ts      — The handler (`fetch` and `queue`), and what other code may import.
 test/           — vitest unit tests for every module.
 manifest.yml    — Slack app manifest (paste into api.slack.com).
 wrangler.toml   — Cloudflare Workers deploy config.

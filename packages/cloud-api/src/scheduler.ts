@@ -330,11 +330,11 @@ export async function findRunToSave(store: Store, monitor: Monitor, pages: Monit
  * For each page that fails, the run in which somebody accepted its baseline. Each approved pull request in which the page
  * differs a little saves a new picture, but nobody said yes to another look of it, so an open problem is still the same one.
  */
-async function findAcceptedIn(store: Store, monitor: Monitor, results: RunResult[], baseline: MonitorBaseline | undefined): Promise<Map<string, string>> {
+function findAcceptedIn(results: RunResult[], baseline: MonitorBaseline | undefined): Map<string, string> {
   const found = new Map<string, string>();
   for (const page of results.filter(isRegression).map(pageOf)) {
     const shot = baseline?.ofProject.get(page);
-    const runId = shot ? await store.getLastAcceptedChange(monitor.projectId!, shot) : baseline?.runOf.get(page);
+    const runId = shot ? (shot.acceptedIn ?? shot.runId) : baseline?.runOf.get(page);
     if (runId) found.set(page, runId);
   }
   return found;
@@ -395,7 +395,7 @@ async function attemptCheck(
   const reasons = new Map(baseline?.restore.missing.map((page) => [pageOf(page), page.reason]));
   const mustWait = run.results?.every((r) => r.error !== undefined && (r.error === reasons.get(pageOf(r)) || isElsewhere(r.error))) ?? false;
   const seen = [...(baseline?.restore.baselines ?? []), ...screenshotRefs.filter((ref) => ref.first)].map(shotKey);
-  return { run, screenshotRefs, hasPriorBaseline, mustWait, seen, acceptedIn: await findAcceptedIn(store, monitor, run.results ?? [], baseline) };
+  return { run, screenshotRefs, hasPriorBaseline, mustWait, seen, acceptedIn: findAcceptedIn(run.results ?? [], baseline) };
 }
 
 /** Counts a check against the pool that pays for it, unless the user's account has been closed for erasure. */

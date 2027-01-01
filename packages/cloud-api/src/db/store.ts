@@ -22,7 +22,7 @@ import { withUserMutation } from './account-writes.js';
 import { historyKey, type KnownPageStore, type PageHistory } from './known-pages.js';
 import { deleteCasMemoryPrefix } from '../storage/cas-memory.js';
 import { clampLimit, clampOffset, MAX_RUNNING_MINUTES, SWEEP_AFTER_MINUTES } from '../limits.js';
-import { DELETED_RUN_ERROR, DELETED_RUNNING_ERROR, NO_COMPARISON_ERROR, isNewPage, isRegression } from '../outcome.js';
+import { DELETED_RUN_ERROR, DELETED_RUNNING_ERROR, NO_COMPARISON_ERROR } from '../outcome.js';
 import { shotKey } from '../expected-pages.js';
 import { pageOf } from '../monitor-screenshots.js';
 import { pageKey, pageName } from '../page-spelling.js';
@@ -98,6 +98,8 @@ export interface ScreenshotRecord {
   createdAt: string;
   /** The run is approved without this picture, so it is no baseline. */
   leftOut?: boolean;
+  /** The earlier run in which somebody accepted this look of the page. This one differs from it only a little. */
+  acceptedIn?: string;
 }
 
 /** Monthly usage counters. */
@@ -272,7 +274,7 @@ export interface Store extends MonitorStore, TeamStore, MaskStore, AttachmentSto
    * Makes these pictures of a run baselines, and the run approved if it has any. Those that are baselines already stay.
    * In one step with what is stored then, because somebody else can save or reject other pages at the same moment.
    */
-  savePictures(runId: string, ids: string[]): Promise<void>;
+  savePictures(runId: string, ids: string[], acceptedIn?: Record<string, string>): Promise<void>;
   /**
    * These pictures of an approved run are no baselines any more, and when none is left, the run is not approved either.
    * In one step, like `savePictures`. Returns whether that changed anything.
@@ -1042,7 +1044,9 @@ export class InMemoryStore implements Store {
   async listScreenshots(runId: string): Promise<ScreenshotRecord[]> {
     return this.screenshots.get(runId) ?? [];
   }
-  async savePictures(runId: string, ids: string[]): Promise<void> {
+  async savePictures(runId: string, ids: string[], acceptedIn: Record<string, string> = {}): Promise<void> {
+    const shotsNow = this.screenshots.get(runId);
+    if (shotsNow) this.screenshots.set(runId, shotsNow.map((shot) => (acceptedIn[shot.id] ? { ...shot, acceptedIn: acceptedIn[shot.id] } : shot)));
     const wasApproved = Boolean(this.runs.get(runId)?.run.baselinesApproved);
     const shots = this.setLeftOut(runId, (shot) => !ids.includes(shot.id) && (!wasApproved || Boolean(shot.leftOut)));
     this.setApproved(runId, shots.length === 0 || shots.some((shot) => !shot.leftOut));
@@ -2117,15 +2121,6 @@ export class InMemoryStore implements Store {
       }
     }
     return [...newest.values()];
-  }
-  async getLastAcceptedChange(projectId: string, page: Pick<ScreenshotRecord, 'route' | 'viewport' | 'browser'>): Promise<string | undefined> {
-    const key = shotKey(page);
-    return this.projectRuns(projectId).find(
-      (run) =>
-        run.baselinesApproved &&
-        (this.screenshots.get(run.id) ?? []).some((shot) => shot.type === 'current' && !shot.leftOut && shotKey(shot) === key) &&
-        run.results?.some((result) => shotKey({ ...result, browser: result.browser ?? page.browser }) === key && (isRegression(result) || isNewPage(result))),
-    )?.id;
   }
   /** Newest first. A registered project's runs belong to its team, any other name to one user. */
   private projectRuns(projectId: string, userId?: string): Run[] {

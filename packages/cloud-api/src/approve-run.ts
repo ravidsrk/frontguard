@@ -21,7 +21,7 @@ import type { ScreenshotRecord, Store } from './db/store.js';
 import type { BaselineApproval, TeamProject } from './db/teams.js';
 import { rememberShots } from './known-pages.js';
 import { recordAnswer } from './monitor-baselines.js';
-import { isResultError, NO_COMPARISON_ERROR } from './outcome.js';
+import { isBaselineComparison, isRegression, isResultError, NO_COMPARISON_ERROR } from './outcome.js';
 import { answerByShot, answerTo, readAnswers, type Answer } from './page-answers.js';
 import { deriveRunPixelmatchStatus, evaluatePromotionGate, type PromotionGateInput, type PromotionGateResult } from './review-policy.js';
 import { askedAbout, isSaved, nameOfResult, pictureName, picturesOfRun, resultsWithoutPictures, screenshotGroupKey, type PagePictures, type PictureName } from './run-pictures.js';
@@ -250,7 +250,8 @@ async function savePages(
     await recordAnswer(store, run, 'yes', shotsOf(chosen), true);
     await recordAnswers(store, run, accepted, userId, 'accepted');
     await store.addApproval(approval);
-    await store.savePictures(run.id, (await store.listScreenshots(run.id)).filter(isChosen).map(({ id }) => id));
+    const acceptedIn = project ? await lookAcceptedIn(store, run, project.id, chosen) : {};
+    await store.savePictures(run.id, (await store.listScreenshots(run.id)).filter(isChosen).map(({ id }) => id), acceptedIn);
     // Somebody may have said no while these were saved, when the run did not look approved yet.
     const answers = answerByShot((await readAnswers(store, run.id)).counting);
     await takeOut(store, run.id, chosen.filter((page) => answers.get(askedAbout(page).id)?.decision === 'rejected'));
@@ -260,6 +261,20 @@ async function savePages(
     await recordActivity(store, project, approval, reason === undefined ? 'baseline.approved' : 'baseline.approval_blocked', detail);
   }
   return reason === undefined ? { approved: true, approval, notSaved: [...leftOut.map(pictureName), ...lost.map((result) => nameOfResult(run, result))] } : { approved: false, reason, isRejected: checked.isRejected, tally };
+}
+
+/**
+ * For each picture that differs only a little from the baseline of its project, the run in which somebody accepted that
+ * look of the page. Alerts name an open problem by it. Kept with the picture, so it outlives that run.
+ */
+async function lookAcceptedIn(store: Store, run: Run, projectId: string, chosen: PagePictures[]): Promise<Record<string, string>> {
+  const similar = chosen.filter((page) => !isSaved(run, page) && page.result && isBaselineComparison(page.result) && !isRegression(page.result));
+  if (similar.length === 0) return {};
+  const saved = new Map((await store.listProjectBaselineScreenshots(projectId)).map((shot) => [screenshotGroupKey(shot), shot]));
+  return Object.fromEntries(similar.flatMap((page) => {
+    const before = saved.get(keyOf(page));
+    return before ? page.shots.map(({ id }) => [id, before.acceptedIn ?? before.runId]) : [];
+  }));
 }
 
 /**

@@ -20,6 +20,7 @@
  *   query was left out. So monitors with a query forget their pictures of `/`, and the next check starts anew.
  *   A file or a page behind the hash has a name of its own, which has no pictures yet.
  * - `screenshots.left_out`: a picture of an approved run that nobody chose, so it is no baseline.
+ * - `screenshots.accepted_in`: the earlier run in which somebody accepted this look of the page.
  *   The rollback keeps such pictures, and rejected ones, under another type, so that the older code does not compare with them.
  *   It sets aside the pictures of failed checks whose approval does not stand, in `pictures_set_aside`: the older code would compare the next
  *   check with the changed picture and pass. So it compares with an earlier check. The next upgrade puts them back. A page that was rejected while others of its check were
@@ -130,6 +131,7 @@ ALTER TABLE account_write_locks ADD COLUMN sweep_due TEXT;
 ALTER TABLE teams ADD COLUMN deleted_at TEXT;
 UPDATE teams SET deleted_at = created_at WHERE id LIKE '${DELETED}%';
 ALTER TABLE screenshots ADD COLUMN left_out INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE screenshots ADD COLUMN accepted_in TEXT;
 ALTER TABLE screenshots ADD COLUMN width INTEGER;
 ALTER TABLE screenshots ADD COLUMN height INTEGER;
 ALTER TABLE team_usage ADD COLUMN alert_tier INTEGER NOT NULL DEFAULT 0;
@@ -274,6 +276,7 @@ ALTER TABLE monitor_alert_state DROP COLUMN stop;
 ALTER TABLE monitor_alert_state DROP COLUMN told;
 ALTER TABLE screenshots DROP COLUMN height;
 ALTER TABLE screenshots DROP COLUMN width;
+ALTER TABLE screenshots DROP COLUMN accepted_in;
 ALTER TABLE screenshots DROP COLUMN left_out;
 ALTER TABLE runs DROP COLUMN check_due;
 ALTER TABLE runs DROP COLUMN idempotency_key;

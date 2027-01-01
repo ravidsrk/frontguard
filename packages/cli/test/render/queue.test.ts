@@ -42,7 +42,7 @@ describe('the queue of captures', () => {
           return { status: () => 200 };
         },
         // Only the probe of the environment looks at this. The page has no hidden parts.
-        evaluate: async (script: unknown) => String(script).includes('hiddenPartsInPage') ? 0 : ({ devicePixelRatio: behaviors[path]?.scale ?? 1 }),
+        evaluate: async (script: unknown) => String(script).includes('showHiddenPartsInPage') ? 0 : ({ devicePixelRatio: behaviors[path]?.scale ?? 1 }),
         screenshot: async () => Buffer.from(path),
         content: async () => `<p>${path}</p>`,
       };

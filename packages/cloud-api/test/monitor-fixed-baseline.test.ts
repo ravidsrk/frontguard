@@ -248,6 +248,14 @@ describeBase.each(stores)('an open problem of a project (%s)', (kind) => {
       expect(await check(day)).toMatchObject({ status: 'regression', comparedWith: { '/': day % 2 ? 11 : 10 } });
     }
     expect(said).toHaveBeenCalledTimes(1);
+    // R-1305: nobody accepted another look of it by deleting the run in which this one was accepted.
+    expect(await store.deleteRun('pr1', 'ann')).toBeTruthy();
+    expect(await check(5)).toMatchObject({ status: 'regression' });
+    // Nor by taking back a yes and giving it again.
+    await rejectRun(store, (await store.getRun('pr4'))!, 'ann');
+    await approve('pr4');
+    expect(await check(5)).toMatchObject({ status: 'regression' });
+    expect(said).toHaveBeenCalledTimes(1);
     vi.setSystemTime(onDay(5).getTime() + 3_600_000);
     await pullRequest({ '/': 50, '/b': 50 });
     expect(await check(6)).toMatchObject({ status: 'regression', comparedWith: { '/': 50 } });

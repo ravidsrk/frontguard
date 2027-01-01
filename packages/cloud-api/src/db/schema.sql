@@ -64,6 +64,7 @@ CREATE TABLE IF NOT EXISTS screenshots (
   size_bytes INTEGER,
   created_at TEXT NOT NULL,
   left_out INTEGER NOT NULL DEFAULT 0, -- 1: the approval of the run leaves this picture out
+  accepted_in TEXT,              -- the run in which somebody accepted this look of the page, when it is an earlier one
   width INTEGER,                 -- of the picture, so that a page keeps its room while it loads
   height INTEGER
 );

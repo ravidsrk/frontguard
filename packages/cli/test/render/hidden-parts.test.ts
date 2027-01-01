@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { chromium, type Browser, type Page } from 'playwright';
 import { PNG } from 'pngjs';
-import { showHiddenParts } from '../../src/render/hidden-parts.js';
+import { hideShownParts, showHiddenParts } from '../../src/render/hidden-parts.js';
 import { executeTask } from '../../src/render/playwright.js';
 import type { FrontguardConfig } from '../../src/core/types.js';
 import { logger } from '../../src/utils/logger.js';
@@ -66,36 +66,50 @@ it('are in the picture when a script fades them in', async () => {
   for (const y of [1050, 1750]) expect(colorAt(y), String(y)).toEqual([0, 128, 128]);
 }, 60_000);
 
-it('are named when they hide again', async () => {
-  const { warnings } = await capture(sections(3) + watch("e.target.classList.toggle('in', e.isIntersecting)"));
-  expect(warnings).toEqual(['/ @ 300px: 3 parts of the page can only be seen while on the screen, so they are not checked']);
+it('are in the picture also when they hide again off the screen', async () => {
+  const { colorAt, warnings } = await capture(sections(3) + watch("e.target.classList.toggle('in', e.isIntersecting)"));
+  for (const y of [1050, 1750, 2450]) expect(colorAt(y), String(y)).toEqual([0, 128, 128]);
+  expect(warnings).toEqual([]);
 }, 60_000);
 
-it('leaves the page where it was, and scrolls no page without them', async () => {
-  const withParts = await open(sections(2) + ONCE);
-  await withParts.evaluate(() => scrollTo({ top: 200, behavior: 'instant' }));
-  expect(await showHiddenParts(withParts)).toBe(0);
-  expect(await withParts.evaluate(() => [scrollY, document.querySelectorAll('.in').length])).toEqual([200, 2]);
-  const overlay = '<section style="position:relative"><div style="position:absolute;inset:0;opacity:0">menu</div></section>';
-  const without = await open(`<section></section>${overlay}${overlay}${ONCE}`);
-  expect(await showHiddenParts(without)).toBe(0);
-  expect(await without.evaluate('scrolls')).toBe(0);
-  await Promise.all([withParts.close(), without.close()]);
+// R-1313, R-1314, R-1316
+it.each([
+  ['inside another one', '<section class="reveal"><div class="reveal card"></div></section>', ''],
+  ['grown from nothing', '<section><div class="card" style="opacity:0;transform:scale(0)"></div></section>', ''],
+  ['moved with a property of its own', '<section><div class="card" style="opacity:0;scale:0;translate:0 40px"></div></section>', ''],
+  ['hidden by WOW.js', '<section><div class="wow card" style="visibility:hidden"></div></section>', ''],
+  ['in a web component', '<x-a></x-a>', "<script>const r = document.querySelector('x-a').attachShadow({ mode: 'open' }); r.innerHTML = '<section style=\"height:700px\"><div style=\"height:700px;background:#ff0000;opacity:0\"></div></section>'</script>"],
+])('are in the picture %s', async (_name, part, script) => {
+  const { colorAt, warnings } = await capture(`<style>.card{height:700px;background:#ff0000}</style><section></section>${part}${script}`);
+  expect(colorAt(1050)).toEqual([255, 0, 0]);
+  expect(warnings).toEqual([]);
 }, 60_000);
 
-it('does not wait for a part that never stands still', async () => {
-  const page = await open(`${sections(1)}<script>setInterval(() => { document.querySelector('.reveal').style.opacity = Math.abs(Math.sin(Date.now() / 300)) }, 20)</script>`);
-  await page.evaluate(() => { const el = document.querySelector<HTMLElement>('.reveal')!; el.style.transition = 'none'; });
-  await page.waitForFunction(() => Number(getComputedStyle(document.querySelector('.reveal')!).opacity) < 0.01);
-  const began = Date.now();
-  await showHiddenParts(page);
-  expect(Date.now() - began).toBeLessThan(5_000);
+// R-1307, R-1308, R-1312
+it('leaves the page alone: no scroll, no new styles, and as before in the end', async () => {
+  const page = await open(sections(2) + ONCE);
+  const look = () => page.evaluate(() => [document.documentElement.outerHTML, ...[...document.querySelectorAll('.reveal')].map((el) => getComputedStyle(el).opacity)].join('|') + ` ${scrollY} ${scrolls}`);
+  const before = await look();
+  expect(await showHiddenParts(page)).toBe(0);
+  expect(await page.evaluate(() => [...document.querySelectorAll('.reveal')].map((el) => getComputedStyle(el).opacity))).toEqual(['1', '1']);
+  await hideShownParts(page);
+  expect(await look()).toBe(before);
   await page.close();
 }, 60_000);
 
-it('goes no further than the picture', async () => {
-  const page = await open(sections(4) + ONCE);
-  await showHiddenParts(page, 1_500);
-  expect(await page.evaluate(() => document.querySelectorAll('.in').length)).toBe(2);
+it('does not show what lies over something else, or shows under the pointer or with the focus', async () => {
+  const style = `<style>.row{height:40px;background:#fff} .row > *{opacity:0;height:28px;width:60px;display:inline-block} .row:hover b{opacity:1}
+    @media (hover:hover){.row{&:hover i{opacity:1}}} .u{&:is(:where(.row):hover *){opacity:100%}} .row:focus-within s{opacity:1} @layer a{.row s:active{opacity:1}}
+    .stack{display:grid;height:300px} .stack > *{grid-area:1/1;height:300px;opacity:0} .stack > .on{opacity:1}</style>`;
+  const page = await open(`${style}<section></section><div class="row"><b></b><i></i><span class="u"></span><s></s></div>
+    <div class="stack"><p class="on"></p><p></p><p></p></div>
+    <section style="position:relative"><div style="position:absolute;inset:0;opacity:0">menu</div><input style="opacity:0;width:50px;height:50px"></section>`);
+  expect(await showHiddenParts(page)).toBe(0);
+  expect(await page.evaluate(() => document.getAnimations().length)).toBe(0);
   await page.close();
+}, 60_000);
+
+it('counts a part that the page insists to hide', async () => {
+  const { warnings } = await capture('<section></section><section style="opacity:0!important"></section>');
+  expect(warnings).toEqual(['/ @ 300px: 1 part further down the page is see-through until a visitor scrolls there, so it is not checked']);
 }, 60_000);

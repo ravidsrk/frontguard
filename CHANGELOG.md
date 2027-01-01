@@ -108,7 +108,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Parts of a page that fade in when a visitor scrolls to them are in the screenshot, also with the Playwright plugin. Before, they were blank, and a change in them passed without a word. Such pages show as changed once: look at them and save. A run names parts that hide again when they leave the screen.
+- Parts of a page that fade in when a visitor scrolls to them are in the screenshot, also with the Playwright plugin. Before, they were blank, and a change in them passed without a word. Such pages show as changed once: look at them and save. The page is not scrolled for it.
 - A run with an empty option also says on the pull request that it stopped. Before, an older comment could still say that everything matches.
 - Two fingers zoom the picture in Swipe, in the report and in the dashboard.
 - The Slack app starts on Cloudflare. Before, the runtime refused it. Without a queue, its last message no longer comes too late after a slow look-up.
